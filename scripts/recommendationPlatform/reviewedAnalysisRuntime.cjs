@@ -71,7 +71,21 @@ async function readPublication(c,k,asOf){
  deadline(v.record,ack.createdAt);p.check(Date.parse(ack.createdAt)>=Date.parse(v.storedAt)&&Date.parse(ack.createdAt)-Date.parse(v.storedAt)<=30000&&Date.parse(ack.createdAt)<=Date.parse(asOf),'ACK_CLOCK');
  return {v,ack};
 }
-async function projection(c,businessDate,asOf,{historical=false}={}){
+// The legacy record omits the editor's eligibility flag. Use only the draft
+// that passed exact record replay and the independent commit acknowledgement.
+function comboEligibility(publications){
+ const ids=new Set();
+ for(const {v} of publications){
+  const singles=new Map(v.draft.singles.map(row=>[row.eventId,row]));
+  for(const record of v.record.records){
+   const single=singles.get(record.eventId);
+   if(p.isComboEligible(single,record))
+    ids.add(record.eventId);
+  }
+ }
+ return ids;
+}
+async function projection(c,businessDate,asOf,{historical=false,legacyComboReplay=false}={}){
  const allKeys=await keys(c,businessDate);
  if(!allKeys.length)return {version:'reviewed-analysis-view-v1',businessDate,updatedAt:asOf,records:[],combos:[],threeCombos:[],formalEligible:false};
  const publications=[];for(const k of allKeys){const publication=await readPublication(c,k,asOf);
@@ -84,10 +98,14 @@ async function projection(c,businessDate,asOf,{historical=false}={}){
   publications.push(publication);}
  // History recovers frozen singles only. No combo was independently frozen in
  // these records, so never backdate a clock or create a purported original combo.
- const combos=(records,size)=>historical?[]:p.combinations(records.filter(r=>Date.parse(asOf)<Date.parse(r.cutoffAt)),size,asOf);
+ const strict=!historical&&!legacyComboReplay;
+ const eligible=strict?comboEligibility(publications):null;
+ const comboPolicy=strict?{comboEligibleEventIds:[...eligible].sort()}:{};
+ const combos=(records,size)=>historical?[]:p.combinations(records.filter(r=>
+  Date.parse(asOf)<Date.parse(r.cutoffAt)&&(!strict||eligible.has(r.eventId))),size,asOf,strict);
  if(publications.length===1){const {v,ack}=publications[0];return p.seal({version:'reviewed-analysis-view-v1',businessDate,updatedAt:asOf,createdAt:v.record.createdAt,commitObservedAt:ack.createdAt,
   publicationHash:v.record.contentHash,draftHash:v.record.draftHash,originalFrozenAt:v.record.originalFrozenAt,
-  records:v.record.records,combos:combos(v.record.records,2),
+  ...comboPolicy,records:v.record.records,combos:combos(v.record.records,2),
   threeCombos:combos(v.record.records,3),formalEligible:false});}
  publications.sort((a,b)=>Date.parse(a.v.record.createdAt)-Date.parse(b.v.record.createdAt));
  const records=publications.flatMap(({v,ack})=>v.record.records.map(r=>({...r,publicationCreatedAt:v.record.createdAt,publicationCommitObservedAt:ack.createdAt})));
@@ -96,7 +114,7 @@ async function projection(c,businessDate,asOf,{historical=false}={}){
  return p.seal({version:'reviewed-analysis-view-v1',businessDate,updatedAt:asOf,createdAt:last.v.record.createdAt,
   commitObservedAt:last.ack.createdAt,publicationHash:p.hash(publications.map(x=>x.v.record.contentHash)),
   draftHash:p.hash(publications.map(x=>x.v.record.draftHash)),originalFrozenAt:publications[0].v.record.originalFrozenAt,
-  records,combos:combos(records,2),threeCombos:combos(records,3),formalEligible:false});
+  ...comboPolicy,records,combos:combos(records,2),threeCombos:combos(records,3),formalEligible:false});
 }
 async function readLatestHistory(c,beforeDay,asOf){
  const now=Date.parse(asOf),day=require('../../src/services/publishedForecastPolicy.cjs').day;

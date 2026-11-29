@@ -23,7 +23,7 @@ function setup(pair){
  const snapshot={endpoints:[signed.snapshot.endpoints[0],calculator]};
  const singles=source.map((m,i)=>({eventId:String(m.sourceMatchId),matchNum:m.matchNo,businessDate:m.businessDate,kickoff:m.kickoffTime,
   market:i?'HHAD':'HAD',handicap:i?-1:null,selection:i?'a':'h',scores:i?[[1,1],[1,2]]:[[2,0],[3,1]],
-  confidence:'中',reason:'Synthetic actual reviewed evidence',analysisUrl:'https://example.com/preview',
+  confidence:'中',comboEligible:true,reason:'Synthetic actual reviewed evidence',analysisUrl:'https://example.com/preview',
   teams:[m.homeTeamName,m.awayTeamName],orderedTeamIds:[10+i*2,11+i*2],sp:i?1.92:1.8,
   modelVersion:null,modelProbability:null,formalEligible:false,classification:'manual-prematch-research'}));
  const original={version:1,reportKind:'on-demand-prematch-supplement',predictionScope:'chat-only manual research',

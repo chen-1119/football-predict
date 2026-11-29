@@ -39,7 +39,7 @@ function group(record,band){
  if(product<band)fail('REVIEW_REVISION_COMBO_BAND_UNFILLED');
  return {band,legs,product,confidence:record.records.some(r=>r.confidence==='低')?'低':record.records.some(r=>r.confidence==='中')?'中':'高'};
 }
-async function base(c,r,at){
+async function base(c,r,at,forPublication=false){
  const saved=await single.row(c,r.baseArchiveKey);
  if(!saved||saved.artifactVersion!==archive.VERSION||saved.payloadSha256!==r.baseArchiveSha256)fail('REVIEW_REVISION_COMBO_ARCHIVE');
  const v=saved.payload;single.checkSeal(v);
@@ -51,6 +51,7 @@ async function base(c,r,at){
  for(const b of r.bases){
   const stored=await single.row(c,b.baseRecordKey);if(!stored||stored.payloadSha256!==b.basePayloadSha256)fail('REVIEW_REVISION_BASE_CHANGED');
   const old=await original.readPublication(c,b.baseRecordKey,at),rows=old.v.record.records.filter(d=>d.eventId===b.eventId);
+  if(forPublication&&!p.isComboEligible(old.v.draft.singles.find(s=>s.eventId===b.eventId),rows[0]))fail('REVIEW_REVISION_COMBO_INELIGIBLE_SINGLE');
   const archived=v.view.records.find(d=>d.eventId===b.eventId);if(rows.length!==1||!archived)fail('REVIEW_REVISION_BASE_EVENT');
   const {publicationCreatedAt,publicationCommitObservedAt,...core}=archived;void publicationCreatedAt;void publicationCommitObservedAt;
   if(p.hash(rows[0])!==p.hash(core))fail('REVIEW_REVISION_COMBO_BASE_CHANGED');decisions.push(rows[0]);
@@ -92,7 +93,7 @@ function createComboRevisionStore({pool,runExclusive}={}){
   const stored=await single.transaction(pool,false,async c=>{
    await require('./researchAppendLock.cjs').acquireResearchAppendLock(c,{independentOfficial:[4,5].includes(r.draft.version)});
    if(await single.row(c,key)||await single.row(c,key+'-ack'))fail('REVIEW_REVISION_EXISTS_READ_FIRST');
-   const at=await single.now(c),first=await base(c,r,at);
+   const at=await single.now(c),first=await base(c,r,at,true);
    if(r.revision>1){const prior=await verifyCommitted(c,previousKey(r),at);
     if(!prior.verified||prior.payloadSha256!==r.previousRevisionHash||prior.baseIdentity!==identity(r)||ns(prior.commitObservedAt)>=ns(at))fail('REVIEW_REVISION_PREDECESSOR');requireResearchContinuity(prior.latestDecisions,r.draft);}
    const all=[4,5].includes(r.draft.version)?[]:(await c.query("SELECT payload FROM football.match_snapshots WHERE dataset='current' LIMIT 513")).rows.map(x=>x.payload);
@@ -101,6 +102,7 @@ function createComboRevisionStore({pool,runExclusive}={}){
    const snapshot=require('../scripts/recommendationPlatform/liveOfficialHandicap.cjs').readLiveOfficialSnapshot();
    const evidenceByEvent=r.draft.version===5?await require('../scripts/recommendationPlatform/reviewedResearchEvidence.cjs').loadForDraft(c,r.draft,at):{};
    const record=p.make(r.draft,{matches,snapshot,trustRegistry:single.trust(),asOf:at,evidenceByEvent});
+   if(record.records.some(d=>!p.isComboEligible(r.draft.singles.find(s=>s.eventId===d.eventId),d)))fail('REVIEW_REVISION_COMBO_INELIGIBLE_SINGLE');
    const observed=record.records.map(d=>({...d,status:[4,5].includes(r.draft.version)?'SCHEDULED':matches.find(m=>String(m.sourceMatchId||'').replace(/^sporttery_/,'')===d.eventId)?.status,isOnSale:true,observedAt:d.quoteObservedAt}));
    if(!comboDisposition({legs:first.decisions},observed,at).canRefresh)fail('REVIEW_REVISION_COMBO_FROZEN');
    if(record.records.some((d,i)=>['eventVersion','homeTeamId','awayTeamId','homeTeamName','awayTeamName'].some(k=>d[k]!==first.decisions[i][k])||!require('../scripts/recommendationPlatform/reviewedOfficialEvent.cjs').sameOfficialEventIdentity(first.decisions[i],d)))fail('REVIEW_REVISION_EVENT_CHANGED');

@@ -343,7 +343,10 @@ export function parseReviewedAnalysis(value:unknown,businessDate:string,updatedA
   }
   return {eventId,eventVersion,businessDate,matchNum:paperText(r.matchNum,30),homeTeamId:paperText(r.homeTeamId,100),awayTeamId:paperText(r.awayTeamId,100),homeTeamName:paperText(r.homeTeamName,100),awayTeamName:paperText(r.awayTeamName,100),market:r.market as 'HAD'|'HHAD',...(r.market==='HHAD'?{handicap}:{}),selection:selection as 'h'|'d'|'a',sp,originalSp,scores,confidence:r.confidence as '高'|'中'|'低',reason:paperText(r.reason,500),analysisUrl,limitations:list(r.limitations).map(v=>paperText(v,200)),cutoffAt,quoteObservedAt:paperClock(r.quoteObservedAt).text,...(evidence?{evidence}:{}),...(research?{research,marketBaseline,comboEligible}:{})};
  });
+ const eligible=Object.hasOwn(v,'comboEligibleEventIds')?new Set(list(v.comboEligibleEventIds)):null;
+ if(eligible&&[...eligible].some(id=>typeof id!=='string'||!ids.has(id)))throw Error('Reviewed combo eligibility');
  const parseCombos=(values:unknown[],size:2|3):ReviewedAnalysisCombo[]=>{
+  const usedEvents=new Set<string>();
   const bands=new Set<number>(),groups=new Set<string>(),asOf=paperClock(updatedAt).ns;
   return values.map(x=>{
    const c=object(x),band=number(c.band);if(![2.5,5,10].includes(band)||bands.has(band))throw Error('Reviewed combo band');bands.add(band);
@@ -356,6 +359,10 @@ export function parseReviewedAnalysis(value:unknown,businessDate:string,updatedA
    }
    const legs=bound.map(r=>({eventId:r.eventId,matchNum:r.matchNum,market:r.market,...(r.market==='HHAD'?{handicap:r.handicap}:{}),selection:r.selection,sp:r.sp}));
    if(!legs.length){if(c.product!==null||c.confidence!==null)throw Error('Reviewed combo empty');return {band,legs,product:null,confidence:null};}
+   if(eligible)for(const leg of legs){
+    if(!eligible.has(leg.eventId)||usedEvents.has(leg.eventId))throw Error('Reviewed combo eligibility or repeated event');
+    usedEvents.add(leg.eventId);
+   }
    const group=legs.map(l=>l.eventId).sort().join('/'),product=number(c.product);
    if(legs.length!==size||new Set(legs.map(l=>l.eventId)).size!==size||groups.has(group)||product<band||product!==reviewedPriceProduct(legs.map(l=>l.sp)))throw Error('Reviewed combo product');groups.add(group);
    const confidence=bound.some(r=>r.confidence==='低')?'低':bound.some(r=>r.confidence==='中')?'中':'高';

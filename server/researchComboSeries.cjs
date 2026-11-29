@@ -98,6 +98,11 @@ function createStore({pool,runExclusive}={}){
    await require('./researchAppendLock.cjs').acquireResearchAppendLock(c,{independentOfficial:r.draft.version===4});
    need(!await single.row(c,key)&&!await single.row(c,key+'-ack'),'EXISTS_READ_FIRST');
    const prior=await rows(c,r.businessDate);need(prior.length<MAX_SERIES,'DAY_BOUND');
+   for(const size of [2,3]){
+    const events=r.groups.filter(group=>group.size===size).flatMap(group=>group.eventIds);
+    need(new Set(events).size===events.length,'CROSS_BAND_EVENT');
+   }
+   need(r.draft.singles.every(single=>single.comboEligible===true),'INELIGIBLE_SINGLE');
    const groupIds=new Set(r.groups.map(g=>[...g.eventIds].sort().join('/')));
    for(const row of prior){const old=await single.row(c,row.artifact_key);single.checkSeal(old.payload);validate(old.payload.request);need(old.payload.request.groups.every(g=>!groupIds.has([...g.eventIds].sort().join('/'))),'GROUP_ALREADY_RECORDED');}
    const at=await single.now(c),first=await bases(c,r,at),snapshot=require('../scripts/recommendationPlatform/liveOfficialHandicap.cjs').readLiveOfficialSnapshot();
