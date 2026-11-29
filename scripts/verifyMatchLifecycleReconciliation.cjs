@@ -883,6 +883,30 @@ for (const reasonCode of [
   });
 }
 
+check("mergeFreshWithExistingStore preserves canonical sporttery id when fivehundred fallback arrives for an official result-only final", () => {
+  const { raw, witness } = canonicalResultOnlyFixture();
+  const existingOfficial = {
+    ...structuredClone(witness),
+    id: "sporttery_2041926",
+    sourceMatchId: "2041926",
+    source: "sporttery",
+  };
+  const freshFiveHundred = {
+    ...structuredClone(raw),
+    id: "fivehundred_2041926",
+    sourceMatchId: "2041926",
+    source: "500.com",
+    oddsSource: "500.com:fallback",
+    status: "SCHEDULED",
+    resultSource: null,
+    resultProvenance: null,
+  };
+  const [merged] = mergeFreshWithExistingStore([existingOfficial], [freshFiveHundred]);
+  assert.equal(merged.id, "sporttery_2041926");
+  assert.equal(merged.source, "sporttery");
+  assert.equal(merged.status, "FINISHED");
+});
+
 console.log(JSON.stringify({
   ok: true,
   verifier: "match-lifecycle-reconciliation",

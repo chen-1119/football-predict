@@ -241,3 +241,173 @@ test("fetchJsonBounded surfaces network cause code in error message", async () =
     globalThis.fetch = originalFetch;
   }
 });
+
+test("readRuntimeFastResultInput in postgres-only mode reads receipt-bound finals beyond the legacy 256 cap", async () => {
+  const envOverrides = {
+    FOOTBALL_STORAGE_MODE: "postgres-only",
+    FOOTBALL_POSTGRES_MODE: "primary",
+    DATASTORE_READ_SOURCE: "postgres",
+    CURRENT_MATCH_SOURCE: "postgres",
+    ENABLE_SQLITE_EXPORT: "0",
+    PRIVATE_MODEL_ARTIFACT_STORAGE: "postgres",
+    POSTGRES_PROJECTION_SOURCE: "native-generation",
+    FOOTBALL_POSTGRES_URL: "postgres://fixture@127.0.0.1:5432/football",
+  };
+  const prevEnv = Object.fromEntries(Object.keys(envOverrides).map((k) => [k, process.env[k]]));
+  const sessionPath = require.resolve("../scripts/postgresRuntimeReadSession.cjs");
+  const prevSessionCache = require.cache[sessionPath];
+  const inputPath = require.resolve("../scripts/runtimeFastResultInput.cjs");
+  const prevInputCache = require.cache[inputPath];
+
+  const observations = Array.from({ length: 300 }, (_, i) => ({
+    sourceMatchId: String(2040000 + i),
+    eventVersion: "2026-10-12T18:45:00.000Z",
+    kickoffTime: "2026-10-12T18:45:00.000Z",
+    scoreHome: 2,
+    scoreAway: 1,
+    resultSource: "sporttery:official-api",
+    observationSource: "sporttery-relay-endpoint-received-at",
+    resultObservedAt: new Date(Date.parse("2026-11-29T00:00:00.000Z") - i * 60_000).toISOString(),
+    settledAt: new Date(Date.parse("2026-11-29T00:00:00.000Z") - i * 60_000).toISOString(),
+    sourceCycleId: `sporttery-relay:fixture-${i}`,
+    datasetRevision: `sqlite-fast-result-r${9500 - i}`,
+    promotionEligible: true,
+    resultObservationFallback: false,
+  }));
+  let requestedIds = null;
+  let closed = false;
+  require.cache[sessionPath] = {
+    id: sessionPath,
+    filename: sessionPath,
+    loaded: true,
+    exports: {
+      openPostgresRuntimeReadSession: async () => ({
+        receipt: async () => ({ version: "sqlite-fast-result-receipt-v2", revision: 9500, observations }),
+        historyForSourceIds: async (ids) => {
+          requestedIds = ids;
+          return ids.includes("2040264") ? [{ id: "sporttery_2040264", sourceMatchId: "2040264" }] : [];
+        },
+        close: async () => { closed = true; },
+      }),
+    },
+  };
+  delete require.cache[inputPath];
+  Object.assign(process.env, envOverrides);
+  try {
+    const { readRuntimeFastResultInput } = require("../scripts/runtimeFastResultInput.cjs");
+    const result = await readRuntimeFastResultInput({});
+    assert.equal(result.storage, "postgres");
+    assert.equal(closed, true);
+    assert.equal(requestedIds.length, 300);
+    assert.ok(requestedIds.includes("2040264"), "index 264 observation must not be truncated by legacy 256 cap");
+    assert.equal(result.finals.length, 1);
+    assert.equal(result.finals[0].id, "sporttery_2040264");
+  } finally {
+    for (const [k, v] of Object.entries(prevEnv)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+    if (prevSessionCache) require.cache[sessionPath] = prevSessionCache;
+    else delete require.cache[sessionPath];
+    if (prevInputCache) require.cache[inputPath] = prevInputCache;
+    else delete require.cache[inputPath];
+  }
+});
+
+test("syncTeamEvidence treats unpublished openfootball history 404 as daily unavailable while keeping 503 and kleague 404 fatal", async () => {
+  const { run } = require("../scripts/syncTeamEvidence.cjs");
+  const sources = require("../scripts/teamEvidenceSources.cjs");
+  const at = "2026-11-29T10:00:00.000Z";
+  const makeDb = (matches) => {
+    let rows = new Map(), pending = null, now = Date.parse(at);
+    const client = {
+      release() {},
+      async query(sql, args = []) {
+        if (sql.startsWith("BEGIN")) { pending = new Map(rows); return { rows: [] }; }
+        if (sql === "COMMIT") { rows = pending; pending = null; return { rows: [] }; }
+        if (sql === "ROLLBACK") { pending = null; return { rows: [] }; }
+        if (sql.includes("pg_try_advisory_lock")) return { rows: [{ locked: true }] };
+        if (sql.startsWith("SET ") || sql.includes("advisory")) return { rows: [] };
+        if (sql.includes("clock_timestamp")) return { rows: [{ now: new Date(++now) }] };
+        if (sql.includes("match_snapshots")) return { rows: matches.map((payload) => ({ payload })) };
+        const current = pending || rows;
+        if (sql.startsWith("INSERT INTO football.private_model_artifacts")) {
+          const [key, version, generated, updated, json, sha, bytes] = args;
+          current.set(key, {
+            artifact_key: key, artifact_version: version, generated_at: generated, updated_at: updated,
+            payload_json: json, payload_sha256: sha, payload_bytes: bytes,
+          });
+          return { rows: [] };
+        }
+        if (sql.includes("WHERE artifact_key=$1")) return { rows: current.has(args[0]) ? [current.get(args[0])] : [] };
+        throw new Error("unexpected query: " + sql);
+      },
+    };
+    return { pool: { connect: async () => client }, rows: () => rows };
+  };
+
+  // Monkey-patch sha only for the exact synthetic license text so the test stays 100% offline.
+  const origSha = sources.sha;
+  const fakeLicense = "synthetic-cc0-license-fixture";
+  sources.sha = (buf) => (
+    Buffer.from(buf).toString("utf8") === fakeLicense
+      ? "36ffd9dc085d529a7e60e1276d73ae5a030b020313e6c5408593a6ae2af39673"
+      : origSha(buf)
+  );
+  try {
+    // 1. OpenFootball history 404 for 2026-27/de.2.json -> unavailable + 24h cooldown + ok: true
+    const d1 = makeDb([{ businessDate: "2026-11-29", leagueName: "德国乙级联赛" }]);
+    const report1 = await run({
+      pool: d1.pool,
+      clock: () => at,
+      delay: async () => {},
+      fetchImpl: async (url) => {
+        if (url.endsWith("LICENSE.md")) return new Response(fakeLicense, { status: 200 });
+        if (url.endsWith("2026-27/de.2.json")) return new Response("Not Found", { status: 404 });
+        return new Response(JSON.stringify({
+          name: "2. Bundesliga 2025/26",
+          matches: [{ date: "2025-09-10", team1: "A", team2: "B", score: { ft: [1, 0] } }],
+        }), { status: 200 });
+      },
+    });
+    assert.equal(report1.ok, true);
+    const unavail = report1.sources.find((s) => s.id === "history-de.2-2026-27");
+    assert.equal(unavail.status, "unavailable");
+    assert.equal(unavail.code, "TEAM_EVIDENCE_HTTP_404");
+    const storedAttempt = JSON.parse(d1.rows().get("team-evidence-attempt-history-de.2-2026-27").payload_json);
+    assert.equal(storedAttempt.status, "unavailable");
+    assert.equal(storedAttempt.code, "TEAM_EVIDENCE_HTTP_404");
+    assert.equal(
+      Date.parse(storedAttempt.nextAttemptAt) - Date.parse(storedAttempt.createdAt),
+      86_400_000,
+      "unpublished history 404 must back off to 24h intervalMs",
+    );
+
+    // 2. OpenFootball history 503 still fails with 30m retry
+    const d2 = makeDb([{ businessDate: "2026-11-29", leagueName: "德国乙级联赛" }]);
+    const report2 = await run({
+      pool: d2.pool,
+      clock: () => at,
+      delay: async () => {},
+      fetchImpl: async (url) => {
+        if (url.endsWith("LICENSE.md")) return new Response(fakeLicense, { status: 200 });
+        return new Response("upstream error", { status: 503 });
+      },
+    });
+    assert.equal(report2.ok, false);
+    assert.equal(report2.sources.find((s) => s.id === "history-de.2-2026-27").status, "failed");
+
+    // 3. K-League 404 still fails with 30m retry
+    const d3 = makeDb([{ businessDate: "2026-11-29", leagueName: "韩国职业联赛" }]);
+    const report3 = await run({
+      pool: d3.pool,
+      clock: () => at,
+      delay: async () => {},
+      fetchImpl: async () => new Response("Not Found", { status: 404 }),
+    });
+    assert.equal(report3.ok, false);
+    assert.ok(report3.sources.every((s) => s.status === "failed" && s.code === "TEAM_EVIDENCE_HTTP_404"));
+  } finally {
+    sources.sha = origSha;
+  }
+});

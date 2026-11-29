@@ -17846,6 +17846,22 @@ function mergePublishedMatches(existing, fresh, modelCalibration = null) {
     }
   }
 
+  // A 500.com fallback row for the same event must never downgrade an already
+  // canonical official Sporttery final back to a fivehundred_<id> match id.
+  const existingCanonicalSourceId = canonicalSourceMatchId(existing?.sourceMatchId || existing?.id);
+  const freshCanonicalSourceId = canonicalSourceMatchId(fresh?.sourceMatchId || fresh?.id);
+  if (
+    samePublishedEvent
+    && existingCanonicalSourceId
+    && existingCanonicalSourceId === freshCanonicalSourceId
+    && isOfficialSportteryFinal(existing)
+    && String(existing?.id || "") === `sporttery_${existingCanonicalSourceId}`
+    && String(fresh?.id || "") === `fivehundred_${freshCanonicalSourceId}`
+  ) {
+    merged.id = existing.id;
+    if (existing.source) merged.source = existing.source;
+  }
+
   if (
     samePublishedEvent
     && existing.oddsSource === "sporttery:HAD"
