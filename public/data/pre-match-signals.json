@@ -1,13 +1,13 @@
 {
   "version": 1,
   "source": "pre-match-signal-layer",
-  "updatedAt": "2026-11-30T14:01:30.194Z",
+  "updatedAt": "2026-11-30T14:06:27.743Z",
   "count": 6,
   "matches": {
     "2043133": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-11-30T14:01:30.194Z",
+      "updatedAt": "2026-11-30T14:06:27.743Z",
       "sourceMatchId": "2043133",
       "matchId": "fivehundred_2043133",
       "matchNo": "周一001",
@@ -18,7 +18,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-11-30T14:01:30.194Z",
+          "asOf": "2026-11-30T14:06:27.743Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -54,7 +54,7 @@
           "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
           "formalEligible": false
         },
-        "score": 27,
+        "score": 28,
         "sourceQuality": "low",
         "recommendationUsable": true,
         "analysisComplete": false,
@@ -79,7 +79,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T17:30:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:08.204Z",
             "expectedPublishedAt": "2026-11-29T17:30:00.000Z"
           },
           "teamCards": {
@@ -115,7 +115,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T17:30:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:08.204Z",
             "expectedPublishedAt": "2026-11-30T16:15:00.000Z"
           },
           "injuries": {
@@ -136,7 +136,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T17:30:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:08.204Z",
             "expectedPublishedAt": "2026-11-30T11:30:00.000Z"
           },
           "xg": {
@@ -166,12 +166,12 @@
               "zh": "天气/场地",
               "en": "Weather/pitch"
             },
-            "status": "missing",
-            "score": 0,
-            "source": "missing",
+            "status": "estimated",
+            "score": 48,
+            "source": "open-meteo",
             "note": {
-              "zh": "未接入天气/场地",
-              "en": "No weather or pitch signal"
+              "zh": "Lecce, Apulia, Italy 场地估算天气：少云，11.7C，风速 11.4km/h，降水 0mm，环境低风险。",
+              "en": "Lecce, Apulia, Italy venue estimated weather: Partly cloudy, 11.7C, wind 11.4km/h, precipitation 0mm, low risk."
             }
           },
           "market": {
@@ -247,13 +247,6 @@
             "weight": 10
           },
           {
-            "key": "weather",
-            "zh": "缺少天气/场地",
-            "en": "Missing Weather/pitch",
-            "severity": "low",
-            "weight": 2
-          },
-          {
             "key": "strength",
             "zh": "缺少Elo球队强度",
             "en": "Missing Elo team strength",
@@ -270,6 +263,7 @@
         ],
         "lowQuality": [
           "teamCards",
+          "weather",
           "motivation"
         ],
         "notYetPublishable": [
@@ -307,7 +301,7 @@
           "lineup": false,
           "injuries": false,
           "xg": false,
-          "weather": false,
+          "weather": true,
           "market": true,
           "motivation": true,
           "strength": false,
@@ -332,8 +326,8 @@
           }
         },
         "summary": {
-          "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
-          "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+          "zh": "赛前数据质量 28/100，缺口偏多；2项尚未到发布时间且不扣分。",
+          "en": "Pre-match data quality 28/100, low coverage; 2 not-yet-publishable items carry no penalty."
         }
       },
       "discipline": {
@@ -362,14 +356,14 @@
         }
       },
       "qualitySummary": {
-        "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
-        "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+        "zh": "赛前数据质量 28/100，缺口偏多；2项尚未到发布时间且不扣分。",
+        "en": "Pre-match data quality 28/100, low coverage; 2 not-yet-publishable items carry no penalty."
       }
     },
     "2043134": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-11-30T14:01:30.194Z",
+      "updatedAt": "2026-11-30T14:06:27.743Z",
       "sourceMatchId": "2043134",
       "matchId": "fivehundred_2043134",
       "matchNo": "周一002",
@@ -380,7 +374,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-11-30T14:01:30.194Z",
+          "asOf": "2026-11-30T14:06:27.743Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -441,7 +435,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T18:00:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:00.401Z",
             "expectedPublishedAt": "2026-11-29T18:00:00.000Z"
           },
           "teamCards": {
@@ -477,7 +471,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T18:00:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:00.401Z",
             "expectedPublishedAt": "2026-11-30T16:45:00.000Z"
           },
           "injuries": {
@@ -498,7 +492,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T18:00:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:00.401Z",
             "expectedPublishedAt": "2026-11-30T12:00:00.000Z"
           },
           "xg": {
@@ -712,7 +706,7 @@
     "2043135": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-11-30T14:01:30.194Z",
+      "updatedAt": "2026-11-30T14:06:27.743Z",
       "sourceMatchId": "2043135",
       "matchId": "fivehundred_2043135",
       "matchNo": "周一003",
@@ -723,7 +717,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-11-30T14:01:30.194Z",
+          "asOf": "2026-11-30T14:06:27.743Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -759,7 +753,7 @@
           "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
           "formalEligible": false
         },
-        "score": 27,
+        "score": 28,
         "sourceQuality": "low",
         "recommendationUsable": true,
         "analysisComplete": false,
@@ -784,7 +778,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T19:45:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:08.204Z",
             "expectedPublishedAt": "2026-11-29T19:45:00.000Z"
           },
           "teamCards": {
@@ -820,7 +814,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T19:45:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:08.204Z",
             "expectedPublishedAt": "2026-11-30T18:30:00.000Z"
           },
           "injuries": {
@@ -841,7 +835,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T19:45:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:08.204Z",
             "expectedPublishedAt": "2026-11-30T13:45:00.000Z"
           },
           "xg": {
@@ -871,12 +865,12 @@
               "zh": "天气/场地",
               "en": "Weather/pitch"
             },
-            "status": "missing",
-            "score": 0,
-            "source": "missing",
+            "status": "estimated",
+            "score": 48,
+            "source": "open-meteo",
             "note": {
-              "zh": "未接入天气/场地",
-              "en": "No weather or pitch signal"
+              "zh": "Cagliari, Italy 场地估算天气：少云，8.2C，风速 5.4km/h，降水 0mm，环境低风险。",
+              "en": "Cagliari, Italy venue estimated weather: Partly cloudy, 8.2C, wind 5.4km/h, precipitation 0mm, low risk."
             }
           },
           "market": {
@@ -952,13 +946,6 @@
             "weight": 10
           },
           {
-            "key": "weather",
-            "zh": "缺少天气/场地",
-            "en": "Missing Weather/pitch",
-            "severity": "low",
-            "weight": 2
-          },
-          {
             "key": "strength",
             "zh": "缺少Elo球队强度",
             "en": "Missing Elo team strength",
@@ -975,6 +962,7 @@
         ],
         "lowQuality": [
           "teamCards",
+          "weather",
           "motivation"
         ],
         "notYetPublishable": [
@@ -1012,7 +1000,7 @@
           "lineup": false,
           "injuries": false,
           "xg": false,
-          "weather": false,
+          "weather": true,
           "market": true,
           "motivation": true,
           "strength": false,
@@ -1037,8 +1025,8 @@
           }
         },
         "summary": {
-          "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
-          "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+          "zh": "赛前数据质量 28/100，缺口偏多；2项尚未到发布时间且不扣分。",
+          "en": "Pre-match data quality 28/100, low coverage; 2 not-yet-publishable items carry no penalty."
         }
       },
       "discipline": {
@@ -1067,14 +1055,14 @@
         }
       },
       "qualitySummary": {
-        "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
-        "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+        "zh": "赛前数据质量 28/100，缺口偏多；2项尚未到发布时间且不扣分。",
+        "en": "Pre-match data quality 28/100, low coverage; 2 not-yet-publishable items carry no penalty."
       }
     },
     "2043136": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-11-30T14:01:30.194Z",
+      "updatedAt": "2026-11-30T14:06:27.743Z",
       "sourceMatchId": "2043136",
       "matchId": "fivehundred_2043136",
       "matchNo": "周一004",
@@ -1085,7 +1073,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-11-30T14:01:30.194Z",
+          "asOf": "2026-11-30T14:06:27.743Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -1121,7 +1109,7 @@
           "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
           "formalEligible": false
         },
-        "score": 27,
+        "score": 28,
         "sourceQuality": "low",
         "recommendationUsable": true,
         "analysisComplete": false,
@@ -1146,7 +1134,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T20:00:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:08.204Z",
             "expectedPublishedAt": "2026-11-29T20:00:00.000Z"
           },
           "teamCards": {
@@ -1182,7 +1170,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T20:00:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:08.204Z",
             "expectedPublishedAt": "2026-11-30T18:45:00.000Z"
           },
           "injuries": {
@@ -1203,7 +1191,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T20:00:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:08.204Z",
             "expectedPublishedAt": "2026-11-30T14:00:00.000Z"
           },
           "xg": {
@@ -1233,12 +1221,12 @@
               "zh": "天气/场地",
               "en": "Weather/pitch"
             },
-            "status": "missing",
-            "score": 0,
-            "source": "missing",
+            "status": "estimated",
+            "score": 48,
+            "source": "open-meteo",
             "note": {
-              "zh": "未接入天气/场地",
-              "en": "No weather or pitch signal"
+              "zh": "San Vicente del Raspeig, Alicante, Valencian Community 场地估算天气：少云，12C，风速 4.6km/h，降水 0mm，环境低风险。",
+              "en": "San Vicente del Raspeig, Alicante, Valencian Community venue estimated weather: Partly cloudy, 12C, wind 4.6km/h, precipitation 0mm, low risk."
             }
           },
           "market": {
@@ -1314,13 +1302,6 @@
             "weight": 10
           },
           {
-            "key": "weather",
-            "zh": "缺少天气/场地",
-            "en": "Missing Weather/pitch",
-            "severity": "low",
-            "weight": 2
-          },
-          {
             "key": "strength",
             "zh": "缺少Elo球队强度",
             "en": "Missing Elo team strength",
@@ -1337,6 +1318,7 @@
         ],
         "lowQuality": [
           "teamCards",
+          "weather",
           "motivation"
         ],
         "notYetPublishable": [
@@ -1374,7 +1356,7 @@
           "lineup": false,
           "injuries": false,
           "xg": false,
-          "weather": false,
+          "weather": true,
           "market": true,
           "motivation": true,
           "strength": false,
@@ -1399,8 +1381,8 @@
           }
         },
         "summary": {
-          "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
-          "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+          "zh": "赛前数据质量 28/100，缺口偏多；2项尚未到发布时间且不扣分。",
+          "en": "Pre-match data quality 28/100, low coverage; 2 not-yet-publishable items carry no penalty."
         }
       },
       "discipline": {
@@ -1429,14 +1411,14 @@
         }
       },
       "qualitySummary": {
-        "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
-        "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+        "zh": "赛前数据质量 28/100，缺口偏多；2项尚未到发布时间且不扣分。",
+        "en": "Pre-match data quality 28/100, low coverage; 2 not-yet-publishable items carry no penalty."
       }
     },
     "2043137": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-11-30T14:01:30.194Z",
+      "updatedAt": "2026-11-30T14:06:27.743Z",
       "sourceMatchId": "2043137",
       "matchId": "fivehundred_2043137",
       "matchNo": "周一005",
@@ -1447,7 +1429,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-11-30T14:01:30.194Z",
+          "asOf": "2026-11-30T14:06:27.743Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -1508,7 +1490,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T20:15:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:00.401Z",
             "expectedPublishedAt": "2026-11-29T20:15:00.000Z"
           },
           "teamCards": {
@@ -1544,7 +1526,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T20:15:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:00.401Z",
             "expectedPublishedAt": "2026-11-30T19:00:00.000Z"
           },
           "injuries": {
@@ -1565,7 +1547,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T20:15:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:00.401Z",
             "expectedPublishedAt": "2026-11-30T14:15:00.000Z"
           },
           "xg": {
@@ -1779,7 +1761,7 @@
     "2043138": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-11-30T14:01:30.194Z",
+      "updatedAt": "2026-11-30T14:06:27.743Z",
       "sourceMatchId": "2043138",
       "matchId": "fivehundred_2043138",
       "matchNo": "周一006",
@@ -1790,7 +1772,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-11-30T14:01:30.194Z",
+          "asOf": "2026-11-30T14:06:27.743Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -1851,7 +1833,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T20:15:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:00.401Z",
             "expectedPublishedAt": "2026-11-29T20:15:00.000Z"
           },
           "teamCards": {
@@ -1887,7 +1869,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T20:15:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:00.401Z",
             "expectedPublishedAt": "2026-11-30T19:00:00.000Z"
           },
           "injuries": {
@@ -1908,7 +1890,7 @@
             "eligibleAtCutoff": false,
             "cutoffTime": "2026-11-30T14:00:00.000Z",
             "kickoffTime": "2026-11-30T20:15:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+            "sourceObservedAt": "2026-11-30T14:06:00.401Z",
             "expectedPublishedAt": "2026-11-30T14:15:00.000Z"
           },
           "xg": {
@@ -2216,13 +2198,13 @@
         "rows": 6,
         "verified": 0,
         "partial": 0,
-        "estimated": 0,
-        "missing": 6,
+        "estimated": 3,
+        "missing": 3,
         "not_yet_publishable": 0,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
-        "connected": 0,
-        "coverage": 0,
+        "connected": 3,
+        "coverage": 0.5,
         "nextSource": "open-meteo-venue-forecast"
       },
       "market": {
@@ -2304,20 +2286,20 @@
         "nextSource": "signed-local-elo-history"
       },
       {
-        "key": "weather",
-        "missing": 6,
-        "estimated": 0,
-        "rows": 6,
-        "coverage": 0,
-        "nextSource": "open-meteo-venue-forecast"
-      },
-      {
         "key": "injuries",
         "missing": 4,
         "estimated": 0,
         "rows": 6,
         "coverage": 0,
         "nextSource": "official-club-squad-report"
+      },
+      {
+        "key": "weather",
+        "missing": 3,
+        "estimated": 3,
+        "rows": 6,
+        "coverage": 0.5,
+        "nextSource": "open-meteo-venue-forecast"
       },
       {
         "key": "teamCards",
@@ -2342,12 +2324,12 @@
         "sourceMatchId": "2043133",
         "homeTeamName": "莱切",
         "awayTeamName": "亚特兰大",
-        "score": 27,
+        "score": 28,
         "missing": [
           "referee",
           "injuries",
-          "weather",
-          "strength"
+          "strength",
+          "form"
         ]
       },
       {
@@ -2368,12 +2350,12 @@
         "sourceMatchId": "2043135",
         "homeTeamName": "卡利亚里",
         "awayTeamName": "AC米兰",
-        "score": 27,
+        "score": 28,
         "missing": [
           "referee",
           "injuries",
-          "weather",
-          "strength"
+          "strength",
+          "form"
         ]
       },
       {
@@ -2381,12 +2363,12 @@
         "sourceMatchId": "2043136",
         "homeTeamName": "西班牙人",
         "awayTeamName": "赫塔费",
-        "score": 27,
+        "score": 28,
         "missing": [
           "referee",
           "injuries",
-          "weather",
-          "strength"
+          "strength",
+          "form"
         ]
       },
       {

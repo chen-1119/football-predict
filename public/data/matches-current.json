@@ -7,19 +7,9 @@
     "countryId": "ita",
     "kickoffTime": "2026-12-01T01:30:00+08:00",
     "status": "SCHEDULED",
-    "odds": {
-      "odds1": 4.1,
-      "oddsX": 3.95,
-      "odds2": 1.56
-    },
-    "handicapOdds": {
-      "odds1": 2.04,
-      "oddsX": 3.4,
-      "odds2": 2.82
-    },
     "externalSignals": {
-      "source": "500.com:jczq",
-      "updatedAt": "2026-11-30T14:01:04.855Z",
+      "source": "500.com:jczq+pre-match-signals",
+      "updatedAt": "2026-11-30T14:06:08.204Z",
       "sourceMatchId": "2043133",
       "fixtureId": "1414329",
       "matchNo": "周一001",
@@ -49,6 +39,458 @@
           "odds1": 2.04,
           "oddsX": 3.4,
           "odds2": 2.82
+        }
+      },
+      "preMatch": {
+        "version": "sync-pre-match-signals-v53-temporal-evidence",
+        "source": "pre-match-signal-layer",
+        "updatedAt": "2026-11-30T14:01:30.194Z",
+        "sourceMatchId": "2043133",
+        "matchId": "fivehundred_2043133",
+        "matchNo": "周一001",
+        "kickoffTime": "2026-12-01T01:30:00+08:00",
+        "homeTeamName": "莱切",
+        "awayTeamName": "亚特兰大",
+        "quality": {
+          "version": "pre-match-quality-v53-temporal-evidence",
+          "evidenceCoverage": {
+            "version": "prematch-evidence-coverage-v1",
+            "asOf": "2026-11-30T14:01:30.194Z",
+            "cutoff": null,
+            "sides": {
+              "home": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              },
+              "away": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              }
+            },
+            "windows": {
+              "confirmed": "unknown",
+              "projected": "unknown",
+              "injuries": "unknown"
+            },
+            "confirmedBoth": false,
+            "projectedAny": false,
+            "degraded": true,
+            "missingInjuriesMean": "unknown-not-healthy",
+            "numericProbabilityAdjustment": null,
+            "identityScope": "caller-bound-event;display-names-never-create-player-mappings",
+            "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
+            "formalEligible": false
+          },
+          "score": 27,
+          "sourceQuality": "low",
+          "recommendationUsable": true,
+          "analysisComplete": false,
+          "severeMissingCount": 0,
+          "trustPenalty": 8,
+          "components": {
+            "referee": {
+              "key": "referee",
+              "label": {
+                "zh": "裁判牌数",
+                "en": "Referee cards"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入真实裁判牌数",
+                "en": "No verified referee card profile"
+              },
+              "evidenceType": "official-referee-assignment",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T17:30:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-29T17:30:00.000Z"
+            },
+            "teamCards": {
+              "key": "teamCards",
+              "label": {
+                "zh": "球队牌数历史",
+                "en": "Team card history"
+              },
+              "status": "estimated",
+              "score": 52,
+              "source": "football-data.co.uk-match-statistics",
+              "note": {
+                "zh": "牌数样本 24/24 场，黄牌均值 1.8/1.6",
+                "en": "Card sample 24/24, yellow avg 1.8/1.6"
+              }
+            },
+            "lineup": {
+              "key": "lineup",
+              "label": {
+                "zh": "确认首发/预计阵容",
+                "en": "Confirmed/projected lineup"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "正式首发尚未到常规发布时间，不计为数据缺口",
+                "en": "Confirmed XI is not normally published yet and is not counted as a gap"
+              },
+              "evidenceType": "confirmed-lineup",
+              "confirmed": false,
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T17:30:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T16:15:00.000Z"
+            },
+            "injuries": {
+              "key": "injuries",
+              "label": {
+                "zh": "伤停",
+                "en": "Injuries"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入可核验伤停",
+                "en": "No verifiable injury signal"
+              },
+              "evidenceType": "squad-availability",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T17:30:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T11:30:00.000Z"
+            },
+            "xg": {
+              "key": "xg",
+              "label": {
+                "zh": "xG/xGA",
+                "en": "xG/xGA"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "缺少历史xG或明确标注的赛前估算",
+                "en": "No historical xG or explicitly labelled pre-match estimate"
+              },
+              "evidenceType": "pre-match-xg-estimate",
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T17:30:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:00:00.000Z",
+              "expectedPublishedAt": "2026-11-30T17:30:00.000Z"
+            },
+            "weather": {
+              "key": "weather",
+              "label": {
+                "zh": "天气/场地",
+                "en": "Weather/pitch"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入天气/场地",
+                "en": "No weather or pitch signal"
+              }
+            },
+            "market": {
+              "key": "market",
+              "label": {
+                "zh": "盘口校验",
+                "en": "Market validation"
+              },
+              "status": "verified",
+              "score": 100,
+              "source": "sporttery",
+              "note": {
+                "zh": "已有胜平负/让球盘口校验源",
+                "en": "Market validation source available"
+              }
+            },
+            "motivation": {
+              "key": "motivation",
+              "label": {
+                "zh": "排名/战意",
+                "en": "Table/motivation"
+              },
+              "status": "estimated",
+              "score": 62,
+              "source": "rank-stage-context",
+              "note": {
+                "zh": "已接入排名或赛程阶段信息",
+                "en": "Rank or stage context loaded"
+              }
+            },
+            "strength": {
+              "key": "strength",
+              "label": {
+                "zh": "Elo球队强度",
+                "en": "Elo team strength"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成可审计Elo强度",
+                "en": "No auditable Elo strength"
+              }
+            },
+            "form": {
+              "key": "form",
+              "label": {
+                "zh": "近期状态",
+                "en": "Recent form"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成近期状态样本",
+                "en": "No recent-form sample"
+              }
+            }
+          },
+          "missing": [
+            {
+              "key": "referee",
+              "zh": "缺少裁判牌数",
+              "en": "Missing Referee cards",
+              "severity": "low",
+              "weight": 4
+            },
+            {
+              "key": "injuries",
+              "zh": "缺少伤停",
+              "en": "Missing Injuries",
+              "severity": "medium",
+              "weight": 10
+            },
+            {
+              "key": "weather",
+              "zh": "缺少天气/场地",
+              "en": "Missing Weather/pitch",
+              "severity": "low",
+              "weight": 2
+            },
+            {
+              "key": "strength",
+              "zh": "缺少Elo球队强度",
+              "en": "Missing Elo team strength",
+              "severity": "medium",
+              "weight": 18
+            },
+            {
+              "key": "form",
+              "zh": "缺少近期状态",
+              "en": "Missing Recent form",
+              "severity": "medium",
+              "weight": 16
+            }
+          ],
+          "lowQuality": [
+            "teamCards",
+            "motivation"
+          ],
+          "notYetPublishable": [
+            {
+              "key": "lineup",
+              "zh": "确认首发/预计阵容尚未到正常发布时间",
+              "en": "Confirmed/projected lineup is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T16:15:00.000Z",
+              "weight": 0
+            },
+            {
+              "key": "xg",
+              "zh": "xG/xGA尚未到正常发布时间",
+              "en": "xG/xGA is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T17:30:00.000Z",
+              "weight": 0
+            }
+          ],
+          "postCutoffOnly": [],
+          "weights": {
+            "referee": 4,
+            "teamCards": 4,
+            "lineup": 0,
+            "injuries": 10,
+            "xg": 12,
+            "weather": 2,
+            "market": 18,
+            "motivation": 8,
+            "strength": 18,
+            "form": 16
+          },
+          "connected": {
+            "referee": false,
+            "teamCards": true,
+            "lineup": false,
+            "injuries": false,
+            "xg": false,
+            "weather": false,
+            "market": true,
+            "motivation": true,
+            "strength": false,
+            "form": false
+          },
+          "advisory": {
+            "webConsensus": {
+              "version": "web-consensus-advisory-v1",
+              "available": false,
+              "eligibleForRiskDisplay": false,
+              "eligibleForNumericModel": false,
+              "eligibleForFormalQuality": false,
+              "weight": 0,
+              "source": "missing",
+              "confidence": 0,
+              "conflictFreeze": false,
+              "blockers": [],
+              "summary": {
+                "zh": "未接入网络观点；不影响正式质量分",
+                "en": "No web consensus; formal quality is unchanged"
+              }
+            }
+          },
+          "summary": {
+            "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
+            "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+          }
+        },
+        "discipline": {
+          "source": "football-data.co.uk-match-statistics",
+          "dataQuality": "estimated-history",
+          "homeCardsPerMatch": 1.83,
+          "awayCardsPerMatch": 1.63,
+          "expectedYellowCards": {
+            "home": 1.83,
+            "away": 1.63,
+            "total": 3.46
+          },
+          "redCardRisk": {
+            "home": 0.083,
+            "away": 0.042,
+            "total": 0.125
+          },
+          "sample": {
+            "home": 24,
+            "away": 24
+          },
+          "trustPenalty": 1,
+          "summary": {
+            "zh": "历史牌数样本 24/24 场，黄牌均值 1.83/1.63。",
+            "en": "Card-history sample 24/24, yellow avg 1.83/1.63."
+          }
+        },
+        "qualitySummary": {
+          "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
+          "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+        }
+      },
+      "goalFitEvidence": null,
+      "discipline": {
+        "source": "football-data.co.uk-match-statistics",
+        "dataQuality": "estimated-history",
+        "homeCardsPerMatch": 1.83,
+        "awayCardsPerMatch": 1.63,
+        "expectedYellowCards": {
+          "home": 1.83,
+          "away": 1.63,
+          "total": 3.46
+        },
+        "redCardRisk": {
+          "home": 0.083,
+          "away": 0.042,
+          "total": 0.125
+        },
+        "sample": {
+          "home": 24,
+          "away": 24
+        },
+        "trustPenalty": 1,
+        "summary": {
+          "zh": "历史牌数样本 24/24 场，黄牌均值 1.83/1.63。",
+          "en": "Card-history sample 24/24, yellow avg 1.83/1.63."
+        }
+      },
+      "matchId": "fivehundred_2043133",
+      "venue": {
+        "name": "Stadio Via del mare",
+        "city": "Lecce, Apulia, Italy",
+        "country": "Italy",
+        "latitude": 40.36527777777778,
+        "longitude": 18.20888888888889,
+        "verified": false,
+        "source": "thesportsdb-free-team-venue",
+        "summary": {
+          "zh": "Stadio Via del mare，Lecce, Apulia, Italy。当前为场地估算，后续可用官方球场覆盖。",
+          "en": "Stadio Via del mare, Lecce, Apulia, Italy. Venue is estimated and can be replaced by official venue data."
+        }
+      },
+      "weather": {
+        "source": "open-meteo",
+        "provider": "open-meteo",
+        "updatedAt": "2026-11-30T14:06:08.204Z",
+        "forecastTime": "2026-11-30T17:00Z",
+        "verified": false,
+        "confidence": "estimated-location",
+        "locationSource": "thesportsdb-free-team-venue",
+        "condition": {
+          "zh": "少云",
+          "en": "Partly cloudy"
+        },
+        "temperatureC": 11.7,
+        "windKph": 11.4,
+        "windGustKph": 23,
+        "precipitationMm": 0,
+        "weatherCode": 1,
+        "riskLevel": "low",
+        "summary": {
+          "zh": "Lecce, Apulia, Italy 场地估算天气：少云，11.7C，风速 11.4km/h，降水 0mm，环境低风险。",
+          "en": "Lecce, Apulia, Italy venue estimated weather: Partly cloudy, 11.7C, wind 11.4km/h, precipitation 0mm, low risk."
+        },
+        "impact": {
+          "zh": "天气扰动较低，按中性环境处理。",
+          "en": "Weather disruption is low and treated as a neutral environment."
+        }
+      },
+      "apiFootball": {
+        "mappingVerified": false,
+        "enrichmentEligible": false,
+        "verificationStatus": "audit-only",
+        "verificationBlockers": [
+          "provider-fixture-id-missing",
+          "fixture-confidence-below-sync-threshold",
+          "provider-fixture-time-mismatch",
+          "provider-entity-registry-not-exact"
+        ],
+        "lastCheckedAt": "2026-11-30T14:06:11.020Z",
+        "fixtureAccess": {
+          "version": "api-football-fixture-access-diagnostic-v1",
+          "state": "stale-record",
+          "requestedDate": "2026-12-01",
+          "allowedFrom": "2026-06-08",
+          "allowedTo": "2026-06-10",
+          "checkedAt": "2026-11-30T14:06:11.020Z",
+          "restrictionRecordedAt": "2026-06-10T09:49:22.566Z",
+          "refreshMinutes": 120,
+          "suspended": true
         }
       }
     },
@@ -84,24 +526,9 @@
     "resultSourceUpdatedAt": null,
     "resultProvenance": null,
     "matchNo": "周一001",
-    "oddsSource": "500.com:HAD",
-    "oddsPoolCode": "HAD",
-    "oddsSourceMethod": "500-fallback",
-    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "oddsSourceUrl": "https://trade.500.com/jczq/",
-    "oddsMarketProvenance": null,
-    "handicapLine": "+1",
-    "handicapOddsSource": "500.com:HHAD",
-    "handicapOddsPoolCode": "HHAD",
-    "handicapOddsSourceMethod": "500-fallback",
-    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
-    "handicapOddsMarketProvenance": null,
     "predictionHealth": {
       "version": "settled-prediction-health-v4-market-isolated",
-      "generatedAt": "2026-11-30T14:01:15.524Z",
+      "generatedAt": "2026-11-30T14:06:12.627Z",
       "total": {
         "settled": 0,
         "won": 0,
@@ -287,23 +714,22 @@
         }
       }
     },
-    "predictions": [],
     "predictionMeta": {
       "policyVersion": "sporttery-day-formula-trace-v74-auditable-confidence-facts",
       "promptVersion": "professional-football-analyst-v25",
-      "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-      "publicationFinalizedAt": "2026-11-30T14:01:20.580Z",
-      "lockedAt": "2026-11-30T14:01:20.580Z",
-      "lockedReason": "model-after-cutoff",
+      "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+      "publicationFinalizedAt": "2026-11-30T14:06:18.663Z",
+      "lockedAt": "2026-11-30T14:06:18.663Z",
+      "lockedReason": "cutoff",
       "cutoffTime": "2026-11-30 22:00:00",
       "publicationGate": {
         "version": "prediction-publication-cutoff-gate-v1",
-        "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-        "finalizedAt": "2026-11-30T14:01:20.580Z",
+        "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+        "finalizedAt": "2026-11-30T14:06:18.663Z",
         "cutoffTime": "2026-11-30 22:00:00",
         "crossedCutoffDuringSync": false,
         "syncStartedAfterCutoff": true,
-        "candidateDecisionGeneratedAt": "2026-11-30T14:01:20.300Z",
+        "candidateDecisionGeneratedAt": null,
         "trustedExistingPreCutoffDecision": false,
         "status": "blocked",
         "reasonCode": "sync-started-after-cutoff-no-trusted-pre-cutoff-decision"
@@ -592,7 +1018,33 @@
     "prospectiveForecastInput": null,
     "sourceStatus": "SCHEDULED",
     "effectiveStatus": "SCHEDULED",
-    "statusReason": "source-scheduled"
+    "statusReason": "source-scheduled",
+    "odds": {
+      "odds1": 4.1,
+      "oddsX": 3.95,
+      "odds2": 1.56
+    },
+    "oddsSource": "500.com:HAD",
+    "oddsPoolCode": "HAD",
+    "oddsSourceMethod": "500-fallback",
+    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "oddsSourceUrl": "https://trade.500.com/jczq/",
+    "oddsMarketProvenance": null,
+    "handicapOdds": {
+      "odds1": 2.04,
+      "oddsX": 3.4,
+      "odds2": 2.82
+    },
+    "handicapLine": "+1",
+    "handicapOddsSource": "500.com:HHAD",
+    "handicapOddsPoolCode": "HHAD",
+    "handicapOddsSourceMethod": "500-fallback",
+    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
+    "handicapOddsMarketProvenance": null,
+    "predictions": []
   },
   {
     "id": "fivehundred_2043134",
@@ -602,19 +1054,9 @@
     "countryId": "nor",
     "kickoffTime": "2026-12-01T02:00:00+08:00",
     "status": "SCHEDULED",
-    "odds": {
-      "odds1": 1.46,
-      "oddsX": 4.3,
-      "odds2": 4.5
-    },
-    "handicapOdds": {
-      "odds1": 2.54,
-      "oddsX": 3.35,
-      "odds2": 2.24
-    },
     "externalSignals": {
-      "source": "500.com:jczq",
-      "updatedAt": "2026-11-30T14:01:04.855Z",
+      "source": "500.com:jczq+pre-match-signals",
+      "updatedAt": "2026-11-30T14:06:00.401Z",
       "sourceMatchId": "2043134",
       "fixtureId": "1364387",
       "matchNo": "周一002",
@@ -644,6 +1086,374 @@
           "odds1": 2.54,
           "oddsX": 3.35,
           "odds2": 2.24
+        }
+      },
+      "preMatch": {
+        "version": "sync-pre-match-signals-v53-temporal-evidence",
+        "source": "pre-match-signal-layer",
+        "updatedAt": "2026-11-30T14:01:30.194Z",
+        "sourceMatchId": "2043134",
+        "matchId": "fivehundred_2043134",
+        "matchNo": "周一002",
+        "kickoffTime": "2026-12-01T02:00:00+08:00",
+        "homeTeamName": "利勒斯特罗姆",
+        "awayTeamName": "汉坎",
+        "quality": {
+          "version": "pre-match-quality-v53-temporal-evidence",
+          "evidenceCoverage": {
+            "version": "prematch-evidence-coverage-v1",
+            "asOf": "2026-11-30T14:01:30.194Z",
+            "cutoff": null,
+            "sides": {
+              "home": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              },
+              "away": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              }
+            },
+            "windows": {
+              "confirmed": "unknown",
+              "projected": "unknown",
+              "injuries": "unknown"
+            },
+            "confirmedBoth": false,
+            "projectedAny": false,
+            "degraded": true,
+            "missingInjuriesMean": "unknown-not-healthy",
+            "numericProbabilityAdjustment": null,
+            "identityScope": "caller-bound-event;display-names-never-create-player-mappings",
+            "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
+            "formalEligible": false
+          },
+          "score": 25,
+          "sourceQuality": "low",
+          "recommendationUsable": true,
+          "analysisComplete": false,
+          "severeMissingCount": 0,
+          "trustPenalty": 7,
+          "components": {
+            "referee": {
+              "key": "referee",
+              "label": {
+                "zh": "裁判牌数",
+                "en": "Referee cards"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入真实裁判牌数",
+                "en": "No verified referee card profile"
+              },
+              "evidenceType": "official-referee-assignment",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T18:00:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-29T18:00:00.000Z"
+            },
+            "teamCards": {
+              "key": "teamCards",
+              "label": {
+                "zh": "球队牌数历史",
+                "en": "Team card history"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成可用球队黄红牌样本",
+                "en": "No usable team card sample"
+              }
+            },
+            "lineup": {
+              "key": "lineup",
+              "label": {
+                "zh": "确认首发/预计阵容",
+                "en": "Confirmed/projected lineup"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "正式首发尚未到常规发布时间，不计为数据缺口",
+                "en": "Confirmed XI is not normally published yet and is not counted as a gap"
+              },
+              "evidenceType": "confirmed-lineup",
+              "confirmed": false,
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T18:00:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T16:45:00.000Z"
+            },
+            "injuries": {
+              "key": "injuries",
+              "label": {
+                "zh": "伤停",
+                "en": "Injuries"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入可核验伤停",
+                "en": "No verifiable injury signal"
+              },
+              "evidenceType": "squad-availability",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T18:00:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T12:00:00.000Z"
+            },
+            "xg": {
+              "key": "xg",
+              "label": {
+                "zh": "xG/xGA",
+                "en": "xG/xGA"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "缺少历史xG或明确标注的赛前估算",
+                "en": "No historical xG or explicitly labelled pre-match estimate"
+              },
+              "evidenceType": "pre-match-xg-estimate",
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T18:00:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:00:00.000Z",
+              "expectedPublishedAt": "2026-11-30T18:00:00.000Z"
+            },
+            "weather": {
+              "key": "weather",
+              "label": {
+                "zh": "天气/场地",
+                "en": "Weather/pitch"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入天气/场地",
+                "en": "No weather or pitch signal"
+              }
+            },
+            "market": {
+              "key": "market",
+              "label": {
+                "zh": "盘口校验",
+                "en": "Market validation"
+              },
+              "status": "verified",
+              "score": 100,
+              "source": "sporttery",
+              "note": {
+                "zh": "已有胜平负/让球盘口校验源",
+                "en": "Market validation source available"
+              }
+            },
+            "motivation": {
+              "key": "motivation",
+              "label": {
+                "zh": "排名/战意",
+                "en": "Table/motivation"
+              },
+              "status": "estimated",
+              "score": 62,
+              "source": "rank-stage-context",
+              "note": {
+                "zh": "已接入排名或赛程阶段信息",
+                "en": "Rank or stage context loaded"
+              }
+            },
+            "strength": {
+              "key": "strength",
+              "label": {
+                "zh": "Elo球队强度",
+                "en": "Elo team strength"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成可审计Elo强度",
+                "en": "No auditable Elo strength"
+              }
+            },
+            "form": {
+              "key": "form",
+              "label": {
+                "zh": "近期状态",
+                "en": "Recent form"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成近期状态样本",
+                "en": "No recent-form sample"
+              }
+            }
+          },
+          "missing": [
+            {
+              "key": "referee",
+              "zh": "缺少裁判牌数",
+              "en": "Missing Referee cards",
+              "severity": "low",
+              "weight": 4
+            },
+            {
+              "key": "teamCards",
+              "zh": "缺少球队牌数历史",
+              "en": "Missing Team card history",
+              "severity": "medium",
+              "weight": 4
+            },
+            {
+              "key": "injuries",
+              "zh": "缺少伤停",
+              "en": "Missing Injuries",
+              "severity": "medium",
+              "weight": 10
+            },
+            {
+              "key": "weather",
+              "zh": "缺少天气/场地",
+              "en": "Missing Weather/pitch",
+              "severity": "low",
+              "weight": 2
+            },
+            {
+              "key": "strength",
+              "zh": "缺少Elo球队强度",
+              "en": "Missing Elo team strength",
+              "severity": "medium",
+              "weight": 18
+            },
+            {
+              "key": "form",
+              "zh": "缺少近期状态",
+              "en": "Missing Recent form",
+              "severity": "medium",
+              "weight": 16
+            }
+          ],
+          "lowQuality": [
+            "motivation"
+          ],
+          "notYetPublishable": [
+            {
+              "key": "lineup",
+              "zh": "确认首发/预计阵容尚未到正常发布时间",
+              "en": "Confirmed/projected lineup is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T16:45:00.000Z",
+              "weight": 0
+            },
+            {
+              "key": "xg",
+              "zh": "xG/xGA尚未到正常发布时间",
+              "en": "xG/xGA is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T18:00:00.000Z",
+              "weight": 0
+            }
+          ],
+          "postCutoffOnly": [],
+          "weights": {
+            "referee": 4,
+            "teamCards": 4,
+            "lineup": 0,
+            "injuries": 10,
+            "xg": 12,
+            "weather": 2,
+            "market": 18,
+            "motivation": 8,
+            "strength": 18,
+            "form": 16
+          },
+          "connected": {
+            "referee": false,
+            "teamCards": false,
+            "lineup": false,
+            "injuries": false,
+            "xg": false,
+            "weather": false,
+            "market": true,
+            "motivation": true,
+            "strength": false,
+            "form": false
+          },
+          "advisory": {
+            "webConsensus": {
+              "version": "web-consensus-advisory-v1",
+              "available": false,
+              "eligibleForRiskDisplay": false,
+              "eligibleForNumericModel": false,
+              "eligibleForFormalQuality": false,
+              "weight": 0,
+              "source": "missing",
+              "confidence": 0,
+              "conflictFreeze": false,
+              "blockers": [],
+              "summary": {
+                "zh": "未接入网络观点；不影响正式质量分",
+                "en": "No web consensus; formal quality is unchanged"
+              }
+            }
+          },
+          "summary": {
+            "zh": "赛前数据质量 25/100，缺口偏多；2项尚未到发布时间且不扣分。",
+            "en": "Pre-match data quality 25/100, low coverage; 2 not-yet-publishable items carry no penalty."
+          }
+        },
+        "qualitySummary": {
+          "zh": "赛前数据质量 25/100，缺口偏多；2项尚未到发布时间且不扣分。",
+          "en": "Pre-match data quality 25/100, low coverage; 2 not-yet-publishable items carry no penalty."
+        }
+      },
+      "goalFitEvidence": null,
+      "matchId": "fivehundred_2043134",
+      "apiFootball": {
+        "mappingVerified": false,
+        "enrichmentEligible": false,
+        "verificationStatus": "audit-only",
+        "verificationBlockers": [
+          "provider-fixture-id-missing",
+          "fixture-confidence-below-sync-threshold",
+          "provider-fixture-time-mismatch",
+          "provider-entity-registry-not-exact"
+        ],
+        "lastCheckedAt": "2026-11-30T14:06:11.020Z",
+        "fixtureAccess": {
+          "version": "api-football-fixture-access-diagnostic-v1",
+          "state": "stale-record",
+          "requestedDate": "2026-12-01",
+          "allowedFrom": "2026-06-08",
+          "allowedTo": "2026-06-10",
+          "checkedAt": "2026-11-30T14:06:11.020Z",
+          "restrictionRecordedAt": "2026-06-10T09:49:22.566Z",
+          "refreshMinutes": 120,
+          "suspended": true
         }
       }
     },
@@ -679,24 +1489,9 @@
     "resultSourceUpdatedAt": null,
     "resultProvenance": null,
     "matchNo": "周一002",
-    "oddsSource": "500.com:HAD",
-    "oddsPoolCode": "HAD",
-    "oddsSourceMethod": "500-fallback",
-    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "oddsSourceUrl": "https://trade.500.com/jczq/",
-    "oddsMarketProvenance": null,
-    "handicapLine": "-1",
-    "handicapOddsSource": "500.com:HHAD",
-    "handicapOddsPoolCode": "HHAD",
-    "handicapOddsSourceMethod": "500-fallback",
-    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
-    "handicapOddsMarketProvenance": null,
     "predictionHealth": {
       "version": "settled-prediction-health-v4-market-isolated",
-      "generatedAt": "2026-11-30T14:01:15.524Z",
+      "generatedAt": "2026-11-30T14:06:12.627Z",
       "total": {
         "settled": 0,
         "won": 0,
@@ -882,23 +1677,22 @@
         }
       }
     },
-    "predictions": [],
     "predictionMeta": {
       "policyVersion": "sporttery-day-formula-trace-v74-auditable-confidence-facts",
       "promptVersion": "professional-football-analyst-v25",
-      "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-      "publicationFinalizedAt": "2026-11-30T14:01:20.581Z",
-      "lockedAt": "2026-11-30T14:01:20.581Z",
-      "lockedReason": "model-after-cutoff",
+      "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+      "publicationFinalizedAt": "2026-11-30T14:06:18.663Z",
+      "lockedAt": "2026-11-30T14:06:18.663Z",
+      "lockedReason": "cutoff",
       "cutoffTime": "2026-11-30 22:00:00",
       "publicationGate": {
         "version": "prediction-publication-cutoff-gate-v1",
-        "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-        "finalizedAt": "2026-11-30T14:01:20.581Z",
+        "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+        "finalizedAt": "2026-11-30T14:06:18.663Z",
         "cutoffTime": "2026-11-30 22:00:00",
         "crossedCutoffDuringSync": false,
         "syncStartedAfterCutoff": true,
-        "candidateDecisionGeneratedAt": "2026-11-30T14:01:20.311Z",
+        "candidateDecisionGeneratedAt": null,
         "trustedExistingPreCutoffDecision": false,
         "status": "blocked",
         "reasonCode": "sync-started-after-cutoff-no-trusted-pre-cutoff-decision"
@@ -1187,7 +1981,33 @@
     "prospectiveForecastInput": null,
     "sourceStatus": "SCHEDULED",
     "effectiveStatus": "SCHEDULED",
-    "statusReason": "source-scheduled"
+    "statusReason": "source-scheduled",
+    "odds": {
+      "odds1": 1.46,
+      "oddsX": 4.3,
+      "odds2": 4.5
+    },
+    "oddsSource": "500.com:HAD",
+    "oddsPoolCode": "HAD",
+    "oddsSourceMethod": "500-fallback",
+    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "oddsSourceUrl": "https://trade.500.com/jczq/",
+    "oddsMarketProvenance": null,
+    "handicapOdds": {
+      "odds1": 2.54,
+      "oddsX": 3.35,
+      "odds2": 2.24
+    },
+    "handicapLine": "-1",
+    "handicapOddsSource": "500.com:HHAD",
+    "handicapOddsPoolCode": "HHAD",
+    "handicapOddsSourceMethod": "500-fallback",
+    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
+    "handicapOddsMarketProvenance": null,
+    "predictions": []
   },
   {
     "id": "fivehundred_2043135",
@@ -1197,19 +2017,9 @@
     "countryId": "ita",
     "kickoffTime": "2026-12-01T03:45:00+08:00",
     "status": "SCHEDULED",
-    "odds": {
-      "odds1": 5,
-      "oddsX": 3.8,
-      "odds2": 1.48
-    },
-    "handicapOdds": {
-      "odds1": 2.18,
-      "oddsX": 3.14,
-      "odds2": 2.76
-    },
     "externalSignals": {
-      "source": "500.com:jczq",
-      "updatedAt": "2026-11-30T14:01:04.855Z",
+      "source": "500.com:jczq+pre-match-signals",
+      "updatedAt": "2026-11-30T14:06:08.204Z",
       "sourceMatchId": "2043135",
       "fixtureId": "1414274",
       "matchNo": "周一003",
@@ -1239,6 +2049,458 @@
           "odds1": 2.18,
           "oddsX": 3.14,
           "odds2": 2.76
+        }
+      },
+      "preMatch": {
+        "version": "sync-pre-match-signals-v53-temporal-evidence",
+        "source": "pre-match-signal-layer",
+        "updatedAt": "2026-11-30T14:01:30.194Z",
+        "sourceMatchId": "2043135",
+        "matchId": "fivehundred_2043135",
+        "matchNo": "周一003",
+        "kickoffTime": "2026-12-01T03:45:00+08:00",
+        "homeTeamName": "卡利亚里",
+        "awayTeamName": "AC米兰",
+        "quality": {
+          "version": "pre-match-quality-v53-temporal-evidence",
+          "evidenceCoverage": {
+            "version": "prematch-evidence-coverage-v1",
+            "asOf": "2026-11-30T14:01:30.194Z",
+            "cutoff": null,
+            "sides": {
+              "home": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              },
+              "away": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              }
+            },
+            "windows": {
+              "confirmed": "unknown",
+              "projected": "unknown",
+              "injuries": "unknown"
+            },
+            "confirmedBoth": false,
+            "projectedAny": false,
+            "degraded": true,
+            "missingInjuriesMean": "unknown-not-healthy",
+            "numericProbabilityAdjustment": null,
+            "identityScope": "caller-bound-event;display-names-never-create-player-mappings",
+            "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
+            "formalEligible": false
+          },
+          "score": 27,
+          "sourceQuality": "low",
+          "recommendationUsable": true,
+          "analysisComplete": false,
+          "severeMissingCount": 0,
+          "trustPenalty": 8,
+          "components": {
+            "referee": {
+              "key": "referee",
+              "label": {
+                "zh": "裁判牌数",
+                "en": "Referee cards"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入真实裁判牌数",
+                "en": "No verified referee card profile"
+              },
+              "evidenceType": "official-referee-assignment",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T19:45:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-29T19:45:00.000Z"
+            },
+            "teamCards": {
+              "key": "teamCards",
+              "label": {
+                "zh": "球队牌数历史",
+                "en": "Team card history"
+              },
+              "status": "estimated",
+              "score": 52,
+              "source": "football-data.co.uk-match-statistics",
+              "note": {
+                "zh": "牌数样本 24/24 场，黄牌均值 1.9/1.8",
+                "en": "Card sample 24/24, yellow avg 1.9/1.8"
+              }
+            },
+            "lineup": {
+              "key": "lineup",
+              "label": {
+                "zh": "确认首发/预计阵容",
+                "en": "Confirmed/projected lineup"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "正式首发尚未到常规发布时间，不计为数据缺口",
+                "en": "Confirmed XI is not normally published yet and is not counted as a gap"
+              },
+              "evidenceType": "confirmed-lineup",
+              "confirmed": false,
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T19:45:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T18:30:00.000Z"
+            },
+            "injuries": {
+              "key": "injuries",
+              "label": {
+                "zh": "伤停",
+                "en": "Injuries"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入可核验伤停",
+                "en": "No verifiable injury signal"
+              },
+              "evidenceType": "squad-availability",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T19:45:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T13:45:00.000Z"
+            },
+            "xg": {
+              "key": "xg",
+              "label": {
+                "zh": "xG/xGA",
+                "en": "xG/xGA"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "缺少历史xG或明确标注的赛前估算",
+                "en": "No historical xG or explicitly labelled pre-match estimate"
+              },
+              "evidenceType": "pre-match-xg-estimate",
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T19:45:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:00:00.000Z",
+              "expectedPublishedAt": "2026-11-30T19:45:00.000Z"
+            },
+            "weather": {
+              "key": "weather",
+              "label": {
+                "zh": "天气/场地",
+                "en": "Weather/pitch"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入天气/场地",
+                "en": "No weather or pitch signal"
+              }
+            },
+            "market": {
+              "key": "market",
+              "label": {
+                "zh": "盘口校验",
+                "en": "Market validation"
+              },
+              "status": "verified",
+              "score": 100,
+              "source": "sporttery",
+              "note": {
+                "zh": "已有胜平负/让球盘口校验源",
+                "en": "Market validation source available"
+              }
+            },
+            "motivation": {
+              "key": "motivation",
+              "label": {
+                "zh": "排名/战意",
+                "en": "Table/motivation"
+              },
+              "status": "estimated",
+              "score": 62,
+              "source": "rank-stage-context",
+              "note": {
+                "zh": "已接入排名或赛程阶段信息",
+                "en": "Rank or stage context loaded"
+              }
+            },
+            "strength": {
+              "key": "strength",
+              "label": {
+                "zh": "Elo球队强度",
+                "en": "Elo team strength"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成可审计Elo强度",
+                "en": "No auditable Elo strength"
+              }
+            },
+            "form": {
+              "key": "form",
+              "label": {
+                "zh": "近期状态",
+                "en": "Recent form"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成近期状态样本",
+                "en": "No recent-form sample"
+              }
+            }
+          },
+          "missing": [
+            {
+              "key": "referee",
+              "zh": "缺少裁判牌数",
+              "en": "Missing Referee cards",
+              "severity": "low",
+              "weight": 4
+            },
+            {
+              "key": "injuries",
+              "zh": "缺少伤停",
+              "en": "Missing Injuries",
+              "severity": "medium",
+              "weight": 10
+            },
+            {
+              "key": "weather",
+              "zh": "缺少天气/场地",
+              "en": "Missing Weather/pitch",
+              "severity": "low",
+              "weight": 2
+            },
+            {
+              "key": "strength",
+              "zh": "缺少Elo球队强度",
+              "en": "Missing Elo team strength",
+              "severity": "medium",
+              "weight": 18
+            },
+            {
+              "key": "form",
+              "zh": "缺少近期状态",
+              "en": "Missing Recent form",
+              "severity": "medium",
+              "weight": 16
+            }
+          ],
+          "lowQuality": [
+            "teamCards",
+            "motivation"
+          ],
+          "notYetPublishable": [
+            {
+              "key": "lineup",
+              "zh": "确认首发/预计阵容尚未到正常发布时间",
+              "en": "Confirmed/projected lineup is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T18:30:00.000Z",
+              "weight": 0
+            },
+            {
+              "key": "xg",
+              "zh": "xG/xGA尚未到正常发布时间",
+              "en": "xG/xGA is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T19:45:00.000Z",
+              "weight": 0
+            }
+          ],
+          "postCutoffOnly": [],
+          "weights": {
+            "referee": 4,
+            "teamCards": 4,
+            "lineup": 0,
+            "injuries": 10,
+            "xg": 12,
+            "weather": 2,
+            "market": 18,
+            "motivation": 8,
+            "strength": 18,
+            "form": 16
+          },
+          "connected": {
+            "referee": false,
+            "teamCards": true,
+            "lineup": false,
+            "injuries": false,
+            "xg": false,
+            "weather": false,
+            "market": true,
+            "motivation": true,
+            "strength": false,
+            "form": false
+          },
+          "advisory": {
+            "webConsensus": {
+              "version": "web-consensus-advisory-v1",
+              "available": false,
+              "eligibleForRiskDisplay": false,
+              "eligibleForNumericModel": false,
+              "eligibleForFormalQuality": false,
+              "weight": 0,
+              "source": "missing",
+              "confidence": 0,
+              "conflictFreeze": false,
+              "blockers": [],
+              "summary": {
+                "zh": "未接入网络观点；不影响正式质量分",
+                "en": "No web consensus; formal quality is unchanged"
+              }
+            }
+          },
+          "summary": {
+            "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
+            "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+          }
+        },
+        "discipline": {
+          "source": "football-data.co.uk-match-statistics",
+          "dataQuality": "estimated-history",
+          "homeCardsPerMatch": 1.88,
+          "awayCardsPerMatch": 1.75,
+          "expectedYellowCards": {
+            "home": 1.88,
+            "away": 1.75,
+            "total": 3.63
+          },
+          "redCardRisk": {
+            "home": 0.083,
+            "away": 0.083,
+            "total": 0.166
+          },
+          "sample": {
+            "home": 24,
+            "away": 24
+          },
+          "trustPenalty": 1,
+          "summary": {
+            "zh": "历史牌数样本 24/24 场，黄牌均值 1.88/1.75。",
+            "en": "Card-history sample 24/24, yellow avg 1.88/1.75."
+          }
+        },
+        "qualitySummary": {
+          "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
+          "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+        }
+      },
+      "goalFitEvidence": null,
+      "discipline": {
+        "source": "football-data.co.uk-match-statistics",
+        "dataQuality": "estimated-history",
+        "homeCardsPerMatch": 1.88,
+        "awayCardsPerMatch": 1.75,
+        "expectedYellowCards": {
+          "home": 1.88,
+          "away": 1.75,
+          "total": 3.63
+        },
+        "redCardRisk": {
+          "home": 0.083,
+          "away": 0.083,
+          "total": 0.166
+        },
+        "sample": {
+          "home": 24,
+          "away": 24
+        },
+        "trustPenalty": 1,
+        "summary": {
+          "zh": "历史牌数样本 24/24 场，黄牌均值 1.88/1.75。",
+          "en": "Card-history sample 24/24, yellow avg 1.88/1.75."
+        }
+      },
+      "matchId": "fivehundred_2043135",
+      "venue": {
+        "name": "Unipol Domus",
+        "city": "Cagliari, Italy",
+        "country": "Italy",
+        "latitude": 39.2,
+        "longitude": 9.1375,
+        "verified": false,
+        "source": "thesportsdb-free-team-venue",
+        "summary": {
+          "zh": "Unipol Domus，Cagliari, Italy。当前为场地估算，后续可用官方球场覆盖。",
+          "en": "Unipol Domus, Cagliari, Italy. Venue is estimated and can be replaced by official venue data."
+        }
+      },
+      "weather": {
+        "source": "open-meteo",
+        "provider": "open-meteo",
+        "updatedAt": "2026-11-30T14:06:08.204Z",
+        "forecastTime": "2026-11-30T20:00Z",
+        "verified": false,
+        "confidence": "estimated-location",
+        "locationSource": "thesportsdb-free-team-venue",
+        "condition": {
+          "zh": "少云",
+          "en": "Partly cloudy"
+        },
+        "temperatureC": 8.2,
+        "windKph": 5.4,
+        "windGustKph": 10.8,
+        "precipitationMm": 0,
+        "weatherCode": 1,
+        "riskLevel": "low",
+        "summary": {
+          "zh": "Cagliari, Italy 场地估算天气：少云，8.2C，风速 5.4km/h，降水 0mm，环境低风险。",
+          "en": "Cagliari, Italy venue estimated weather: Partly cloudy, 8.2C, wind 5.4km/h, precipitation 0mm, low risk."
+        },
+        "impact": {
+          "zh": "天气扰动较低，按中性环境处理。",
+          "en": "Weather disruption is low and treated as a neutral environment."
+        }
+      },
+      "apiFootball": {
+        "mappingVerified": false,
+        "enrichmentEligible": false,
+        "verificationStatus": "audit-only",
+        "verificationBlockers": [
+          "provider-fixture-id-missing",
+          "fixture-confidence-below-sync-threshold",
+          "provider-fixture-time-mismatch",
+          "provider-entity-registry-not-exact"
+        ],
+        "lastCheckedAt": "2026-11-30T14:06:11.020Z",
+        "fixtureAccess": {
+          "version": "api-football-fixture-access-diagnostic-v1",
+          "state": "stale-record",
+          "requestedDate": "2026-12-01",
+          "allowedFrom": "2026-06-08",
+          "allowedTo": "2026-06-10",
+          "checkedAt": "2026-11-30T14:06:11.020Z",
+          "restrictionRecordedAt": "2026-06-10T09:49:22.566Z",
+          "refreshMinutes": 120,
+          "suspended": true
         }
       }
     },
@@ -1274,24 +2536,9 @@
     "resultSourceUpdatedAt": null,
     "resultProvenance": null,
     "matchNo": "周一003",
-    "oddsSource": "500.com:HAD",
-    "oddsPoolCode": "HAD",
-    "oddsSourceMethod": "500-fallback",
-    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "oddsSourceUrl": "https://trade.500.com/jczq/",
-    "oddsMarketProvenance": null,
-    "handicapLine": "+1",
-    "handicapOddsSource": "500.com:HHAD",
-    "handicapOddsPoolCode": "HHAD",
-    "handicapOddsSourceMethod": "500-fallback",
-    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
-    "handicapOddsMarketProvenance": null,
     "predictionHealth": {
       "version": "settled-prediction-health-v4-market-isolated",
-      "generatedAt": "2026-11-30T14:01:15.524Z",
+      "generatedAt": "2026-11-30T14:06:12.627Z",
       "total": {
         "settled": 0,
         "won": 0,
@@ -1477,23 +2724,22 @@
         }
       }
     },
-    "predictions": [],
     "predictionMeta": {
       "policyVersion": "sporttery-day-formula-trace-v74-auditable-confidence-facts",
       "promptVersion": "professional-football-analyst-v25",
-      "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-      "publicationFinalizedAt": "2026-11-30T14:01:20.581Z",
-      "lockedAt": "2026-11-30T14:01:20.581Z",
-      "lockedReason": "model-after-cutoff",
+      "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+      "publicationFinalizedAt": "2026-11-30T14:06:18.663Z",
+      "lockedAt": "2026-11-30T14:06:18.663Z",
+      "lockedReason": "cutoff",
       "cutoffTime": "2026-11-30 22:00:00",
       "publicationGate": {
         "version": "prediction-publication-cutoff-gate-v1",
-        "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-        "finalizedAt": "2026-11-30T14:01:20.581Z",
+        "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+        "finalizedAt": "2026-11-30T14:06:18.663Z",
         "cutoffTime": "2026-11-30 22:00:00",
         "crossedCutoffDuringSync": false,
         "syncStartedAfterCutoff": true,
-        "candidateDecisionGeneratedAt": "2026-11-30T14:01:20.314Z",
+        "candidateDecisionGeneratedAt": null,
         "trustedExistingPreCutoffDecision": false,
         "status": "blocked",
         "reasonCode": "sync-started-after-cutoff-no-trusted-pre-cutoff-decision"
@@ -1782,7 +3028,33 @@
     "prospectiveForecastInput": null,
     "sourceStatus": "SCHEDULED",
     "effectiveStatus": "SCHEDULED",
-    "statusReason": "source-scheduled"
+    "statusReason": "source-scheduled",
+    "odds": {
+      "odds1": 5,
+      "oddsX": 3.8,
+      "odds2": 1.48
+    },
+    "oddsSource": "500.com:HAD",
+    "oddsPoolCode": "HAD",
+    "oddsSourceMethod": "500-fallback",
+    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "oddsSourceUrl": "https://trade.500.com/jczq/",
+    "oddsMarketProvenance": null,
+    "handicapOdds": {
+      "odds1": 2.18,
+      "oddsX": 3.14,
+      "odds2": 2.76
+    },
+    "handicapLine": "+1",
+    "handicapOddsSource": "500.com:HHAD",
+    "handicapOddsPoolCode": "HHAD",
+    "handicapOddsSourceMethod": "500-fallback",
+    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
+    "handicapOddsMarketProvenance": null,
+    "predictions": []
   },
   {
     "id": "fivehundred_2043136",
@@ -1792,19 +3064,9 @@
     "countryId": "esp",
     "kickoffTime": "2026-12-01T04:00:00+08:00",
     "status": "SCHEDULED",
-    "odds": {
-      "odds1": 1.77,
-      "oddsX": 2.89,
-      "odds2": 4.37
-    },
-    "handicapOdds": {
-      "odds1": 4.3,
-      "oddsX": 2.95,
-      "odds2": 1.76
-    },
     "externalSignals": {
-      "source": "500.com:jczq",
-      "updatedAt": "2026-11-30T14:01:04.855Z",
+      "source": "500.com:jczq+pre-match-signals",
+      "updatedAt": "2026-11-30T14:06:08.204Z",
       "sourceMatchId": "2043136",
       "fixtureId": "1428250",
       "matchNo": "周一004",
@@ -1834,6 +3096,458 @@
           "odds1": 4.3,
           "oddsX": 2.95,
           "odds2": 1.76
+        }
+      },
+      "preMatch": {
+        "version": "sync-pre-match-signals-v53-temporal-evidence",
+        "source": "pre-match-signal-layer",
+        "updatedAt": "2026-11-30T14:01:30.194Z",
+        "sourceMatchId": "2043136",
+        "matchId": "fivehundred_2043136",
+        "matchNo": "周一004",
+        "kickoffTime": "2026-12-01T04:00:00+08:00",
+        "homeTeamName": "西班牙人",
+        "awayTeamName": "赫塔费",
+        "quality": {
+          "version": "pre-match-quality-v53-temporal-evidence",
+          "evidenceCoverage": {
+            "version": "prematch-evidence-coverage-v1",
+            "asOf": "2026-11-30T14:01:30.194Z",
+            "cutoff": null,
+            "sides": {
+              "home": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              },
+              "away": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              }
+            },
+            "windows": {
+              "confirmed": "unknown",
+              "projected": "unknown",
+              "injuries": "unknown"
+            },
+            "confirmedBoth": false,
+            "projectedAny": false,
+            "degraded": true,
+            "missingInjuriesMean": "unknown-not-healthy",
+            "numericProbabilityAdjustment": null,
+            "identityScope": "caller-bound-event;display-names-never-create-player-mappings",
+            "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
+            "formalEligible": false
+          },
+          "score": 27,
+          "sourceQuality": "low",
+          "recommendationUsable": true,
+          "analysisComplete": false,
+          "severeMissingCount": 0,
+          "trustPenalty": 8,
+          "components": {
+            "referee": {
+              "key": "referee",
+              "label": {
+                "zh": "裁判牌数",
+                "en": "Referee cards"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入真实裁判牌数",
+                "en": "No verified referee card profile"
+              },
+              "evidenceType": "official-referee-assignment",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:00:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-29T20:00:00.000Z"
+            },
+            "teamCards": {
+              "key": "teamCards",
+              "label": {
+                "zh": "球队牌数历史",
+                "en": "Team card history"
+              },
+              "status": "estimated",
+              "score": 52,
+              "source": "football-data.co.uk-match-statistics",
+              "note": {
+                "zh": "牌数样本 24/24 场，黄牌均值 2.7/3.2",
+                "en": "Card sample 24/24, yellow avg 2.7/3.2"
+              }
+            },
+            "lineup": {
+              "key": "lineup",
+              "label": {
+                "zh": "确认首发/预计阵容",
+                "en": "Confirmed/projected lineup"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "正式首发尚未到常规发布时间，不计为数据缺口",
+                "en": "Confirmed XI is not normally published yet and is not counted as a gap"
+              },
+              "evidenceType": "confirmed-lineup",
+              "confirmed": false,
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:00:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T18:45:00.000Z"
+            },
+            "injuries": {
+              "key": "injuries",
+              "label": {
+                "zh": "伤停",
+                "en": "Injuries"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入可核验伤停",
+                "en": "No verifiable injury signal"
+              },
+              "evidenceType": "squad-availability",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:00:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T14:00:00.000Z"
+            },
+            "xg": {
+              "key": "xg",
+              "label": {
+                "zh": "xG/xGA",
+                "en": "xG/xGA"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "缺少历史xG或明确标注的赛前估算",
+                "en": "No historical xG or explicitly labelled pre-match estimate"
+              },
+              "evidenceType": "pre-match-xg-estimate",
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:00:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:00:00.000Z",
+              "expectedPublishedAt": "2026-11-30T20:00:00.000Z"
+            },
+            "weather": {
+              "key": "weather",
+              "label": {
+                "zh": "天气/场地",
+                "en": "Weather/pitch"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入天气/场地",
+                "en": "No weather or pitch signal"
+              }
+            },
+            "market": {
+              "key": "market",
+              "label": {
+                "zh": "盘口校验",
+                "en": "Market validation"
+              },
+              "status": "verified",
+              "score": 100,
+              "source": "sporttery",
+              "note": {
+                "zh": "已有胜平负/让球盘口校验源",
+                "en": "Market validation source available"
+              }
+            },
+            "motivation": {
+              "key": "motivation",
+              "label": {
+                "zh": "排名/战意",
+                "en": "Table/motivation"
+              },
+              "status": "estimated",
+              "score": 62,
+              "source": "rank-stage-context",
+              "note": {
+                "zh": "已接入排名或赛程阶段信息",
+                "en": "Rank or stage context loaded"
+              }
+            },
+            "strength": {
+              "key": "strength",
+              "label": {
+                "zh": "Elo球队强度",
+                "en": "Elo team strength"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成可审计Elo强度",
+                "en": "No auditable Elo strength"
+              }
+            },
+            "form": {
+              "key": "form",
+              "label": {
+                "zh": "近期状态",
+                "en": "Recent form"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成近期状态样本",
+                "en": "No recent-form sample"
+              }
+            }
+          },
+          "missing": [
+            {
+              "key": "referee",
+              "zh": "缺少裁判牌数",
+              "en": "Missing Referee cards",
+              "severity": "low",
+              "weight": 4
+            },
+            {
+              "key": "injuries",
+              "zh": "缺少伤停",
+              "en": "Missing Injuries",
+              "severity": "medium",
+              "weight": 10
+            },
+            {
+              "key": "weather",
+              "zh": "缺少天气/场地",
+              "en": "Missing Weather/pitch",
+              "severity": "low",
+              "weight": 2
+            },
+            {
+              "key": "strength",
+              "zh": "缺少Elo球队强度",
+              "en": "Missing Elo team strength",
+              "severity": "medium",
+              "weight": 18
+            },
+            {
+              "key": "form",
+              "zh": "缺少近期状态",
+              "en": "Missing Recent form",
+              "severity": "medium",
+              "weight": 16
+            }
+          ],
+          "lowQuality": [
+            "teamCards",
+            "motivation"
+          ],
+          "notYetPublishable": [
+            {
+              "key": "lineup",
+              "zh": "确认首发/预计阵容尚未到正常发布时间",
+              "en": "Confirmed/projected lineup is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T18:45:00.000Z",
+              "weight": 0
+            },
+            {
+              "key": "xg",
+              "zh": "xG/xGA尚未到正常发布时间",
+              "en": "xG/xGA is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T20:00:00.000Z",
+              "weight": 0
+            }
+          ],
+          "postCutoffOnly": [],
+          "weights": {
+            "referee": 4,
+            "teamCards": 4,
+            "lineup": 0,
+            "injuries": 10,
+            "xg": 12,
+            "weather": 2,
+            "market": 18,
+            "motivation": 8,
+            "strength": 18,
+            "form": 16
+          },
+          "connected": {
+            "referee": false,
+            "teamCards": true,
+            "lineup": false,
+            "injuries": false,
+            "xg": false,
+            "weather": false,
+            "market": true,
+            "motivation": true,
+            "strength": false,
+            "form": false
+          },
+          "advisory": {
+            "webConsensus": {
+              "version": "web-consensus-advisory-v1",
+              "available": false,
+              "eligibleForRiskDisplay": false,
+              "eligibleForNumericModel": false,
+              "eligibleForFormalQuality": false,
+              "weight": 0,
+              "source": "missing",
+              "confidence": 0,
+              "conflictFreeze": false,
+              "blockers": [],
+              "summary": {
+                "zh": "未接入网络观点；不影响正式质量分",
+                "en": "No web consensus; formal quality is unchanged"
+              }
+            }
+          },
+          "summary": {
+            "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
+            "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+          }
+        },
+        "discipline": {
+          "source": "football-data.co.uk-match-statistics",
+          "dataQuality": "estimated-history",
+          "homeCardsPerMatch": 2.71,
+          "awayCardsPerMatch": 3.21,
+          "expectedYellowCards": {
+            "home": 2.71,
+            "away": 3.21,
+            "total": 5.92
+          },
+          "redCardRisk": {
+            "home": 0.167,
+            "away": 0.25,
+            "total": 0.38
+          },
+          "sample": {
+            "home": 24,
+            "away": 24
+          },
+          "trustPenalty": 1,
+          "summary": {
+            "zh": "历史牌数样本 24/24 场，黄牌均值 2.71/3.21。",
+            "en": "Card-history sample 24/24, yellow avg 2.71/3.21."
+          }
+        },
+        "qualitySummary": {
+          "zh": "赛前数据质量 27/100，缺口偏多；2项尚未到发布时间且不扣分。",
+          "en": "Pre-match data quality 27/100, low coverage; 2 not-yet-publishable items carry no penalty."
+        }
+      },
+      "goalFitEvidence": null,
+      "discipline": {
+        "source": "football-data.co.uk-match-statistics",
+        "dataQuality": "estimated-history",
+        "homeCardsPerMatch": 2.71,
+        "awayCardsPerMatch": 3.21,
+        "expectedYellowCards": {
+          "home": 2.71,
+          "away": 3.21,
+          "total": 5.92
+        },
+        "redCardRisk": {
+          "home": 0.167,
+          "away": 0.25,
+          "total": 0.38
+        },
+        "sample": {
+          "home": 24,
+          "away": 24
+        },
+        "trustPenalty": 1,
+        "summary": {
+          "zh": "历史牌数样本 24/24 场，黄牌均值 2.71/3.21。",
+          "en": "Card-history sample 24/24, yellow avg 2.71/3.21."
+        }
+      },
+      "matchId": "fivehundred_2043136",
+      "venue": {
+        "name": "Ciudad Deportiva de San Vicente del Raspeig",
+        "city": "San Vicente del Raspeig, Alicante, Valencian Community",
+        "country": "Spain",
+        "latitude": 38.4034089,
+        "longitude": -0.522383,
+        "verified": false,
+        "source": "thesportsdb-free-team-venue",
+        "summary": {
+          "zh": "Ciudad Deportiva de San Vicente del Raspeig，San Vicente del Raspeig, Alicante, Valencian Community。当前为场地估算，后续可用官方球场覆盖。",
+          "en": "Ciudad Deportiva de San Vicente del Raspeig, San Vicente del Raspeig, Alicante, Valencian Community. Venue is estimated and can be replaced by official venue data."
+        }
+      },
+      "weather": {
+        "source": "open-meteo",
+        "provider": "open-meteo",
+        "updatedAt": "2026-11-30T14:06:08.204Z",
+        "forecastTime": "2026-11-30T20:00Z",
+        "verified": false,
+        "confidence": "estimated-location",
+        "locationSource": "thesportsdb-free-team-venue",
+        "condition": {
+          "zh": "少云",
+          "en": "Partly cloudy"
+        },
+        "temperatureC": 12,
+        "windKph": 4.6,
+        "windGustKph": 8.6,
+        "precipitationMm": 0,
+        "weatherCode": 2,
+        "riskLevel": "low",
+        "summary": {
+          "zh": "San Vicente del Raspeig, Alicante, Valencian Community 场地估算天气：少云，12C，风速 4.6km/h，降水 0mm，环境低风险。",
+          "en": "San Vicente del Raspeig, Alicante, Valencian Community venue estimated weather: Partly cloudy, 12C, wind 4.6km/h, precipitation 0mm, low risk."
+        },
+        "impact": {
+          "zh": "天气扰动较低，按中性环境处理。",
+          "en": "Weather disruption is low and treated as a neutral environment."
+        }
+      },
+      "apiFootball": {
+        "mappingVerified": false,
+        "enrichmentEligible": false,
+        "verificationStatus": "audit-only",
+        "verificationBlockers": [
+          "provider-fixture-id-missing",
+          "fixture-confidence-below-sync-threshold",
+          "provider-fixture-time-mismatch",
+          "provider-entity-registry-not-exact"
+        ],
+        "lastCheckedAt": "2026-11-30T14:06:11.020Z",
+        "fixtureAccess": {
+          "version": "api-football-fixture-access-diagnostic-v1",
+          "state": "stale-record",
+          "requestedDate": "2026-12-01",
+          "allowedFrom": "2026-06-08",
+          "allowedTo": "2026-06-10",
+          "checkedAt": "2026-11-30T14:06:11.020Z",
+          "restrictionRecordedAt": "2026-06-10T09:49:22.566Z",
+          "refreshMinutes": 120,
+          "suspended": true
         }
       }
     },
@@ -1869,24 +3583,9 @@
     "resultSourceUpdatedAt": null,
     "resultProvenance": null,
     "matchNo": "周一004",
-    "oddsSource": "500.com:HAD",
-    "oddsPoolCode": "HAD",
-    "oddsSourceMethod": "500-fallback",
-    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "oddsSourceUrl": "https://trade.500.com/jczq/",
-    "oddsMarketProvenance": null,
-    "handicapLine": "-1",
-    "handicapOddsSource": "500.com:HHAD",
-    "handicapOddsPoolCode": "HHAD",
-    "handicapOddsSourceMethod": "500-fallback",
-    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
-    "handicapOddsMarketProvenance": null,
     "predictionHealth": {
       "version": "settled-prediction-health-v4-market-isolated",
-      "generatedAt": "2026-11-30T14:01:15.524Z",
+      "generatedAt": "2026-11-30T14:06:12.627Z",
       "total": {
         "settled": 0,
         "won": 0,
@@ -2072,23 +3771,22 @@
         }
       }
     },
-    "predictions": [],
     "predictionMeta": {
       "policyVersion": "sporttery-day-formula-trace-v74-auditable-confidence-facts",
       "promptVersion": "professional-football-analyst-v25",
-      "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-      "publicationFinalizedAt": "2026-11-30T14:01:20.581Z",
-      "lockedAt": "2026-11-30T14:01:20.581Z",
-      "lockedReason": "model-after-cutoff",
+      "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+      "publicationFinalizedAt": "2026-11-30T14:06:18.663Z",
+      "lockedAt": "2026-11-30T14:06:18.663Z",
+      "lockedReason": "cutoff",
       "cutoffTime": "2026-11-30 22:00:00",
       "publicationGate": {
         "version": "prediction-publication-cutoff-gate-v1",
-        "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-        "finalizedAt": "2026-11-30T14:01:20.581Z",
+        "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+        "finalizedAt": "2026-11-30T14:06:18.663Z",
         "cutoffTime": "2026-11-30 22:00:00",
         "crossedCutoffDuringSync": false,
         "syncStartedAfterCutoff": true,
-        "candidateDecisionGeneratedAt": "2026-11-30T14:01:20.317Z",
+        "candidateDecisionGeneratedAt": null,
         "trustedExistingPreCutoffDecision": false,
         "status": "blocked",
         "reasonCode": "sync-started-after-cutoff-no-trusted-pre-cutoff-decision"
@@ -2377,7 +4075,33 @@
     "prospectiveForecastInput": null,
     "sourceStatus": "SCHEDULED",
     "effectiveStatus": "SCHEDULED",
-    "statusReason": "source-scheduled"
+    "statusReason": "source-scheduled",
+    "odds": {
+      "odds1": 1.77,
+      "oddsX": 2.89,
+      "odds2": 4.37
+    },
+    "oddsSource": "500.com:HAD",
+    "oddsPoolCode": "HAD",
+    "oddsSourceMethod": "500-fallback",
+    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "oddsSourceUrl": "https://trade.500.com/jczq/",
+    "oddsMarketProvenance": null,
+    "handicapOdds": {
+      "odds1": 4.3,
+      "oddsX": 2.95,
+      "odds2": 1.76
+    },
+    "handicapLine": "-1",
+    "handicapOddsSource": "500.com:HHAD",
+    "handicapOddsPoolCode": "HHAD",
+    "handicapOddsSourceMethod": "500-fallback",
+    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
+    "handicapOddsMarketProvenance": null,
+    "predictions": []
   },
   {
     "id": "fivehundred_2043137",
@@ -2387,19 +4111,9 @@
     "countryId": "por",
     "kickoffTime": "2026-12-01T04:15:00+08:00",
     "status": "SCHEDULED",
-    "odds": {
-      "odds1": 7.7,
-      "oddsX": 4.5,
-      "odds2": 1.27
-    },
-    "handicapOdds": {
-      "odds1": 2.9,
-      "oddsX": 2.9,
-      "odds2": 2.23
-    },
     "externalSignals": {
-      "source": "500.com:jczq",
-      "updatedAt": "2026-11-30T14:01:04.855Z",
+      "source": "500.com:jczq+pre-match-signals",
+      "updatedAt": "2026-11-30T14:06:00.401Z",
       "sourceMatchId": "2043137",
       "fixtureId": "1438204",
       "matchNo": "周一005",
@@ -2429,6 +4143,374 @@
           "odds1": 2.9,
           "oddsX": 2.9,
           "odds2": 2.23
+        }
+      },
+      "preMatch": {
+        "version": "sync-pre-match-signals-v53-temporal-evidence",
+        "source": "pre-match-signal-layer",
+        "updatedAt": "2026-11-30T14:01:30.194Z",
+        "sourceMatchId": "2043137",
+        "matchId": "fivehundred_2043137",
+        "matchNo": "周一005",
+        "kickoffTime": "2026-12-01T04:15:00+08:00",
+        "homeTeamName": "卡萨皮亚",
+        "awayTeamName": "布拉加",
+        "quality": {
+          "version": "pre-match-quality-v53-temporal-evidence",
+          "evidenceCoverage": {
+            "version": "prematch-evidence-coverage-v1",
+            "asOf": "2026-11-30T14:01:30.194Z",
+            "cutoff": null,
+            "sides": {
+              "home": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              },
+              "away": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              }
+            },
+            "windows": {
+              "confirmed": "unknown",
+              "projected": "unknown",
+              "injuries": "unknown"
+            },
+            "confirmedBoth": false,
+            "projectedAny": false,
+            "degraded": true,
+            "missingInjuriesMean": "unknown-not-healthy",
+            "numericProbabilityAdjustment": null,
+            "identityScope": "caller-bound-event;display-names-never-create-player-mappings",
+            "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
+            "formalEligible": false
+          },
+          "score": 28,
+          "sourceQuality": "low",
+          "recommendationUsable": true,
+          "analysisComplete": false,
+          "severeMissingCount": 0,
+          "trustPenalty": 7,
+          "components": {
+            "referee": {
+              "key": "referee",
+              "label": {
+                "zh": "裁判牌数",
+                "en": "Referee cards"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入真实裁判牌数",
+                "en": "No verified referee card profile"
+              },
+              "evidenceType": "official-referee-assignment",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:15:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-29T20:15:00.000Z"
+            },
+            "teamCards": {
+              "key": "teamCards",
+              "label": {
+                "zh": "球队牌数历史",
+                "en": "Team card history"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成可用球队黄红牌样本",
+                "en": "No usable team card sample"
+              }
+            },
+            "lineup": {
+              "key": "lineup",
+              "label": {
+                "zh": "确认首发/预计阵容",
+                "en": "Confirmed/projected lineup"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "正式首发尚未到常规发布时间，不计为数据缺口",
+                "en": "Confirmed XI is not normally published yet and is not counted as a gap"
+              },
+              "evidenceType": "confirmed-lineup",
+              "confirmed": false,
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:15:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T19:00:00.000Z"
+            },
+            "injuries": {
+              "key": "injuries",
+              "label": {
+                "zh": "伤停",
+                "en": "Injuries"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "赛前伤停名单尚未到常规发布时间，不计为数据缺口",
+                "en": "Squad availability is not normally published yet and is not counted as a gap"
+              },
+              "evidenceType": "squad-availability",
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:15:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T14:15:00.000Z"
+            },
+            "xg": {
+              "key": "xg",
+              "label": {
+                "zh": "xG/xGA",
+                "en": "xG/xGA"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "缺少历史xG或明确标注的赛前估算",
+                "en": "No historical xG or explicitly labelled pre-match estimate"
+              },
+              "evidenceType": "pre-match-xg-estimate",
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:15:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:00:00.000Z",
+              "expectedPublishedAt": "2026-11-30T20:15:00.000Z"
+            },
+            "weather": {
+              "key": "weather",
+              "label": {
+                "zh": "天气/场地",
+                "en": "Weather/pitch"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入天气/场地",
+                "en": "No weather or pitch signal"
+              }
+            },
+            "market": {
+              "key": "market",
+              "label": {
+                "zh": "盘口校验",
+                "en": "Market validation"
+              },
+              "status": "verified",
+              "score": 100,
+              "source": "sporttery",
+              "note": {
+                "zh": "已有胜平负/让球盘口校验源",
+                "en": "Market validation source available"
+              }
+            },
+            "motivation": {
+              "key": "motivation",
+              "label": {
+                "zh": "排名/战意",
+                "en": "Table/motivation"
+              },
+              "status": "estimated",
+              "score": 62,
+              "source": "rank-stage-context",
+              "note": {
+                "zh": "已接入排名或赛程阶段信息",
+                "en": "Rank or stage context loaded"
+              }
+            },
+            "strength": {
+              "key": "strength",
+              "label": {
+                "zh": "Elo球队强度",
+                "en": "Elo team strength"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成可审计Elo强度",
+                "en": "No auditable Elo strength"
+              }
+            },
+            "form": {
+              "key": "form",
+              "label": {
+                "zh": "近期状态",
+                "en": "Recent form"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成近期状态样本",
+                "en": "No recent-form sample"
+              }
+            }
+          },
+          "missing": [
+            {
+              "key": "referee",
+              "zh": "缺少裁判牌数",
+              "en": "Missing Referee cards",
+              "severity": "low",
+              "weight": 4
+            },
+            {
+              "key": "teamCards",
+              "zh": "缺少球队牌数历史",
+              "en": "Missing Team card history",
+              "severity": "medium",
+              "weight": 4
+            },
+            {
+              "key": "weather",
+              "zh": "缺少天气/场地",
+              "en": "Missing Weather/pitch",
+              "severity": "low",
+              "weight": 2
+            },
+            {
+              "key": "strength",
+              "zh": "缺少Elo球队强度",
+              "en": "Missing Elo team strength",
+              "severity": "medium",
+              "weight": 18
+            },
+            {
+              "key": "form",
+              "zh": "缺少近期状态",
+              "en": "Missing Recent form",
+              "severity": "medium",
+              "weight": 16
+            }
+          ],
+          "lowQuality": [
+            "motivation"
+          ],
+          "notYetPublishable": [
+            {
+              "key": "lineup",
+              "zh": "确认首发/预计阵容尚未到正常发布时间",
+              "en": "Confirmed/projected lineup is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T19:00:00.000Z",
+              "weight": 0
+            },
+            {
+              "key": "injuries",
+              "zh": "伤停尚未到正常发布时间",
+              "en": "Injuries is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T14:15:00.000Z",
+              "weight": 0
+            },
+            {
+              "key": "xg",
+              "zh": "xG/xGA尚未到正常发布时间",
+              "en": "xG/xGA is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T20:15:00.000Z",
+              "weight": 0
+            }
+          ],
+          "postCutoffOnly": [],
+          "weights": {
+            "referee": 4,
+            "teamCards": 4,
+            "lineup": 0,
+            "injuries": 0,
+            "xg": 12,
+            "weather": 2,
+            "market": 18,
+            "motivation": 8,
+            "strength": 18,
+            "form": 16
+          },
+          "connected": {
+            "referee": false,
+            "teamCards": false,
+            "lineup": false,
+            "injuries": false,
+            "xg": false,
+            "weather": false,
+            "market": true,
+            "motivation": true,
+            "strength": false,
+            "form": false
+          },
+          "advisory": {
+            "webConsensus": {
+              "version": "web-consensus-advisory-v1",
+              "available": false,
+              "eligibleForRiskDisplay": false,
+              "eligibleForNumericModel": false,
+              "eligibleForFormalQuality": false,
+              "weight": 0,
+              "source": "missing",
+              "confidence": 0,
+              "conflictFreeze": false,
+              "blockers": [],
+              "summary": {
+                "zh": "未接入网络观点；不影响正式质量分",
+                "en": "No web consensus; formal quality is unchanged"
+              }
+            }
+          },
+          "summary": {
+            "zh": "赛前数据质量 28/100，缺口偏多；3项尚未到发布时间且不扣分。",
+            "en": "Pre-match data quality 28/100, low coverage; 3 not-yet-publishable items carry no penalty."
+          }
+        },
+        "qualitySummary": {
+          "zh": "赛前数据质量 28/100，缺口偏多；3项尚未到发布时间且不扣分。",
+          "en": "Pre-match data quality 28/100, low coverage; 3 not-yet-publishable items carry no penalty."
+        }
+      },
+      "goalFitEvidence": null,
+      "matchId": "fivehundred_2043137",
+      "apiFootball": {
+        "mappingVerified": false,
+        "enrichmentEligible": false,
+        "verificationStatus": "audit-only",
+        "verificationBlockers": [
+          "provider-fixture-id-missing",
+          "fixture-confidence-below-sync-threshold",
+          "provider-fixture-time-mismatch",
+          "provider-entity-registry-not-exact"
+        ],
+        "lastCheckedAt": "2026-11-30T14:06:11.020Z",
+        "fixtureAccess": {
+          "version": "api-football-fixture-access-diagnostic-v1",
+          "state": "stale-record",
+          "requestedDate": "2026-12-01",
+          "allowedFrom": "2026-06-08",
+          "allowedTo": "2026-06-10",
+          "checkedAt": "2026-11-30T14:06:11.020Z",
+          "restrictionRecordedAt": "2026-06-10T09:49:22.566Z",
+          "refreshMinutes": 120,
+          "suspended": true
         }
       }
     },
@@ -2464,24 +4546,9 @@
     "resultSourceUpdatedAt": null,
     "resultProvenance": null,
     "matchNo": "周一005",
-    "oddsSource": "500.com:HAD",
-    "oddsPoolCode": "HAD",
-    "oddsSourceMethod": "500-fallback",
-    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "oddsSourceUrl": "https://trade.500.com/jczq/",
-    "oddsMarketProvenance": null,
-    "handicapLine": "+1",
-    "handicapOddsSource": "500.com:HHAD",
-    "handicapOddsPoolCode": "HHAD",
-    "handicapOddsSourceMethod": "500-fallback",
-    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
-    "handicapOddsMarketProvenance": null,
     "predictionHealth": {
       "version": "settled-prediction-health-v4-market-isolated",
-      "generatedAt": "2026-11-30T14:01:15.524Z",
+      "generatedAt": "2026-11-30T14:06:12.627Z",
       "total": {
         "settled": 0,
         "won": 0,
@@ -2667,23 +4734,22 @@
         }
       }
     },
-    "predictions": [],
     "predictionMeta": {
       "policyVersion": "sporttery-day-formula-trace-v74-auditable-confidence-facts",
       "promptVersion": "professional-football-analyst-v25",
-      "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-      "publicationFinalizedAt": "2026-11-30T14:01:20.581Z",
-      "lockedAt": "2026-11-30T14:01:20.581Z",
-      "lockedReason": "model-after-cutoff",
+      "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+      "publicationFinalizedAt": "2026-11-30T14:06:18.663Z",
+      "lockedAt": "2026-11-30T14:06:18.663Z",
+      "lockedReason": "cutoff",
       "cutoffTime": "2026-11-30 22:00:00",
       "publicationGate": {
         "version": "prediction-publication-cutoff-gate-v1",
-        "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-        "finalizedAt": "2026-11-30T14:01:20.581Z",
+        "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+        "finalizedAt": "2026-11-30T14:06:18.663Z",
         "cutoffTime": "2026-11-30 22:00:00",
         "crossedCutoffDuringSync": false,
         "syncStartedAfterCutoff": true,
-        "candidateDecisionGeneratedAt": "2026-11-30T14:01:20.320Z",
+        "candidateDecisionGeneratedAt": null,
         "trustedExistingPreCutoffDecision": false,
         "status": "blocked",
         "reasonCode": "sync-started-after-cutoff-no-trusted-pre-cutoff-decision"
@@ -2972,7 +5038,33 @@
     "prospectiveForecastInput": null,
     "sourceStatus": "SCHEDULED",
     "effectiveStatus": "SCHEDULED",
-    "statusReason": "source-scheduled"
+    "statusReason": "source-scheduled",
+    "odds": {
+      "odds1": 7.7,
+      "oddsX": 4.5,
+      "odds2": 1.27
+    },
+    "oddsSource": "500.com:HAD",
+    "oddsPoolCode": "HAD",
+    "oddsSourceMethod": "500-fallback",
+    "oddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "oddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "oddsSourceUrl": "https://trade.500.com/jczq/",
+    "oddsMarketProvenance": null,
+    "handicapOdds": {
+      "odds1": 2.9,
+      "oddsX": 2.9,
+      "odds2": 2.23
+    },
+    "handicapLine": "+1",
+    "handicapOddsSource": "500.com:HHAD",
+    "handicapOddsPoolCode": "HHAD",
+    "handicapOddsSourceMethod": "500-fallback",
+    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
+    "handicapOddsMarketProvenance": null,
+    "predictions": []
   },
   {
     "id": "fivehundred_2043138",
@@ -2982,14 +5074,9 @@
     "countryId": "por",
     "kickoffTime": "2026-12-01T04:15:00+08:00",
     "status": "SCHEDULED",
-    "handicapOdds": {
-      "odds1": 2.18,
-      "oddsX": 3.35,
-      "odds2": 2.62
-    },
     "externalSignals": {
-      "source": "500.com:jczq",
-      "updatedAt": "2026-11-30T14:01:04.855Z",
+      "source": "500.com:jczq+pre-match-signals",
+      "updatedAt": "2026-11-30T14:06:00.401Z",
       "sourceMatchId": "2043138",
       "fixtureId": "1438203",
       "matchNo": "周一006",
@@ -3014,6 +5101,418 @@
           "odds1": 2.18,
           "oddsX": 3.35,
           "odds2": 2.62
+        }
+      },
+      "preMatch": {
+        "version": "sync-pre-match-signals-v53-temporal-evidence",
+        "source": "pre-match-signal-layer",
+        "updatedAt": "2026-11-30T14:01:30.194Z",
+        "sourceMatchId": "2043138",
+        "matchId": "fivehundred_2043138",
+        "matchNo": "周一006",
+        "kickoffTime": "2026-12-01T04:15:00+08:00",
+        "homeTeamName": "本菲卡",
+        "awayTeamName": "法马利康",
+        "quality": {
+          "version": "pre-match-quality-v53-temporal-evidence",
+          "evidenceCoverage": {
+            "version": "prematch-evidence-coverage-v1",
+            "asOf": "2026-11-30T14:01:30.194Z",
+            "cutoff": null,
+            "sides": {
+              "home": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              },
+              "away": {
+                "lineupStatus": "unknown",
+                "confirmedPlayers": 0,
+                "projectedPlayers": 0,
+                "lineupSource": null,
+                "injuryStatus": "unknown",
+                "injuryPlayers": null,
+                "conflicts": null
+              }
+            },
+            "windows": {
+              "confirmed": "unknown",
+              "projected": "unknown",
+              "injuries": "unknown"
+            },
+            "confirmedBoth": false,
+            "projectedAny": false,
+            "degraded": true,
+            "missingInjuriesMean": "unknown-not-healthy",
+            "numericProbabilityAdjustment": null,
+            "identityScope": "caller-bound-event;display-names-never-create-player-mappings",
+            "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
+            "formalEligible": false
+          },
+          "score": 31,
+          "sourceQuality": "low",
+          "recommendationUsable": true,
+          "analysisComplete": false,
+          "severeMissingCount": 0,
+          "trustPenalty": 8,
+          "components": {
+            "referee": {
+              "key": "referee",
+              "label": {
+                "zh": "裁判牌数",
+                "en": "Referee cards"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入真实裁判牌数",
+                "en": "No verified referee card profile"
+              },
+              "evidenceType": "official-referee-assignment",
+              "availabilityState": "missing_overdue",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:15:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-29T20:15:00.000Z"
+            },
+            "teamCards": {
+              "key": "teamCards",
+              "label": {
+                "zh": "球队牌数历史",
+                "en": "Team card history"
+              },
+              "status": "estimated",
+              "score": 52,
+              "source": "football-data.co.uk-match-statistics",
+              "note": {
+                "zh": "牌数样本 24/24 场，黄牌均值 1.6/2.4",
+                "en": "Card sample 24/24, yellow avg 1.6/2.4"
+              }
+            },
+            "lineup": {
+              "key": "lineup",
+              "label": {
+                "zh": "确认首发/预计阵容",
+                "en": "Confirmed/projected lineup"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "正式首发尚未到常规发布时间，不计为数据缺口",
+                "en": "Confirmed XI is not normally published yet and is not counted as a gap"
+              },
+              "evidenceType": "confirmed-lineup",
+              "confirmed": false,
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:15:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T19:00:00.000Z"
+            },
+            "injuries": {
+              "key": "injuries",
+              "label": {
+                "zh": "伤停",
+                "en": "Injuries"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "赛前伤停名单尚未到常规发布时间，不计为数据缺口",
+                "en": "Squad availability is not normally published yet and is not counted as a gap"
+              },
+              "evidenceType": "squad-availability",
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:15:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:01:04.855Z",
+              "expectedPublishedAt": "2026-11-30T14:15:00.000Z"
+            },
+            "xg": {
+              "key": "xg",
+              "label": {
+                "zh": "xG/xGA",
+                "en": "xG/xGA"
+              },
+              "status": "not_yet_publishable",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "缺少历史xG或明确标注的赛前估算",
+                "en": "No historical xG or explicitly labelled pre-match estimate"
+              },
+              "evidenceType": "pre-match-xg-estimate",
+              "availabilityState": "not_yet_publishable",
+              "eligibleAtCutoff": false,
+              "cutoffTime": "2026-11-30T14:00:00.000Z",
+              "kickoffTime": "2026-11-30T20:15:00.000Z",
+              "sourceObservedAt": "2026-11-30T14:00:00.000Z",
+              "expectedPublishedAt": "2026-11-30T20:15:00.000Z"
+            },
+            "weather": {
+              "key": "weather",
+              "label": {
+                "zh": "天气/场地",
+                "en": "Weather/pitch"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未接入天气/场地",
+                "en": "No weather or pitch signal"
+              }
+            },
+            "market": {
+              "key": "market",
+              "label": {
+                "zh": "盘口校验",
+                "en": "Market validation"
+              },
+              "status": "verified",
+              "score": 100,
+              "source": "sporttery",
+              "note": {
+                "zh": "已有胜平负/让球盘口校验源",
+                "en": "Market validation source available"
+              }
+            },
+            "motivation": {
+              "key": "motivation",
+              "label": {
+                "zh": "排名/战意",
+                "en": "Table/motivation"
+              },
+              "status": "estimated",
+              "score": 62,
+              "source": "rank-stage-context",
+              "note": {
+                "zh": "已接入排名或赛程阶段信息",
+                "en": "Rank or stage context loaded"
+              }
+            },
+            "strength": {
+              "key": "strength",
+              "label": {
+                "zh": "Elo球队强度",
+                "en": "Elo team strength"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成可审计Elo强度",
+                "en": "No auditable Elo strength"
+              }
+            },
+            "form": {
+              "key": "form",
+              "label": {
+                "zh": "近期状态",
+                "en": "Recent form"
+              },
+              "status": "missing",
+              "score": 0,
+              "source": "missing",
+              "note": {
+                "zh": "未形成近期状态样本",
+                "en": "No recent-form sample"
+              }
+            }
+          },
+          "missing": [
+            {
+              "key": "referee",
+              "zh": "缺少裁判牌数",
+              "en": "Missing Referee cards",
+              "severity": "low",
+              "weight": 4
+            },
+            {
+              "key": "weather",
+              "zh": "缺少天气/场地",
+              "en": "Missing Weather/pitch",
+              "severity": "low",
+              "weight": 2
+            },
+            {
+              "key": "strength",
+              "zh": "缺少Elo球队强度",
+              "en": "Missing Elo team strength",
+              "severity": "medium",
+              "weight": 18
+            },
+            {
+              "key": "form",
+              "zh": "缺少近期状态",
+              "en": "Missing Recent form",
+              "severity": "medium",
+              "weight": 16
+            }
+          ],
+          "lowQuality": [
+            "teamCards",
+            "motivation"
+          ],
+          "notYetPublishable": [
+            {
+              "key": "lineup",
+              "zh": "确认首发/预计阵容尚未到正常发布时间",
+              "en": "Confirmed/projected lineup is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T19:00:00.000Z",
+              "weight": 0
+            },
+            {
+              "key": "injuries",
+              "zh": "伤停尚未到正常发布时间",
+              "en": "Injuries is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T14:15:00.000Z",
+              "weight": 0
+            },
+            {
+              "key": "xg",
+              "zh": "xG/xGA尚未到正常发布时间",
+              "en": "xG/xGA is not normally published yet",
+              "expectedPublishedAt": "2026-11-30T20:15:00.000Z",
+              "weight": 0
+            }
+          ],
+          "postCutoffOnly": [],
+          "weights": {
+            "referee": 4,
+            "teamCards": 4,
+            "lineup": 0,
+            "injuries": 0,
+            "xg": 12,
+            "weather": 2,
+            "market": 18,
+            "motivation": 8,
+            "strength": 18,
+            "form": 16
+          },
+          "connected": {
+            "referee": false,
+            "teamCards": true,
+            "lineup": false,
+            "injuries": false,
+            "xg": false,
+            "weather": false,
+            "market": true,
+            "motivation": true,
+            "strength": false,
+            "form": false
+          },
+          "advisory": {
+            "webConsensus": {
+              "version": "web-consensus-advisory-v1",
+              "available": false,
+              "eligibleForRiskDisplay": false,
+              "eligibleForNumericModel": false,
+              "eligibleForFormalQuality": false,
+              "weight": 0,
+              "source": "missing",
+              "confidence": 0,
+              "conflictFreeze": false,
+              "blockers": [],
+              "summary": {
+                "zh": "未接入网络观点；不影响正式质量分",
+                "en": "No web consensus; formal quality is unchanged"
+              }
+            }
+          },
+          "summary": {
+            "zh": "赛前数据质量 31/100，缺口偏多；3项尚未到发布时间且不扣分。",
+            "en": "Pre-match data quality 31/100, low coverage; 3 not-yet-publishable items carry no penalty."
+          }
+        },
+        "discipline": {
+          "source": "football-data.co.uk-match-statistics",
+          "dataQuality": "estimated-history",
+          "homeCardsPerMatch": 1.58,
+          "awayCardsPerMatch": 2.38,
+          "expectedYellowCards": {
+            "home": 1.58,
+            "away": 2.38,
+            "total": 3.96
+          },
+          "redCardRisk": {
+            "home": 0.125,
+            "away": 0.042,
+            "total": 0.167
+          },
+          "sample": {
+            "home": 24,
+            "away": 24
+          },
+          "trustPenalty": 1,
+          "summary": {
+            "zh": "历史牌数样本 24/24 场，黄牌均值 1.58/2.38。",
+            "en": "Card-history sample 24/24, yellow avg 1.58/2.38."
+          }
+        },
+        "qualitySummary": {
+          "zh": "赛前数据质量 31/100，缺口偏多；3项尚未到发布时间且不扣分。",
+          "en": "Pre-match data quality 31/100, low coverage; 3 not-yet-publishable items carry no penalty."
+        }
+      },
+      "goalFitEvidence": null,
+      "discipline": {
+        "source": "football-data.co.uk-match-statistics",
+        "dataQuality": "estimated-history",
+        "homeCardsPerMatch": 1.58,
+        "awayCardsPerMatch": 2.38,
+        "expectedYellowCards": {
+          "home": 1.58,
+          "away": 2.38,
+          "total": 3.96
+        },
+        "redCardRisk": {
+          "home": 0.125,
+          "away": 0.042,
+          "total": 0.167
+        },
+        "sample": {
+          "home": 24,
+          "away": 24
+        },
+        "trustPenalty": 1,
+        "summary": {
+          "zh": "历史牌数样本 24/24 场，黄牌均值 1.58/2.38。",
+          "en": "Card-history sample 24/24, yellow avg 1.58/2.38."
+        }
+      },
+      "matchId": "fivehundred_2043138",
+      "apiFootball": {
+        "mappingVerified": false,
+        "enrichmentEligible": false,
+        "verificationStatus": "audit-only",
+        "verificationBlockers": [
+          "provider-fixture-id-missing",
+          "fixture-confidence-below-sync-threshold",
+          "provider-fixture-time-mismatch",
+          "provider-entity-registry-not-exact"
+        ],
+        "lastCheckedAt": "2026-11-30T14:06:11.020Z",
+        "fixtureAccess": {
+          "version": "api-football-fixture-access-diagnostic-v1",
+          "state": "stale-record",
+          "requestedDate": "2026-12-01",
+          "allowedFrom": "2026-06-08",
+          "allowedTo": "2026-06-10",
+          "checkedAt": "2026-11-30T14:06:11.020Z",
+          "restrictionRecordedAt": "2026-06-10T09:49:22.566Z",
+          "refreshMinutes": 120,
+          "suspended": true
         }
       }
     },
@@ -3049,17 +5548,9 @@
     "resultSourceUpdatedAt": null,
     "resultProvenance": null,
     "matchNo": "周一006",
-    "handicapLine": "-2",
-    "handicapOddsSource": "500.com:HHAD",
-    "handicapOddsPoolCode": "HHAD",
-    "handicapOddsSourceMethod": "500-fallback",
-    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
-    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
-    "handicapOddsMarketProvenance": null,
     "predictionHealth": {
       "version": "settled-prediction-health-v4-market-isolated",
-      "generatedAt": "2026-11-30T14:01:15.524Z",
+      "generatedAt": "2026-11-30T14:06:12.627Z",
       "total": {
         "settled": 0,
         "won": 0,
@@ -3245,23 +5736,22 @@
         }
       }
     },
-    "predictions": [],
     "predictionMeta": {
       "policyVersion": "sporttery-day-formula-trace-v74-auditable-confidence-facts",
       "promptVersion": "professional-football-analyst-v25",
-      "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-      "publicationFinalizedAt": "2026-11-30T14:01:20.581Z",
-      "lockedAt": "2026-11-30T14:01:20.581Z",
-      "lockedReason": "model-after-cutoff",
+      "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+      "publicationFinalizedAt": "2026-11-30T14:06:18.663Z",
+      "lockedAt": "2026-11-30T14:06:18.663Z",
+      "lockedReason": "cutoff",
       "cutoffTime": "2026-11-30 22:00:00",
       "publicationGate": {
         "version": "prediction-publication-cutoff-gate-v1",
-        "syncCapturedAt": "2026-11-30T14:01:14.661Z",
-        "finalizedAt": "2026-11-30T14:01:20.581Z",
+        "syncCapturedAt": "2026-11-30T14:06:11.828Z",
+        "finalizedAt": "2026-11-30T14:06:18.663Z",
         "cutoffTime": "2026-11-30 22:00:00",
         "crossedCutoffDuringSync": false,
         "syncStartedAfterCutoff": true,
-        "candidateDecisionGeneratedAt": "2026-11-30T14:01:20.323Z",
+        "candidateDecisionGeneratedAt": null,
         "trustedExistingPreCutoffDecision": false,
         "status": "blocked",
         "reasonCode": "sync-started-after-cutoff-no-trusted-pre-cutoff-decision"
@@ -3537,6 +6027,20 @@
     "prospectiveForecastInput": null,
     "sourceStatus": "SCHEDULED",
     "effectiveStatus": "SCHEDULED",
-    "statusReason": "source-scheduled"
+    "statusReason": "source-scheduled",
+    "handicapOdds": {
+      "odds1": 2.18,
+      "oddsX": 3.35,
+      "odds2": 2.62
+    },
+    "handicapLine": "-2",
+    "handicapOddsSource": "500.com:HHAD",
+    "handicapOddsPoolCode": "HHAD",
+    "handicapOddsSourceMethod": "500-fallback",
+    "handicapOddsObservedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsUpdatedAt": "2026-11-30T14:01:04.855Z",
+    "handicapOddsSourceUrl": "https://trade.500.com/jczq/",
+    "handicapOddsMarketProvenance": null,
+    "predictions": []
   }
 ]
