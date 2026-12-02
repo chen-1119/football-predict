@@ -1,6 +1,6 @@
 "use strict";
 const { readStorageMode } = require("../server/storageMode.cjs");
-const { mergeFastResultObservations, recentFastObservationSourceIds } = require("./fastResultObservations.cjs");
+const { FAST_RESULT_OBSERVATION_LIMIT, mergeFastResultObservations, recentFastObservationSourceIds } = require("./fastResultObservations.cjs");
 
 async function readRuntimeFastResultInput({ sqlitePath, existingObservations = [], receiptOnly = false, ...options } = {}) {
   if (!readStorageMode().postgresOnly) {
@@ -13,7 +13,10 @@ async function readRuntimeFastResultInput({ sqlitePath, existingObservations = [
   const session = await require("./postgresRuntimeReadSession.cjs").openPostgresRuntimeReadSession(options);
   try {
     const receipt = await session.receipt();
-    const ids = recentFastObservationSourceIds(mergeFastResultObservations(existingObservations, receipt?.observations || []), 256);
+    const ids = recentFastObservationSourceIds(
+      mergeFastResultObservations(existingObservations, receipt?.observations || []),
+      FAST_RESULT_OBSERVATION_LIMIT,
+    );
     // Only receipt-bound events participate in the overlay. Read every matching
     // history row in this same snapshot; never truncate away an event alias.
     const finals = receiptOnly ? [] : await session.historyForSourceIds(ids);

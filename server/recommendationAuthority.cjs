@@ -116,7 +116,8 @@ async function replayPublications(client, context, validate) {
       return result;
     } };
     const publicationClient = publicationClientAsOf(recordingClient, context);
-    let reviewed = await reviewedRuntime.projection(publicationClient, center.businessDate, center.updatedAt);
+    let reviewed = await reviewedRuntime.projection(publicationClient, center.businessDate, center.updatedAt,
+      { legacyComboReplay: !Object.hasOwn(center.reviewedAnalysis || {}, 'comboEligibleEventIds') });
     if(center.reviewedAnalysis?.comboFreezePolicy==='persisted-original-groups-v1'){
       reviewed=await require('./researchFrozenCombos.cjs').freezeOriginalGroups(recordingClient,reviewed,center.updatedAt,
         {replayFrozen:center.reviewedAnalysis.comboFreeze});
