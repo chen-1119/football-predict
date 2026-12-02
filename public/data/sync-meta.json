@@ -1,10 +1,10 @@
 {
   "version": 1,
   "source": "sporttery",
-  "sourceCycleId": "sporttery-full-sync:2026-12-02T07:49:51.017Z",
-  "updatedAt": "2026-12-02T07:49:51.017Z",
-  "capturedAt": "2026-12-02T07:49:51.017Z",
-  "lastAttemptAt": "2026-12-02T07:49:51.017Z",
+  "sourceCycleId": "sporttery-full-sync:2026-12-02T08:09:59.071Z",
+  "updatedAt": "2026-12-02T08:09:59.071Z",
+  "capturedAt": "2026-12-02T08:09:59.071Z",
+  "lastAttemptAt": "2026-12-02T08:09:59.071Z",
   "fastResultObservations": {
     "version": "fast-result-observations-v2",
     "limit": 100000,
@@ -23,17 +23,17 @@
     "currentFreshnessTime": "2026-09-04T09:57:12.096Z",
     "resultFreshnessTime": "2026-07-01T06:02:58.003Z",
     "historyFreshnessTime": "2026-07-01T06:02:58.003Z",
-    "sourceAgeSeconds": 13312040,
-    "currentAgeSeconds": 7681986,
-    "resultAgeSeconds": 13312040,
-    "historyAgeSeconds": 13312040,
+    "sourceAgeSeconds": 13313238,
+    "currentAgeSeconds": 7683184,
+    "resultAgeSeconds": 13313238,
+    "historyAgeSeconds": 13313238,
     "fallbackReason": "fresh Sporttery odds unavailable; keeping existing 2964 matches"
   },
   "sourceAttempt": {
-    "capturedAt": "2026-12-02T07:49:51.017Z",
+    "capturedAt": "2026-12-02T08:09:59.071Z",
     "openingProjection": {
       "version": "sporttery-current-opening-projection-v1",
-      "evaluatedAt": "2026-12-02T07:50:09.451Z",
+      "evaluatedAt": "2026-12-02T08:10:05.903Z",
       "policyWaiting": false,
       "waitingMatches": 0,
       "openingReachedMatches": 0,
@@ -72,7 +72,7 @@
     "active": false,
     "reason": null,
     "historyFreshnessTime": "2026-07-01T06:02:58.003Z",
-    "historyAgeSeconds": 13312013
+    "historyAgeSeconds": 13313221
   },
   "api": {
     "source": "sporttery",
@@ -80,65 +80,65 @@
     "relaySnapshot": null,
     "errors": [
       {
-        "at": "2026-12-02T07:49:52.229Z",
+        "at": "2026-12-02T08:10:00.499Z",
         "stage": "relay",
         "method": "current-overlay",
         "url": "sporttery-relay",
         "error": "no fresh trusted Sporttery current lane"
       },
       {
-        "at": "2026-12-02T07:49:58.132Z",
+        "at": "2026-12-02T08:10:02.400Z",
         "stage": "direct",
         "method": "calculator",
         "url": "https://webapi.sporttery.cn/gateway/uniform/football/getMatchCalculatorV1.qry?channel=c&poolCode=hhad,had",
-        "error": "timeout: https://webapi.sporttery.cn/gateway/uniform/football/getMatchCalculatorV1.qry?channel=c&poolCode=hhad,had"
+        "error": "https://webapi.sporttery.cn/gateway/uniform/football/getMatchCalculatorV1.qry?channel=c&poolCode=hhad,had -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T07:50:03.696Z",
+        "at": "2026-12-02T08:10:03.472Z",
         "stage": "direct",
         "method": "current",
         "url": "https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry?clientCode=3001",
-        "error": "timeout: https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry?clientCode=3001"
+        "error": "https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry?clientCode=3001 -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T07:50:09.450Z",
+        "at": "2026-12-02T08:10:05.903Z",
         "stage": "direct",
         "method": "concern",
         "url": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=concern&pageSize=80",
-        "error": "timeout: https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=concern&pageSize=80"
+        "error": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=concern&pageSize=80 -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T07:50:09.450Z",
+        "at": "2026-12-02T08:10:05.903Z",
         "stage": "direct",
         "method": "live",
         "url": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=live&pageSize=80",
-        "error": "timeout: https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=live&pageSize=80"
+        "error": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=live&pageSize=80 -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T07:50:09.451Z",
+        "at": "2026-12-02T08:10:05.903Z",
         "stage": "direct",
         "method": "result",
         "url": "https://webapi.sporttery.cn/gateway/uniform/football/getUniformMatchResultV1.qry?matchPage=0",
-        "error": "timeout: https://webapi.sporttery.cn/gateway/uniform/football/getUniformMatchResultV1.qry?matchPage=0"
+        "error": "https://webapi.sporttery.cn/gateway/uniform/football/getUniformMatchResultV1.qry?matchPage=0 -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T07:50:09.451Z",
+        "at": "2026-12-02T08:10:05.903Z",
         "stage": "direct",
         "method": "all",
         "url": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=all&pageSize=80",
-        "error": "timeout: https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=all&pageSize=80"
+        "error": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=all&pageSize=80 -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       }
     ],
     "freshnessTime": "2026-07-01T06:02:58.003Z",
     "currentFreshnessTime": "2026-09-04T09:57:12.096Z",
     "resultFreshnessTime": "2026-07-01T06:02:58.003Z",
     "historyFreshnessTime": "2026-07-01T06:02:58.003Z",
-    "sourceUpdatedAt": "2026-12-02T07:49:51.017Z",
-    "lastAttemptAt": "2026-12-02T07:49:51.017Z",
-    "ageSeconds": 13312040,
-    "currentAgeSeconds": 7681986,
-    "resultAgeSeconds": 13312040,
-    "historyAgeSeconds": 13312040,
+    "sourceUpdatedAt": "2026-12-02T08:09:59.071Z",
+    "lastAttemptAt": "2026-12-02T08:09:59.071Z",
+    "ageSeconds": 13313238,
+    "currentAgeSeconds": 7683184,
+    "resultAgeSeconds": 13313238,
+    "historyAgeSeconds": 13313238,
     "stale": true,
     "currentStale": true,
     "resultStale": true,
@@ -192,7 +192,7 @@
   },
   "currentListPolicy": {
     "version": "kickoff-retention-v1",
-    "evaluatedAt": "2026-12-02T07:49:51.017Z",
+    "evaluatedAt": "2026-12-02T08:09:59.071Z",
     "unsettledRetentionHours": 48,
     "archivedUnsettled": 0,
     "behavior": "old-unsettled-exits-current-without-fabricated-settlement"
@@ -218,7 +218,7 @@
     "note": "GitHub Pages serves static JSON. The page checks for newer JSON regularly; GitHub Actions refreshes the source files on schedule."
   },
   "attempt": {
-    "capturedAt": "2026-12-02T07:49:51.017Z",
+    "capturedAt": "2026-12-02T08:09:59.071Z",
     "officialOddsMatches": 0,
     "officialHandicapOddsMatches": 0,
     "officialResultMatches": 0,
@@ -340,7 +340,7 @@
       "repeatedProbabilityThreshold": 0.35,
       "dominantMarketConflictThreshold": 0.2
     },
-    "checkedAt": "2026-12-02T07:49:51.017Z",
+    "checkedAt": "2026-12-02T08:09:59.071Z",
     "cohort": "prospective-pre-persistence"
   },
   "predictionExecutionCapture": {
@@ -356,7 +356,7 @@
   },
   "liveRecommendations": {
     "version": "live-model-recommendation-v2",
-    "checkedAt": "2026-12-02T07:49:51.017Z",
+    "checkedAt": "2026-12-02T08:09:59.071Z",
     "qualifiedCount": 0,
     "rows": []
   },
@@ -370,13 +370,13 @@
   },
   "externalSignals": {
     "source": "external-signals+pre-match-signals",
-    "updatedAt": "2026-12-02T04:07:00.957Z",
+    "updatedAt": "2026-12-02T07:50:19.090Z",
     "matches": 8280,
     "webConsensusMatches": 0
   },
   "preMatchSignals": {
     "source": "pre-match-signal-layer",
-    "updatedAt": "2026-12-02T04:07:00.957Z",
+    "updatedAt": "2026-12-02T07:50:19.090Z",
     "matches": 7
   },
   "modelCalibration": {
@@ -688,7 +688,7 @@
   "postgresTeamHistory": null,
   "teamEvidenceResearch": {
     "version": "prematch-stored-team-research-cycle-v1",
-    "asOf": "2026-12-02T07:50:10.159Z",
+    "asOf": "2026-12-02T08:10:06.605Z",
     "businessDate": "2026-12-02",
     "sourceInputMatches": 7,
     "currentDayMatches": 0,
