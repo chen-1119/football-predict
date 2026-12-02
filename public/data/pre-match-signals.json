@@ -1,369 +1,13 @@
 {
   "version": 1,
   "source": "pre-match-signal-layer",
-  "updatedAt": "2026-12-02T17:27:28.620Z",
-  "count": 13,
+  "updatedAt": "2026-12-02T17:52:22.157Z",
+  "count": 12,
   "matches": {
-    "2043133": {
-      "version": "sync-pre-match-signals-v53-temporal-evidence",
-      "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
-      "sourceMatchId": "2043133",
-      "matchId": "fivehundred_2043133",
-      "matchNo": "周一001",
-      "kickoffTime": "2026-12-01T01:30:00+08:00",
-      "homeTeamName": "莱切",
-      "awayTeamName": "亚特兰大",
-      "quality": {
-        "version": "pre-match-quality-v53-temporal-evidence",
-        "evidenceCoverage": {
-          "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
-          "cutoff": null,
-          "sides": {
-            "home": {
-              "lineupStatus": "unknown",
-              "confirmedPlayers": 0,
-              "projectedPlayers": 0,
-              "lineupSource": null,
-              "injuryStatus": "unknown",
-              "injuryPlayers": null,
-              "conflicts": null
-            },
-            "away": {
-              "lineupStatus": "unknown",
-              "confirmedPlayers": 0,
-              "projectedPlayers": 0,
-              "lineupSource": null,
-              "injuryStatus": "unknown",
-              "injuryPlayers": null,
-              "conflicts": null
-            }
-          },
-          "windows": {
-            "confirmed": "unknown",
-            "projected": "unknown",
-            "injuries": "unknown"
-          },
-          "confirmedBoth": false,
-          "projectedAny": false,
-          "degraded": true,
-          "missingInjuriesMean": "unknown-not-healthy",
-          "numericProbabilityAdjustment": null,
-          "identityScope": "caller-bound-event;display-names-never-create-player-mappings",
-          "modelPolicy": "use-only-a-validated-model-whose-required-features-are-known;never-redistribute-missing-weights",
-          "formalEligible": false
-        },
-        "score": 28,
-        "sourceQuality": "low",
-        "recommendationUsable": true,
-        "analysisComplete": false,
-        "severeMissingCount": 0,
-        "trustPenalty": 8,
-        "components": {
-          "referee": {
-            "key": "referee",
-            "label": {
-              "zh": "裁判牌数",
-              "en": "Referee cards"
-            },
-            "status": "missing",
-            "score": 0,
-            "source": "missing",
-            "note": {
-              "zh": "未接入真实裁判牌数",
-              "en": "No verified referee card profile"
-            },
-            "evidenceType": "official-referee-assignment",
-            "availabilityState": "missing_overdue",
-            "eligibleAtCutoff": false,
-            "cutoffTime": "2026-11-30T14:00:00.000Z",
-            "kickoffTime": "2026-11-30T17:30:00.000Z",
-            "sourceObservedAt": "2026-11-30T19:29:16.787Z",
-            "expectedPublishedAt": "2026-11-29T17:30:00.000Z"
-          },
-          "teamCards": {
-            "key": "teamCards",
-            "label": {
-              "zh": "球队牌数历史",
-              "en": "Team card history"
-            },
-            "status": "estimated",
-            "score": 52,
-            "source": "football-data.co.uk-match-statistics",
-            "note": {
-              "zh": "牌数样本 24/24 场，黄牌均值 1.8/1.6",
-              "en": "Card sample 24/24, yellow avg 1.8/1.6"
-            }
-          },
-          "lineup": {
-            "key": "lineup",
-            "label": {
-              "zh": "确认首发/预计阵容",
-              "en": "Confirmed/projected lineup"
-            },
-            "status": "not_yet_publishable",
-            "score": 0,
-            "source": "missing",
-            "note": {
-              "zh": "正式首发尚未到常规发布时间，不计为数据缺口",
-              "en": "Confirmed XI is not normally published yet and is not counted as a gap"
-            },
-            "evidenceType": "confirmed-lineup",
-            "confirmed": false,
-            "availabilityState": "not_yet_publishable",
-            "eligibleAtCutoff": false,
-            "cutoffTime": "2026-11-30T14:00:00.000Z",
-            "kickoffTime": "2026-11-30T17:30:00.000Z",
-            "sourceObservedAt": "2026-11-30T19:29:16.787Z",
-            "expectedPublishedAt": "2026-11-30T16:15:00.000Z"
-          },
-          "injuries": {
-            "key": "injuries",
-            "label": {
-              "zh": "伤停",
-              "en": "Injuries"
-            },
-            "status": "missing",
-            "score": 0,
-            "source": "missing",
-            "note": {
-              "zh": "未接入可核验伤停",
-              "en": "No verifiable injury signal"
-            },
-            "evidenceType": "squad-availability",
-            "availabilityState": "missing_overdue",
-            "eligibleAtCutoff": false,
-            "cutoffTime": "2026-11-30T14:00:00.000Z",
-            "kickoffTime": "2026-11-30T17:30:00.000Z",
-            "sourceObservedAt": "2026-11-30T19:29:16.787Z",
-            "expectedPublishedAt": "2026-11-30T11:30:00.000Z"
-          },
-          "xg": {
-            "key": "xg",
-            "label": {
-              "zh": "xG/xGA",
-              "en": "xG/xGA"
-            },
-            "status": "not_yet_publishable",
-            "score": 0,
-            "source": "missing",
-            "note": {
-              "zh": "缺少历史xG或明确标注的赛前估算",
-              "en": "No historical xG or explicitly labelled pre-match estimate"
-            },
-            "evidenceType": "pre-match-xg-estimate",
-            "availabilityState": "not_yet_publishable",
-            "eligibleAtCutoff": false,
-            "cutoffTime": "2026-11-30T14:00:00.000Z",
-            "kickoffTime": "2026-11-30T17:30:00.000Z",
-            "sourceObservedAt": "2026-11-30T14:00:00.000Z",
-            "expectedPublishedAt": "2026-11-30T17:30:00.000Z"
-          },
-          "weather": {
-            "key": "weather",
-            "label": {
-              "zh": "天气/场地",
-              "en": "Weather/pitch"
-            },
-            "status": "estimated",
-            "score": 48,
-            "source": "open-meteo",
-            "note": {
-              "zh": "Lecce, Apulia, Italy 场地估算天气：少云，11.6C，风速 12.6km/h，降水 0mm，环境低风险。",
-              "en": "Lecce, Apulia, Italy venue estimated weather: Partly cloudy, 11.6C, wind 12.6km/h, precipitation 0mm, low risk."
-            }
-          },
-          "market": {
-            "key": "market",
-            "label": {
-              "zh": "盘口校验",
-              "en": "Market validation"
-            },
-            "status": "verified",
-            "score": 100,
-            "source": "sporttery",
-            "note": {
-              "zh": "已有胜平负/让球盘口校验源",
-              "en": "Market validation source available"
-            }
-          },
-          "motivation": {
-            "key": "motivation",
-            "label": {
-              "zh": "排名/战意",
-              "en": "Table/motivation"
-            },
-            "status": "estimated",
-            "score": 62,
-            "source": "rank-stage-context",
-            "note": {
-              "zh": "已接入排名或赛程阶段信息",
-              "en": "Rank or stage context loaded"
-            }
-          },
-          "strength": {
-            "key": "strength",
-            "label": {
-              "zh": "Elo球队强度",
-              "en": "Elo team strength"
-            },
-            "status": "missing",
-            "score": 0,
-            "source": "missing",
-            "note": {
-              "zh": "未形成可审计Elo强度",
-              "en": "No auditable Elo strength"
-            }
-          },
-          "form": {
-            "key": "form",
-            "label": {
-              "zh": "近期状态",
-              "en": "Recent form"
-            },
-            "status": "missing",
-            "score": 0,
-            "source": "missing",
-            "note": {
-              "zh": "未形成近期状态样本",
-              "en": "No recent-form sample"
-            }
-          }
-        },
-        "missing": [
-          {
-            "key": "referee",
-            "zh": "缺少裁判牌数",
-            "en": "Missing Referee cards",
-            "severity": "low",
-            "weight": 4
-          },
-          {
-            "key": "injuries",
-            "zh": "缺少伤停",
-            "en": "Missing Injuries",
-            "severity": "medium",
-            "weight": 10
-          },
-          {
-            "key": "strength",
-            "zh": "缺少Elo球队强度",
-            "en": "Missing Elo team strength",
-            "severity": "medium",
-            "weight": 18
-          },
-          {
-            "key": "form",
-            "zh": "缺少近期状态",
-            "en": "Missing Recent form",
-            "severity": "medium",
-            "weight": 16
-          }
-        ],
-        "lowQuality": [
-          "teamCards",
-          "weather",
-          "motivation"
-        ],
-        "notYetPublishable": [
-          {
-            "key": "lineup",
-            "zh": "确认首发/预计阵容尚未到正常发布时间",
-            "en": "Confirmed/projected lineup is not normally published yet",
-            "expectedPublishedAt": "2026-11-30T16:15:00.000Z",
-            "weight": 0
-          },
-          {
-            "key": "xg",
-            "zh": "xG/xGA尚未到正常发布时间",
-            "en": "xG/xGA is not normally published yet",
-            "expectedPublishedAt": "2026-11-30T17:30:00.000Z",
-            "weight": 0
-          }
-        ],
-        "postCutoffOnly": [],
-        "weights": {
-          "referee": 4,
-          "teamCards": 4,
-          "lineup": 0,
-          "injuries": 10,
-          "xg": 12,
-          "weather": 2,
-          "market": 18,
-          "motivation": 8,
-          "strength": 18,
-          "form": 16
-        },
-        "connected": {
-          "referee": false,
-          "teamCards": true,
-          "lineup": false,
-          "injuries": false,
-          "xg": false,
-          "weather": true,
-          "market": true,
-          "motivation": true,
-          "strength": false,
-          "form": false
-        },
-        "advisory": {
-          "webConsensus": {
-            "version": "web-consensus-advisory-v1",
-            "available": false,
-            "eligibleForRiskDisplay": false,
-            "eligibleForNumericModel": false,
-            "eligibleForFormalQuality": false,
-            "weight": 0,
-            "source": "missing",
-            "confidence": 0,
-            "conflictFreeze": false,
-            "blockers": [],
-            "summary": {
-              "zh": "未接入网络观点；不影响正式质量分",
-              "en": "No web consensus; formal quality is unchanged"
-            }
-          }
-        },
-        "summary": {
-          "zh": "赛前数据质量 28/100，缺口偏多；2项尚未到发布时间且不扣分。",
-          "en": "Pre-match data quality 28/100, low coverage; 2 not-yet-publishable items carry no penalty."
-        }
-      },
-      "discipline": {
-        "source": "football-data.co.uk-match-statistics",
-        "dataQuality": "estimated-history",
-        "homeCardsPerMatch": 1.83,
-        "awayCardsPerMatch": 1.63,
-        "expectedYellowCards": {
-          "home": 1.83,
-          "away": 1.63,
-          "total": 3.46
-        },
-        "redCardRisk": {
-          "home": 0.083,
-          "away": 0.042,
-          "total": 0.125
-        },
-        "sample": {
-          "home": 24,
-          "away": 24
-        },
-        "trustPenalty": 1,
-        "summary": {
-          "zh": "历史牌数样本 24/24 场，黄牌均值 1.83/1.63。",
-          "en": "Card-history sample 24/24, yellow avg 1.83/1.63."
-        }
-      },
-      "qualitySummary": {
-        "zh": "赛前数据质量 28/100，缺口偏多；2项尚未到发布时间且不扣分。",
-        "en": "Pre-match data quality 28/100, low coverage; 2 not-yet-publishable items carry no penalty."
-      }
-    },
     "2043134": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043134",
       "matchId": "fivehundred_2043134",
       "matchNo": "周一002",
@@ -374,7 +18,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -706,7 +350,7 @@
     "2043135": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043135",
       "matchId": "fivehundred_2043135",
       "matchNo": "周一003",
@@ -717,7 +361,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -1062,7 +706,7 @@
     "2043136": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043136",
       "matchId": "fivehundred_2043136",
       "matchNo": "周一004",
@@ -1073,7 +717,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -1418,7 +1062,7 @@
     "2043137": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043137",
       "matchId": "fivehundred_2043137",
       "matchNo": "周一005",
@@ -1429,7 +1073,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -1761,7 +1405,7 @@
     "2043138": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043138",
       "matchId": "fivehundred_2043138",
       "matchNo": "周一006",
@@ -1772,7 +1416,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -2123,7 +1767,7 @@
     "2043181": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043181",
       "matchId": "fivehundred_2043181",
       "matchNo": "周二001",
@@ -2134,7 +1778,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -2465,7 +2109,7 @@
     "2043182": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043182",
       "matchId": "fivehundred_2043182",
       "matchNo": "周二002",
@@ -2476,7 +2120,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -2807,7 +2451,7 @@
     "2043183": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043183",
       "matchId": "fivehundred_2043183",
       "matchNo": "周二003",
@@ -2818,7 +2462,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -3149,7 +2793,7 @@
     "2043184": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043184",
       "matchId": "fivehundred_2043184",
       "matchNo": "周二004",
@@ -3160,7 +2804,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -3492,7 +3136,7 @@
     "2043185": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043185",
       "matchId": "fivehundred_2043185",
       "matchNo": "周二005",
@@ -3503,7 +3147,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -3835,7 +3479,7 @@
     "2043186": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043186",
       "matchId": "fivehundred_2043186",
       "matchNo": "周二006",
@@ -3846,7 +3490,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -4178,7 +3822,7 @@
     "2043187": {
       "version": "sync-pre-match-signals-v53-temporal-evidence",
       "source": "pre-match-signal-layer",
-      "updatedAt": "2026-12-02T17:27:28.620Z",
+      "updatedAt": "2026-12-02T17:52:22.157Z",
       "sourceMatchId": "2043187",
       "matchId": "fivehundred_2043187",
       "matchNo": "周二007",
@@ -4189,7 +3833,7 @@
         "version": "pre-match-quality-v53-temporal-evidence",
         "evidenceCoverage": {
           "version": "prematch-evidence-coverage-v1",
-          "asOf": "2026-12-02T17:27:28.620Z",
+          "asOf": "2026-12-02T17:52:22.157Z",
           "cutoff": null,
           "sides": {
             "home": {
@@ -4539,19 +4183,19 @@
     }
   },
   "summary": {
-    "rows": 13,
+    "rows": 12,
     "high": 0,
     "medium": 0,
-    "low": 13,
-    "recommendationUsable": 13,
+    "low": 12,
+    "recommendationUsable": 12,
     "analysisComplete": 0,
     "coverageByComponent": {
       "referee": {
-        "rows": 13,
+        "rows": 12,
         "verified": 0,
         "partial": 0,
         "estimated": 0,
-        "missing": 13,
+        "missing": 12,
         "not_yet_publishable": 0,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
@@ -4560,25 +4204,25 @@
         "nextSource": "official-league-or-association-match-report"
       },
       "teamCards": {
-        "rows": 13,
+        "rows": 12,
         "verified": 0,
         "partial": 0,
-        "estimated": 5,
+        "estimated": 4,
         "missing": 8,
         "not_yet_publishable": 0,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
-        "connected": 5,
-        "coverage": 0.3846,
+        "connected": 4,
+        "coverage": 0.3333,
         "nextSource": "signed-football-data-discipline-history"
       },
       "lineup": {
-        "rows": 13,
+        "rows": 12,
         "verified": 0,
         "partial": 0,
         "estimated": 0,
         "missing": 3,
-        "not_yet_publishable": 10,
+        "not_yet_publishable": 9,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
         "connected": 0,
@@ -4586,11 +4230,11 @@
         "nextSource": "official-club-or-league-match-centre"
       },
       "injuries": {
-        "rows": 13,
+        "rows": 12,
         "verified": 0,
         "partial": 0,
         "estimated": 0,
-        "missing": 11,
+        "missing": 10,
         "not_yet_publishable": 2,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
@@ -4599,12 +4243,12 @@
         "nextSource": "official-club-squad-report"
       },
       "xg": {
-        "rows": 13,
+        "rows": 12,
         "verified": 0,
         "partial": 0,
         "estimated": 0,
         "missing": 3,
-        "not_yet_publishable": 10,
+        "not_yet_publishable": 9,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
         "connected": 0,
@@ -4612,50 +4256,50 @@
         "nextSource": "licensed-or-auditable-public-match-statistics"
       },
       "weather": {
-        "rows": 13,
+        "rows": 12,
         "verified": 0,
         "partial": 0,
-        "estimated": 3,
+        "estimated": 2,
         "missing": 10,
         "not_yet_publishable": 0,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
-        "connected": 3,
-        "coverage": 0.2308,
+        "connected": 2,
+        "coverage": 0.1667,
         "nextSource": "open-meteo-venue-forecast"
       },
       "market": {
-        "rows": 13,
-        "verified": 13,
+        "rows": 12,
+        "verified": 12,
         "partial": 0,
         "estimated": 0,
         "missing": 0,
         "not_yet_publishable": 0,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
-        "connected": 13,
+        "connected": 12,
         "coverage": 1,
         "nextSource": "sporttery-had-hhad"
       },
       "motivation": {
-        "rows": 13,
+        "rows": 12,
         "verified": 0,
         "partial": 0,
-        "estimated": 13,
+        "estimated": 12,
         "missing": 0,
         "not_yet_publishable": 0,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
-        "connected": 13,
+        "connected": 12,
         "coverage": 1,
         "nextSource": "official-league-standings-and-schedule"
       },
       "strength": {
-        "rows": 13,
+        "rows": 12,
         "verified": 0,
         "partial": 0,
         "estimated": 0,
-        "missing": 13,
+        "missing": 12,
         "not_yet_publishable": 0,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
@@ -4664,11 +4308,11 @@
         "nextSource": "signed-local-elo-history"
       },
       "form": {
-        "rows": 13,
+        "rows": 12,
         "verified": 0,
         "partial": 0,
         "estimated": 0,
-        "missing": 13,
+        "missing": 12,
         "not_yet_publishable": 0,
         "published_after_cutoff": 0,
         "stale_or_unverified": 0,
@@ -4680,57 +4324,57 @@
     "gapPriorities": [
       {
         "key": "form",
-        "missing": 13,
+        "missing": 12,
         "estimated": 0,
-        "rows": 13,
+        "rows": 12,
         "coverage": 0,
         "nextSource": "signed-local-rolling-form"
       },
       {
         "key": "referee",
-        "missing": 13,
+        "missing": 12,
         "estimated": 0,
-        "rows": 13,
+        "rows": 12,
         "coverage": 0,
         "nextSource": "official-league-or-association-match-report"
       },
       {
         "key": "strength",
-        "missing": 13,
+        "missing": 12,
         "estimated": 0,
-        "rows": 13,
+        "rows": 12,
         "coverage": 0,
         "nextSource": "signed-local-elo-history"
       },
       {
+        "key": "weather",
+        "missing": 10,
+        "estimated": 2,
+        "rows": 12,
+        "coverage": 0.1667,
+        "nextSource": "open-meteo-venue-forecast"
+      },
+      {
         "key": "injuries",
-        "missing": 11,
+        "missing": 10,
         "estimated": 0,
-        "rows": 13,
+        "rows": 12,
         "coverage": 0,
         "nextSource": "official-club-squad-report"
       },
       {
-        "key": "weather",
-        "missing": 10,
-        "estimated": 3,
-        "rows": 13,
-        "coverage": 0.2308,
-        "nextSource": "open-meteo-venue-forecast"
-      },
-      {
         "key": "teamCards",
         "missing": 8,
-        "estimated": 5,
-        "rows": 13,
-        "coverage": 0.3846,
+        "estimated": 4,
+        "rows": 12,
+        "coverage": 0.3333,
         "nextSource": "signed-football-data-discipline-history"
       },
       {
         "key": "lineup",
         "missing": 3,
         "estimated": 0,
-        "rows": 13,
+        "rows": 12,
         "coverage": 0,
         "nextSource": "official-club-or-league-match-centre"
       },
@@ -4738,33 +4382,20 @@
         "key": "xg",
         "missing": 3,
         "estimated": 0,
-        "rows": 13,
+        "rows": 12,
         "coverage": 0,
         "nextSource": "licensed-or-auditable-public-match-statistics"
       },
       {
         "key": "motivation",
         "missing": 0,
-        "estimated": 13,
-        "rows": 13,
+        "estimated": 12,
+        "rows": 12,
         "coverage": 1,
         "nextSource": "official-league-standings-and-schedule"
       }
     ],
     "warnings": [
-      {
-        "matchId": "fivehundred_2043133",
-        "sourceMatchId": "2043133",
-        "homeTeamName": "莱切",
-        "awayTeamName": "亚特兰大",
-        "score": 28,
-        "missing": [
-          "referee",
-          "injuries",
-          "strength",
-          "form"
-        ]
-      },
       {
         "matchId": "fivehundred_2043134",
         "sourceMatchId": "2043134",
