@@ -45,6 +45,8 @@ async function freezeOriginalGroups(c,view,at,{anchor=false,replayFrozen=null}={
  WHERE artifact_version=$1 AND artifact_key LIKE $2 ORDER BY generated_at,artifact_key LIMIT 65`,[archive.VERSION,'reviewed-combo-view-'+view.businessDate+'-%'])).rows;
  if(keys.length>64)fail('REVIEW_REVISION_COMBO_ARCHIVE_BOUND');
  const chosen=new Map();
+ const eligible=Array.isArray(view.comboEligibleEventIds)?new Set(view.comboEligibleEventIds):null;
+ const usedBySize=new Map([[2,new Set()],[3,new Set()]]);
  for(const row of keys){
   const n=Number(row.payload_bytes);if(!Number.isSafeInteger(n)||n<2||n>512*1024||Number(row.bytes)!==n)fail('REVIEW_REVISION_COMBO_ARCHIVE_BOUND');
   const full=(await c.query(SELECT,[row.artifact_key])).rows;if(full.length!==1)fail('REVIEW_REVISION_COMBO_ARCHIVE');
@@ -55,9 +57,13 @@ async function freezeOriginalGroups(c,view,at,{anchor=false,replayFrozen=null}={
   if(ns(v.createdAt)>ns(at))continue;
   for(const [name,size]of [['combos',2],['threeCombos',3]])for(const combo of v.view[name]||[]){
    const key=size+'/'+combo.band;if(chosen.has(key)||!combo.legs.length)continue;
+   if(eligible&&combo.legs.some(leg=>!eligible.has(leg.eventId)||usedBySize.get(size).has(leg.eventId)))continue;
    const compatible=combo.legs.every(l=>{const original=v.view.records.find(r=>r.eventId===l.eventId),current=view.records.find(r=>r.eventId===l.eventId);
     return original&&current&&p.hash(core(original))===p.hash(core(current));});
-   if(compatible)chosen.set(key,{combo,size,sourceArchiveKey:row.artifact_key,sourceArchiveSha256:saved.payloadSha256,observedAt:v.source.observedAt});
+   if(compatible){
+    chosen.set(key,{combo,size,sourceArchiveKey:row.artifact_key,sourceArchiveSha256:saved.payloadSha256,observedAt:v.source.observedAt});
+    if(eligible)for(const leg of combo.legs)usedBySize.get(size).add(leg.eventId);
+   }
   }
  }
  if(!chosen.size)return view;

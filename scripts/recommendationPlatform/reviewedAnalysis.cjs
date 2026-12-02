@@ -86,8 +86,8 @@ function make(draft,{matches,snapshot,trustRegistry,asOf,evidenceByEvent={}}){
  return seal({version:'reviewed-analysis-publication-v1',createdAt:asOf,businessDate:draft.businessDate,
   draftHash:hash(draft),originalFrozenAt:draft.frozenAt,records,modelProbability:null,formalEligible:false});
 }
-function combinations(records,size=2,asOf=null){
- if(Array.isArray(records)&&records.some(record=>record?.research!==undefined))return require('./reviewedResearchCombos.cjs').combinations(records,size,asOf);
+function combinations(records,size=2,asOf=null,disjoint=false){
+ if(Array.isArray(records)&&records.some(record=>record?.research!==undefined))return require('./reviewedResearchCombos.cjs').combinations(records,size,asOf,disjoint);
  check((size===2||size===3)&&Array.isArray(records)&&records.length<=32,'COMBO_BOUND');
  check(new Set(records.map(r=>r.eventId)).size===records.length&&records.every(r=>Number.isFinite(r.sp)&&r.sp>1&&r.sp<1000&&['高','中','低'].includes(r.confidence)),'COMBO_INPUT');
  const options=[];
@@ -107,9 +107,15 @@ function combinations(records,size=2,asOf=null){
   else for(let k=j+1;k<records.length;k++)add([records[i],records[j],records[k]]);
  }
  // The same set of legs may occupy one band only; never alter a frozen direction.
- const used=new Set();return [2.5,5,10].map(band=>{
-  const v=options.filter(o=>o.product>=band&&!used.has(o)).sort((a,b)=>({高:0,中:1,低:2}[a.confidence]-{高:0,中:1,低:2}[b.confidence])||a.product-b.product)[0];
-  if(v)used.add(v);return v?{band,...v}:{band,legs:[],product:null,confidence:null};
+ const used=new Set(),usedEvents=new Set();return [2.5,5,10].map(band=>{
+  const v=options.filter(o=>o.product>=band&&!used.has(o)&&(!disjoint||o.legs.every(leg=>!usedEvents.has(leg.eventId)))).sort((a,b)=>({高:0,中:1,低:2}[a.confidence]-{高:0,中:1,低:2}[b.confidence])||a.product-b.product)[0];
+  if(v){used.add(v);if(disjoint)for(const leg of v.legs)usedEvents.add(leg.eventId);}
+  return v?{band,...v}:{band,legs:[],product:null,confidence:null};
  });
 }
-module.exports={check,hash,sha,seal,validateDraft,make,combinations};
+function isComboEligible(single,record){
+ if(!single||!record||single.eventId!==record.eventId)return false;
+ if(record.research)return record.comboEligible===true&&single.comboEligible!==false;
+ return single.comboEligible===true;
+}
+module.exports={check,hash,sha,seal,validateDraft,make,combinations,isComboEligible};

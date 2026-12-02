@@ -74,7 +74,7 @@ async function setup({ withReviewed = true, withTrained = true, activeFields = t
     const draft = { version: 1, reportKind: 'weekday-2000-selected-two', predictionScope: 'chat-only research',
       businessDate: center.businessDate, frozenAt: at(-60000), singles: matches.map((match, index) => ({
         eventId: String(match.sourceMatchId), matchNum: match.matchNo, businessDate: match.businessDate, kickoff: match.kickoffTime,
-        market: 'HAD', handicap: null, selection: 'h', scores: [[2, 0], [3, 1]], confidence: '中', reason: 'Synthetic reviewed reference',
+        market: 'HAD', handicap: null, selection: 'h', scores: [[2, 0], [3, 1]], confidence: '中', comboEligible:true,reason: 'Synthetic reviewed reference',
         analysisUrl: 'https://example.invalid/reference', teams: [match.homeTeamName, match.awayTeamName],
         orderedTeamIds: [10 + index * 2, 11 + index * 2], sp: 1.8, modelVersion: null, modelProbability: null,
         formalEligible: false, classification: 'manual-prematch-research',

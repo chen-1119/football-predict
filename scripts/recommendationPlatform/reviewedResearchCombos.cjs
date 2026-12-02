@@ -6,7 +6,7 @@ function coreHash(record){
  const {publicationCreatedAt,publicationCommitObservedAt,...core}=record;void publicationCreatedAt;void publicationCommitObservedAt;
  return policy.hash(core);
 }
-function combinations(records,size=2,asOf){
+function combinations(records,size=2,asOf,disjoint=false){
  check(Array.isArray(records)&&records.length<=32&&(size===2||size===3)&&Number.isFinite(Date.parse(asOf)),'INPUT');
  check(new Set(records.map(record=>record.eventId)).size===records.length,'DUPLICATE_EVENT');
  const eligible=records.filter(record=>record.strategy===VERSION&&record.comboEligible===true&&record.confidence!=='低'
@@ -22,7 +22,7 @@ function combinations(records,size=2,asOf){
   check(typeof record.quoteHash==='string'&&/^[a-f0-9]{64}$/.test(record.quoteHash)&&Number.isFinite(Date.parse(record.quoteObservedAt))&&Date.parse(record.quoteObservedAt)<=Date.parse(asOf),'FROZEN_QUOTE');
  }
  const legacy=eligible.map(({research,strategy,...record})=>{void research;void strategy;return record;});
- return policy.combinations(legacy,size).map(combo=>({...combo,strategy:VERSION,source:'frozen-reviewed-singles',modelProbability:null,expectedValue:null,formalEligible:false,
+ return policy.combinations(legacy,size,asOf,disjoint).map(combo=>({...combo,strategy:VERSION,source:'frozen-reviewed-singles',modelProbability:null,expectedValue:null,formalEligible:false,
   legs:combo.legs.map(leg=>({...leg,singleHash:coreHash(records.find(record=>record.eventId===leg.eventId)),quoteHash:records.find(record=>record.eventId===leg.eventId).quoteHash})),
   limitations:['组合SP不是命中概率或预期收益',...(combo.legs.length?[]:['没有满足证据与质量策略的组合；不改方向凑档'])]}));
 }
