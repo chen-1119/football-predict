@@ -10,7 +10,7 @@ function setup(){
  const asOf=fixture.stamp(fixture.NOW),frozenAt=fixture.stamp(fixture.NOW-60000);
  const draft={version:1,reportKind:'weekday-2000-selected-two',predictionScope:'chat-only research',businessDate:'2026-09-17',frozenAt,
   singles:matches.map((m,i)=>({eventId:String(m.sourceMatchId),matchNum:m.matchNo,businessDate:m.businessDate,kickoff:m.kickoffTime,
-   market:'HAD',handicap:null,selection:'h',scores:[[2,0],[3,1]],confidence:'中',reason:'A reviewed fixture',analysisUrl:'https://example.com/preview',
+   market:'HAD',handicap:null,selection:'h',scores:[[2,0],[3,1]],confidence:'中',comboEligible:true,reason:'A reviewed fixture',analysisUrl:'https://example.com/preview',
    teams:[m.homeTeamName,m.awayTeamName],orderedTeamIds:[10+i*2,11+i*2],sp:1.8,modelVersion:null,modelProbability:null,formalEligible:false,classification:'manual-prematch-research'}))};
  return {draft,matches,snapshot,trustRegistry:registry,asOf};
 }
@@ -199,6 +199,28 @@ for(const [name,change] of [
  ['forged archive bytes',d=>{d.originalArchive+=' ';}],
  ['unsupported original kind',d=>{const o=JSON.parse(d.originalArchive);o.reportKind='after-results';d.originalArchive=JSON.stringify(o);d.originalArchiveSha256=p.sha(d.originalArchive);}]
 ])test('manual batch rejects '+name,()=>{const v=setup(),d=structuredClone(batch(v));change(d);a.throws(()=>p.make(d,v));});
+test('only an affirmative frozen single can enter new groups, while old views still replay',async()=>{
+ const v=setup(),runtime=controlledRuntime(v),db=controlledPool(v);
+ v.draft.singles[1].comboEligible=false;
+ delete v.draft.singles[2].comboEligible;
+ const draft=batch(v,[0,1,2]);
+ await runtime.publish(draft,{pool:db.pool,expectedDraftHash:p.hash(draft)});
+ const at=fixture.stamp(fixture.NOW+1000),day=draft.businessDate;
+ const current=await runtime.projection(db.client,day,at);
+ a.equal(current.records.length,3);
+ a.deepEqual(Array.from(current.comboEligibleEventIds),[draft.singles[0].eventId]);
+ a.ok([...current.combos,...current.threeCombos].every(group=>!group.legs.length));
+ const prior=await runtime.projection(db.client,day,at,{legacyComboReplay:true});
+ a.ok(prior.combos.some(group=>group.legs.length));
+ a.deepEqual(prior.records,current.records);
+});
+test('approved events are consumed once per group size across the three bands',()=>{
+ const rows=[1.6,1.6,2.5,2.5,4,4].map((sp,index)=>({eventId:String(index),matchNum:String(index),market:'HAD',selection:'h',sp,confidence:'中'}));
+ const bands=p.combinations(rows,2,null,true);
+ a.deepEqual(bands.map(g=>g.product),[2.56,6.25,16]);
+ a.equal(new Set(bands.flatMap(g=>g.legs.map(l=>l.eventId))).size,6);
+ a.equal(p.combinations(rows.slice(0,3),2,null,true).filter(g=>g.legs.length).length,1);
+});
 test('two disjoint same-day batches append with separate ACKs and remain readable by actual browser parser',async()=>{
  const v=setup(),runtime=controlledRuntime(v),db=controlledPool(v),d1=batch(v,[0]),d2=batch(v,[1],'weekday-2100-full');
  const first=await runtime.publish(d1,{pool:db.pool,expectedDraftHash:p.hash(d1)}),savedBytes=db.rows().get(first.key).payload_json;

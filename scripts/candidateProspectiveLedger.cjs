@@ -142,6 +142,26 @@ const normalizedLeagueForMatch = (match) => {
   return "unknown";
 };
 
+const compareCanonicalKeys = new Intl.Collator().compare;
+const canonicalKeyOrders = new Map();
+const CANONICAL_KEY_ORDER_CACHE_LIMIT = 512;
+
+const sortedCanonicalKeys = (value) => {
+  const keys = Object.keys(value);
+  if (keys.length < 2) return keys;
+  // The registry reuses the same shapes across thousands of immutable events.
+  // Key layouts are bounded and contain no values from those events.
+  const layout = keys.length <= 64 ? JSON.stringify(keys) : null;
+  if (!layout || layout.length > 1024) return keys.sort(compareCanonicalKeys);
+  const saved = canonicalKeyOrders.get(layout);
+  if (saved) return saved;
+  const ordered = keys.sort(compareCanonicalKeys);
+  if (canonicalKeyOrders.size < CANONICAL_KEY_ORDER_CACHE_LIMIT) {
+    canonicalKeyOrders.set(layout, ordered);
+  }
+  return ordered;
+};
+
 const canonicalize = (value) => {
   if (Array.isArray(value)) return value.map(canonicalize);
   if (!value || typeof value !== "object") {
@@ -151,12 +171,12 @@ const canonicalize = (value) => {
     }
     return value;
   }
-  return Object.fromEntries(
-    Object.keys(value)
-      .sort((left, right) => left.localeCompare(right))
-      .filter((key) => value[key] !== undefined)
-      .map((key) => [key, canonicalize(value[key])]),
-  );
+  const entries = [];
+  for (const key of sortedCanonicalKeys(value)) {
+    const child = value[key];
+    if (child !== undefined) entries.push([key, canonicalize(child)]);
+  }
+  return Object.fromEntries(entries);
 };
 
 const sha256 = (value) => crypto
@@ -740,10 +760,17 @@ const appendEvent = (ledger, event) => {
   return ledger.events.at(-1);
 };
 
-const verifyLedger = (ledger, { verifyReviewCheckpoints = true } = {}) => {
+const TRUSTED_PRIOR_VERIFICATION = Symbol("trustedPriorVerification");
+
+const verifyLedgerInternal = (ledger, { verifyReviewCheckpoints = true } = {}) => {
   const blockers = [];
   if (!ledger || ledger.version !== LEDGER_VERSION || !Array.isArray(ledger.events)) {
-    return { valid: false, blockers: ["ledger-shape-invalid"] };
+    return {
+      valid: false,
+      blockers: ["ledger-shape-invalid"],
+      atomicDecisionValidation: null,
+      settlementValidation: null,
+    };
   }
   let previousHash = GENESIS_HASH;
   for (let index = 0; index < ledger.events.length; index += 1) {
@@ -765,11 +792,15 @@ const verifyLedger = (ledger, { verifyReviewCheckpoints = true } = {}) => {
     blockers.push("root-hash-invalid");
   }
   if (sha256(ledger.header) !== ledger.headerHash) blockers.push("header-hash-invalid");
-  if (ledger?.header?.gateSpec?.decisionRecordVersion === DECISION_RECORD_VERSION) {
-    for (const event of ledger.events.filter((row) => row?.type === "decision")) {
+  const enforceDecisionRecordVersion =
+    ledger?.header?.gateSpec?.decisionRecordVersion === DECISION_RECORD_VERSION;
+  const atomicDecisionValidation = [];
+  for (const event of ledger.events.filter((row) => row?.type === "decision")) {
+    const rowBlockers = atomicDecisionRecordBlockers(event);
+    atomicDecisionValidation.push({ event, blockers: rowBlockers });
+    if (enforceDecisionRecordVersion) {
       const prefix = `event-${event.sequence}`;
-      blockers.push(...atomicDecisionRecordBlockers(event)
-        .map((blocker) => `${prefix}-${blocker}`));
+      blockers.push(...rowBlockers.map((blocker) => `${prefix}-${blocker}`));
     }
   }
   // A production ledger can contain thousands of immutable decisions. Comparing
@@ -782,11 +813,7 @@ const verifyLedger = (ledger, { verifyReviewCheckpoints = true } = {}) => {
   for (const event of ledger.events.filter((row) => (
     row?.type === "decision" || row?.type === "exclusion"
   ))) {
-    const kickoffAt = cohortKickoffFor(event);
-    const market = String(event?.market || "HAD").trim().toUpperCase();
-    const keys = kickoffAt
-      ? [...identityValues(event)].map((identity) => JSON.stringify([kickoffAt, market, identity]))
-      : [];
+    const keys = cohortIdentityKeysFor(event);
     if (keys.some((key) => cohortIdentityKeys.has(key))) {
       blockers.push(`event-${event.sequence}-duplicate-cohort-key`);
     }
@@ -797,7 +824,10 @@ const verifyLedger = (ledger, { verifyReviewCheckpoints = true } = {}) => {
       .filter((event) => event?.type === "decision")
       .map((event) => [event.eventHash, event]),
   );
+  const enforceSettlementRecordVersion =
+    ledger?.header?.gateSpec?.settlementRecordVersion === SETTLEMENT_RECORD_VERSION;
   const settledDecisionHashes = new Set();
+  const settlementValidation = [];
   for (const event of ledger.events.filter((row) => row?.type === "settlement")) {
     const decision = decisionHashes.get(event.decisionEventHash);
     if (!decision) blockers.push(`event-${event.sequence}-orphan-settlement`);
@@ -808,10 +838,10 @@ const verifyLedger = (ledger, { verifyReviewCheckpoints = true } = {}) => {
     if (decision && event.phase !== decision.phase) {
       blockers.push(`event-${event.sequence}-settlement-phase-mismatch`);
     }
-    if (ledger?.header?.gateSpec?.settlementRecordVersion
-        === SETTLEMENT_RECORD_VERSION) {
-      blockers.push(...settlementRecordBlockers(event, decision)
-        .map((blocker) => `event-${event.sequence}-${blocker}`));
+    const rowBlockers = settlementRecordBlockers(event, decision);
+    settlementValidation.push({ event, blockers: rowBlockers });
+    if (enforceSettlementRecordVersion) {
+      blockers.push(...rowBlockers.map((blocker) => `event-${event.sequence}-${blocker}`));
     }
   }
   if (
@@ -884,26 +914,64 @@ const verifyLedger = (ledger, { verifyReviewCheckpoints = true } = {}) => {
       }
     }
   }
-  return { valid: blockers.length === 0, blockers };
+  return {
+    valid: blockers.length === 0,
+    blockers,
+    atomicDecisionValidation,
+    settlementValidation,
+  };
 };
 
-const verifyRegistry = (registry) => {
-  if (!registry) return { valid: true, blockers: [] };
+const verifyLedger = (ledger, { verifyReviewCheckpoints = true } = {}) => {
+  const { valid, blockers } = verifyLedgerInternal(ledger, { verifyReviewCheckpoints });
+  return { valid, blockers };
+};
+
+const verifyRegistryInternal = (registry, reusedLedgerVerifications = null) => {
+  if (!registry) {
+    return { target: registry, valid: true, blockers: [], ledgerVerifications: new Map() };
+  }
   const blockers = [];
   if (registry.version !== REGISTRY_VERSION || !Array.isArray(registry.ledgers)) {
-    return { valid: false, blockers: ["registry-shape-invalid"] };
+    return {
+      target: registry,
+      valid: false,
+      blockers: ["registry-shape-invalid"],
+      ledgerVerifications: new Map(),
+    };
   }
   const ids = new Set();
+  const ledgerVerifications = new Map();
   for (const ledger of registry.ledgers) {
     if (ids.has(ledger?.ledgerId)) blockers.push(`duplicate-ledger-id:${ledger?.ledgerId || "missing"}`);
     ids.add(ledger?.ledgerId);
-    const verification = verifyLedger(ledger);
+    const verification = reusedLedgerVerifications?.get(ledger) || verifyLedgerInternal(ledger);
+    ledgerVerifications.set(ledger, verification);
     blockers.push(...verification.blockers.map((blocker) => `${ledger?.ledgerId || "unknown"}:${blocker}`));
   }
   if (registry.activeLedgerId && !ids.has(registry.activeLedgerId)) {
     blockers.push("active-ledger-missing");
   }
-  return { valid: blockers.length === 0, blockers };
+  return {
+    target: registry,
+    valid: blockers.length === 0,
+    blockers,
+    ledgerVerifications,
+  };
+};
+
+const verifyRegistry = (registry) => {
+  const { valid, blockers } = verifyRegistryInternal(registry);
+  return { valid, blockers };
+};
+
+const verifyRegistryWithCache = (registry) => {
+  const internal = verifyRegistryInternal(registry);
+  return {
+    valid: internal.valid,
+    blockers: internal.blockers,
+    [TRUSTED_PRIOR_VERIFICATION]: internal,
+  };
 };
 
 const fixedGateSpec = () => ({
@@ -1177,6 +1245,13 @@ const cohortKickoffFor = (value) => isoTime(
   || value?.kickoff,
 );
 
+const cohortIdentityKeysFor = (value) => {
+  const kickoffAt = cohortKickoffFor(value);
+  if (!kickoffAt) return [];
+  const market = String(value?.market || "HAD").trim().toUpperCase();
+  return [...identityValues(value)].map((identity) => `${kickoffAt}\0${market}\0${identity}`);
+};
+
 const sameCohortIdentity = (left, right) => {
   const leftKickoff = cohortKickoffFor(left);
   const rightKickoff = cohortKickoffFor(right);
@@ -1380,7 +1455,7 @@ const officialResultState = (match) => {
   };
 };
 
-const selectOfficialSettlementMatch = (matches, decision) => {
+const selectSettlementMatch = (matches, decision, observedThrough = null) => {
   const matching = (Array.isArray(matches) ? matches : [])
     .filter((row) => (
       identitiesMatch(row, decision)
@@ -1390,7 +1465,12 @@ const selectOfficialSettlementMatch = (matches, decision) => {
       match,
       result: officialResultState(match),
     }))
-    .filter((entry) => entry.result.eligible === true);
+    .filter(({ result }) => {
+      if (result.eligible !== true) return false;
+      if (observedThrough === null) return true;
+      const observedMs = parseTime(result.observedAt);
+      return observedMs !== null && observedMs <= observedThrough;
+    });
   if (!matching.length) return null;
   const scoreKeys = new Set(matching.map(({ result }) => (
     `${result.scoreHome}:${result.scoreAway}`
@@ -1402,10 +1482,11 @@ const selectOfficialSettlementMatch = (matches, decision) => {
     .sort((left, right) => (
       (parseTime(right.result.observedAt) || 0)
       - (parseTime(left.result.observedAt) || 0)
-      || sha256(right.result.settlementEvidence)
-        .localeCompare(sha256(left.result.settlementEvidence))
+      || right.result.provenanceHash.localeCompare(left.result.provenanceHash)
     ))[0].match;
 };
+
+const selectOfficialSettlementMatch = (matches, decision) => selectSettlementMatch(matches, decision);
 
 const settlementEvidenceFromEvent = (event) => canonicalize({
   version: event?.settlementRecordVersion || null,
@@ -2413,13 +2494,16 @@ const captureCohort = ({
   const frozenMs = parseTime(ledger.header.frozenAt);
   const activation = ledgerActivation(ledger);
   const activationMs = parseTime(activation?.activationAt);
-  const existing = ledger.events
-    .filter((event) => event.type === "decision" || event.type === "exclusion");
+  const existingKeys = new Set();
+  for (const event of ledger.events) {
+    if (event.type !== "decision" && event.type !== "exclusion") continue;
+    for (const key of cohortIdentityKeysFor(event)) existingKeys.add(key);
+  }
   const rows = (Array.isArray(matches) ? matches : [])
     .filter((match) => parseTime(kickoffFor(match)) > frozenMs)
     .sort((left, right) => parseTime(kickoffFor(left)) - parseTime(kickoffFor(right)));
   for (const match of rows) {
-    if (existing.some((event) => sameCohortIdentity(event, match))) continue;
+    if (cohortIdentityKeysFor(match).some((key) => existingKeys.has(key))) continue;
     const kickoffAt = kickoffFor(match);
     const kickoffMs = parseTime(kickoffAt);
     const deadline = decisionDeadlineFor(match);
@@ -2431,7 +2515,7 @@ const captureCohort = ({
       ? "formal"
       : "pre-gate-shadow";
     if (nowMs > kickoffMs) {
-      appendEvent(ledger, {
+      const appended = appendEvent(ledger, {
         type: "exclusion",
         recordedAt: isoTime(evaluatedAt),
         phase,
@@ -2462,7 +2546,7 @@ const captureCohort = ({
         gateSpecHash: ledger.header.gateSpecHash,
         onlineEffect: false,
       });
-      existing.push(ledger.events.at(-1));
+      for (const key of cohortIdentityKeysFor(appended)) existingKeys.add(key);
       continue;
     }
     const selection = selectSnapshotAtDeadline({
@@ -2472,7 +2556,7 @@ const captureCohort = ({
       deadlineAt,
     });
     if (!selection.snapshot) {
-      appendEvent(ledger, {
+      const appended = appendEvent(ledger, {
         type: "exclusion",
         recordedAt: isoTime(evaluatedAt),
         phase,
@@ -2503,7 +2587,7 @@ const captureCohort = ({
         gateSpecHash: ledger.header.gateSpecHash,
         onlineEffect: false,
       });
-      existing.push(ledger.events.at(-1));
+      for (const key of cohortIdentityKeysFor(appended)) existingKeys.add(key);
       continue;
     }
     const appended = appendEvent(ledger, buildDecisionEvent({
@@ -2515,17 +2599,31 @@ const captureCohort = ({
       trustedCollectorCount,
       trustedCollectorResolver,
     }));
-    existing.push(appended);
+    for (const key of cohortIdentityKeysFor(appended)) existingKeys.add(key);
   }
 };
 
-const settleCohort = ({ ledger, matches, evaluatedAt }) => {
+const indexSettlementMatches = (matches) => {
+  const byKickoff = new Map();
+  if (Array.isArray(matches)) {
+    matches.forEach((match) => {
+      const kickoffAt = kickoffFor(match);
+      const rows = byKickoff.get(kickoffAt);
+      if (rows) rows.push(match);
+      else byKickoff.set(kickoffAt, [match]);
+    });
+  }
+  return byKickoff;
+};
+
+const collectCohortSettlements = ({ ledger, matchesByKickoff, evaluatedAt, observedThrough = null }) => {
   const settledDecisionHashes = new Set(
     ledgerEvents(ledger, "settlement").map((event) => event.decisionEventHash),
   );
+  const pendingSettlements = [];
   for (const decision of ledgerEvents(ledger, "decision")) {
     if (settledDecisionHashes.has(decision.eventHash)) continue;
-    const match = selectOfficialSettlementMatch(matches, decision);
+    const match = selectSettlementMatch(matchesByKickoff.get(decision.kickoffAt), decision, observedThrough);
     const actual = resultOutcome(match);
     if (!match || !actual) continue;
     const result = officialResultState(match);
@@ -2534,7 +2632,8 @@ const settleCohort = ({ ledger, matches, evaluatedAt }) => {
     // later exact Sporttery result can still settle it; an invalid terminal
     // settlement would otherwise permanently poison the prospective cohort.
     if (!result.eligible) continue;
-    appendEvent(ledger, {
+    settledDecisionHashes.add(decision.eventHash);
+    pendingSettlements.push({
       type: "settlement",
       recordedAt: isoTime(evaluatedAt),
       phase: decision.phase,
@@ -2565,6 +2664,18 @@ const settleCohort = ({ ledger, matches, evaluatedAt }) => {
       blockers: [],
       onlineEffect: false,
     });
+  }
+  return pendingSettlements;
+};
+
+const settleCohort = ({ ledger, matchesByKickoff, evaluatedAt, observedThrough = null }) => {
+  for (const event of collectCohortSettlements({
+    ledger,
+    matchesByKickoff,
+    evaluatedAt,
+    observedThrough,
+  })) {
+    appendEvent(ledger, event);
   }
 };
 
@@ -2775,8 +2886,8 @@ const auditLedger = (ledger, {
   totalCandidatesEverTested = 1,
   evaluatedAt = new Date().toISOString(),
   verifyReviewCheckpoints = true,
-} = {}) => {
-  const verification = verifyLedger(ledger, { verifyReviewCheckpoints });
+} = {}, preverified = null) => {
+  const verification = preverified || verifyLedgerInternal(ledger, { verifyReviewCheckpoints });
   const decisions = ledgerEvents(ledger, "decision");
   const exclusions = ledgerEvents(ledger, "exclusion");
   const settlements = ledgerEvents(ledger, "settlement");
@@ -2810,10 +2921,11 @@ const auditLedger = (ledger, {
   };
   const shadow = phaseSummary("pre-gate-shadow");
   const formal = phaseSummary("formal");
-  const atomicDecisionValidation = decisions.map((event) => ({
-    event,
-    blockers: atomicDecisionRecordBlockers(event),
-  }));
+  const atomicDecisionValidation = verification.atomicDecisionValidation
+    || decisions.map((event) => ({
+      event,
+      blockers: atomicDecisionRecordBlockers(event),
+    }));
   const atomicDecisionRows = atomicDecisionValidation
     .filter((row) => row.blockers.length === 0).length;
   const atomicDecisionBlockerCounts = Object.fromEntries(
@@ -2824,16 +2936,17 @@ const auditLedger = (ledger, {
         atomicDecisionValidation.filter((row) => row.blockers.includes(blocker)).length,
       ]),
   );
-  const decisionByHash = new Map(
-    decisions.map((event) => [event.eventHash, event]),
-  );
-  const settlementValidation = settlements.map((event) => ({
-    event,
-    blockers: settlementRecordBlockers(
+  const decisionByHash = verification.settlementValidation
+    ? null
+    : new Map(decisions.map((event) => [event.eventHash, event]));
+  const settlementValidation = verification.settlementValidation
+    || settlements.map((event) => ({
       event,
-      decisionByHash.get(event.decisionEventHash),
-    ),
-  }));
+      blockers: settlementRecordBlockers(
+        event,
+        decisionByHash.get(event.decisionEventHash),
+      ),
+    }));
   const completeSettlementRows = settlementValidation
     .filter((row) => row.blockers.length === 0).length;
   const settlementBlockerCounts = Object.fromEntries(
@@ -3123,6 +3236,24 @@ const buildReviewCheckpointEvidence = (ledger, checkpoint, {
   };
 };
 
+const hasUnrecordedDueReview = (ledger, audit) => {
+  const due = reviewCheckpointFor(audit?.cohort?.formal?.settled ?? 0);
+  if (!due) return false;
+  const existing = new Set(
+    ledgerEvents(ledger, "review").map((event) => Number(
+      event.checkpointSettled ?? event.checkpointFinalized,
+    )),
+  );
+  for (
+    let checkpoint = MIN_FORMAL_SETTLED;
+    checkpoint <= due;
+    checkpoint += REVIEW_INTERVAL
+  ) {
+    if (!existing.has(checkpoint)) return true;
+  }
+  return false;
+};
+
 const appendDueReview = (ledger, audit, evaluatedAt) => {
   const due = reviewCheckpointFor(audit.cohort.formal.settled);
   if (!due) return;
@@ -3192,32 +3323,34 @@ const updateCandidateRegistry = (registry, inventory, evaluatedAt) => {
 // Retirement closes prediction capture, not the results of predictions that
 // were already committed. Append only settlements to each retired ledger;
 // its immutable retirement link and earlier review prefixes stay untouched.
-const settleRetiredCohorts = ({ registry, matches, evaluatedAt }) => {
+const settleRetiredCohorts = ({ registry, matchesByKickoff, evaluatedAt }) => {
   const nowMs = parseTime(evaluatedAt);
   if (nowMs === null) return 0;
-  const observedMatches = (Array.isArray(matches) ? matches : []).filter((match) => {
-    const result = officialResultState(match);
-    const observedMs = parseTime(result.observedAt);
-    return result.eligible && observedMs !== null && observedMs <= nowMs;
-  });
   let settlementsAdded = 0;
   for (const ledger of registry?.ledgers || []) {
     if (!ledgerRetired(ledger)) continue;
     const lastRecordedMs = parseTime(ledger.events.at(-1)?.recordedAt);
     if (lastRecordedMs === null || nowMs < lastRecordedMs) continue;
     const before = ledger.events.length;
-    settleCohort({ ledger, matches: observedMatches, evaluatedAt });
+    // Apply the observation cutoff before comparing the eligible scores, just
+    // as when the input was prefiltered, without examining unrelated matches.
+    settleCohort({ ledger, matchesByKickoff, evaluatedAt, observedThrough: nowMs });
     settlementsAdded += ledger.events.length - before;
   }
   return settlementsAdded;
 };
 
-const settleCandidateProspectiveRegistry = ({
-  priorRegistry = null,
-  matches = [],
-  evaluatedAt = new Date().toISOString(),
-} = {}) => {
-  const priorVerification = verifyRegistry(priorRegistry);
+const settleCandidateProspectiveRegistry = (options = {}) => {
+  const {
+    priorRegistry = null,
+    matches = [],
+    evaluatedAt = new Date().toISOString(),
+  } = options;
+  const trustedPrior = options[TRUSTED_PRIOR_VERIFICATION]
+    && options[TRUSTED_PRIOR_VERIFICATION].target === priorRegistry
+    ? options[TRUSTED_PRIOR_VERIFICATION]
+    : null;
+  const priorVerification = trustedPrior || verifyRegistryInternal(priorRegistry);
   if (!priorVerification.valid) {
     return {
       registry: priorRegistry,
@@ -3229,14 +3362,108 @@ const settleCandidateProspectiveRegistry = ({
       audit: null,
     };
   }
-  const registry = deepClone(priorRegistry);
-  const retiredSettlementsAdded = settleRetiredCohorts({ registry, matches, evaluatedAt });
-  const active = registry?.ledgers?.find(
-    (ledger) => ledger?.ledgerId === registry.activeLedgerId && !ledgerRetired(ledger),
+  if (!priorRegistry) {
+    return {
+      registry: null,
+      chainValid: true,
+      changed: false,
+      eventsAdded: 0,
+      settlementsAdded: 0,
+      retiredSettlementsAdded: 0,
+      blockers: ["active-ledger-missing"],
+      audit: null,
+    };
+  }
+  const matchesByKickoff = indexSettlementMatches(matches);
+  const nowMs = parseTime(evaluatedAt);
+  const retiredPending = new Map();
+  if (nowMs !== null) {
+    for (const ledger of priorRegistry.ledgers || []) {
+      if (!ledgerRetired(ledger)) continue;
+      const lastRecordedMs = parseTime(ledger.events.at(-1)?.recordedAt);
+      if (lastRecordedMs === null || nowMs < lastRecordedMs) continue;
+      const pending = collectCohortSettlements({
+        ledger,
+        matchesByKickoff,
+        evaluatedAt,
+        observedThrough: nowMs,
+      });
+      if (pending.length > 0) retiredPending.set(ledger, pending);
+    }
+  }
+  const priorActive = priorRegistry.ledgers?.find(
+    (ledger) => ledger?.ledgerId === priorRegistry.activeLedgerId && !ledgerRetired(ledger),
   ) || null;
+  const activePending = priorActive
+    ? collectCohortSettlements({ ledger: priorActive, matchesByKickoff, evaluatedAt })
+    : [];
+
+  if (retiredPending.size === 0 && activePending.length === 0) {
+    const registry = trustedPrior ? priorRegistry : deepClone(priorRegistry);
+    if (!priorActive) {
+      return {
+        registry,
+        chainValid: priorVerification.valid,
+        changed: false,
+        eventsAdded: 0,
+        settlementsAdded: 0,
+        retiredSettlementsAdded: 0,
+        blockers: [...priorVerification.blockers, "active-ledger-missing"],
+        audit: null,
+      };
+    }
+    const audit = auditLedger(
+      priorActive,
+      {
+        totalCandidatesEverTested: priorRegistry.candidateRegistry.length,
+        evaluatedAt,
+      },
+      priorVerification.ledgerVerifications.get(priorActive) || null,
+    );
+    return {
+      registry,
+      chainValid: priorVerification.valid,
+      changed: false,
+      eventsAdded: 0,
+      settlementsAdded: 0,
+      retiredSettlementsAdded: 0,
+      blockers: priorVerification.blockers,
+      audit,
+    };
+  }
+
+  const reusedLedgerVerifications = new Map();
+  let retiredSettlementsAdded = 0;
+  let active = null;
+  const ledgers = (priorRegistry.ledgers || []).map((ledger) => {
+    if (ledger === priorActive) {
+      active = activePending.length > 0 ? deepClone(ledger) : (trustedPrior ? ledger : deepClone(ledger));
+      if (activePending.length === 0 && priorVerification.ledgerVerifications.has(ledger)) {
+        reusedLedgerVerifications.set(active, priorVerification.ledgerVerifications.get(ledger));
+      }
+      return active;
+    }
+    const pending = retiredPending.get(ledger);
+    if (pending) {
+      const cloned = deepClone(ledger);
+      for (const event of pending) appendEvent(cloned, event);
+      retiredSettlementsAdded += pending.length;
+      return cloned;
+    }
+    const untouched = trustedPrior ? ledger : deepClone(ledger);
+    if (priorVerification.ledgerVerifications.has(ledger)) {
+      reusedLedgerVerifications.set(untouched, priorVerification.ledgerVerifications.get(ledger));
+    }
+    return untouched;
+  });
+  const registry = {
+    ...priorRegistry,
+    candidateRegistry: deepClone(priorRegistry.candidateRegistry || []),
+    ledgers,
+  };
   if (!active) {
     if (retiredSettlementsAdded > 0) registry.updatedAt = isoTime(evaluatedAt);
-    const verification = verifyRegistry(registry);
+    const verification = verifyRegistryInternal(registry, reusedLedgerVerifications);
     return {
       registry,
       chainValid: verification.valid,
@@ -3250,26 +3477,36 @@ const settleCandidateProspectiveRegistry = ({
   }
 
   const beforeEvents = active.events.length;
-  const beforeSettlements = ledgerEvents(active, "settlement").length;
-  settleCohort({ ledger: active, matches, evaluatedAt });
-  const settlementsAdded = Math.max(
-    0,
-    ledgerEvents(active, "settlement").length - beforeSettlements,
-  );
-  let audit = auditLedger(active, {
-    totalCandidatesEverTested: registry.candidateRegistry.length,
-    evaluatedAt,
-  });
-  if (settlementsAdded > 0) {
-    appendDueReview(active, audit, evaluatedAt);
-    audit = auditLedger(active, {
+  for (const event of activePending) appendEvent(active, event);
+  const settlementsAdded = activePending.length;
+  let activeVerification = reusedLedgerVerifications.get(active) || verifyLedgerInternal(active);
+  let audit = auditLedger(
+    active,
+    {
       totalCandidatesEverTested: registry.candidateRegistry.length,
       evaluatedAt,
-    });
+    },
+    activeVerification,
+  );
+  if (settlementsAdded > 0) {
+    const beforeReview = active.events.length;
+    appendDueReview(active, audit, evaluatedAt);
+    if (active.events.length !== beforeReview) {
+      activeVerification = verifyLedgerInternal(active);
+      audit = auditLedger(
+        active,
+        {
+          totalCandidatesEverTested: registry.candidateRegistry.length,
+          evaluatedAt,
+        },
+        activeVerification,
+      );
+    }
   }
+  reusedLedgerVerifications.set(active, activeVerification);
   const eventsAdded = Math.max(0, active.events.length - beforeEvents) + retiredSettlementsAdded;
   if (eventsAdded > 0) registry.updatedAt = isoTime(evaluatedAt);
-  const finalVerification = verifyRegistry(registry);
+  const finalVerification = verifyRegistryInternal(registry, reusedLedgerVerifications);
   return {
     registry,
     chainValid: finalVerification.valid,
@@ -3282,20 +3519,25 @@ const settleCandidateProspectiveRegistry = ({
   };
 };
 
-const updateCandidateProspectiveLedger = ({
-  priorRegistry = null,
-  candidates = [],
-  selectedCandidate = null,
-  robustness = null,
-  matches = [],
-  snapshots = [],
-  evaluatedAt = new Date().toISOString(),
-  implementationCommitment = {},
-  nominationPolicyCommitment = null,
-  trustedCollectorCount = 1,
-  trustedCollectorResolver = null,
-} = {}) => {
-  const priorVerification = verifyRegistry(priorRegistry);
+const updateCandidateProspectiveLedger = (options = {}) => {
+  const {
+    priorRegistry = null,
+    candidates = [],
+    selectedCandidate = null,
+    robustness = null,
+    matches = [],
+    snapshots = [],
+    evaluatedAt = new Date().toISOString(),
+    implementationCommitment = {},
+    nominationPolicyCommitment = null,
+    trustedCollectorCount = 1,
+    trustedCollectorResolver = null,
+  } = options;
+  const trustedPrior = options[TRUSTED_PRIOR_VERIFICATION]
+    && options[TRUSTED_PRIOR_VERIFICATION].target === priorRegistry
+    ? options[TRUSTED_PRIOR_VERIFICATION]
+    : null;
+  const priorVerification = trustedPrior || verifyRegistryInternal(priorRegistry);
   if (!priorVerification.valid) {
     return {
       registry: priorRegistry,
@@ -3308,7 +3550,22 @@ const updateCandidateProspectiveLedger = ({
   const registry = priorRegistry
     ? deepClone(priorRegistry)
     : createRegistry(evaluatedAt);
-  const beforeHash = sha256(registry);
+  const priorLengthByLedger = new Map();
+  if (priorRegistry && Array.isArray(priorRegistry.ledgers)) {
+    priorRegistry.ledgers.forEach((origLedger, idx) => {
+      const clonedLedger = registry.ledgers[idx];
+      const verified = priorVerification.ledgerVerifications.get(origLedger);
+      if (clonedLedger && verified) {
+        priorLengthByLedger.set(clonedLedger, { length: origLedger.events.length, verified });
+      }
+    });
+  }
+  const updatedAt = isoTime(evaluatedAt);
+  // A different timestamp alone proves that the canonical documents differ.
+  // Same-instant updates still compare every field before and after.
+  const timestampChanged = typeof registry.updatedAt === "string"
+    && typeof updatedAt === "string" && registry.updatedAt !== updatedAt;
+  const beforeHash = timestampChanged ? null : sha256(registry);
   const inventory = candidateInventory(candidates, implementationCommitment);
   const inventorySupplied = Array.isArray(candidates) && candidates.length > 0;
   updateCandidateRegistry(registry, inventory, evaluatedAt);
@@ -3420,14 +3677,22 @@ const updateCandidateProspectiveLedger = ({
     registry.ledgers.push(active);
     registry.activeLedgerId = active.ledgerId;
   }
-  const retiredSettlementsAdded = settleRetiredCohorts({ registry, matches, evaluatedAt });
+  const matchesByKickoff = indexSettlementMatches(matches);
+  const retiredSettlementsAdded = settleRetiredCohorts({ registry, matchesByKickoff, evaluatedAt });
+  const reusableVerifications = () => {
+    const map = new Map();
+    for (const [cloned, info] of priorLengthByLedger.entries()) {
+      if (cloned.events.length === info.length) map.set(cloned, info.verified);
+    }
+    return map;
+  };
   if (!active) {
-    registry.updatedAt = isoTime(evaluatedAt);
-    const verification = verifyRegistry(registry);
+    registry.updatedAt = updatedAt;
+    const verification = verifyRegistryInternal(registry, reusableVerifications());
     return {
       registry,
       chainValid: verification.valid,
-      changed: sha256(registry) !== beforeHash,
+      changed: timestampChanged || sha256(registry) !== beforeHash,
       retiredSettlementsAdded,
       blockers: [...verification.blockers, "selected-candidate-missing"],
       audit: null,
@@ -3463,22 +3728,37 @@ const updateCandidateProspectiveLedger = ({
     trustedCollectorCount,
     trustedCollectorResolver,
   });
-  settleCohort({ ledger: active, matches, evaluatedAt });
-  let audit = auditLedger(active, {
-    totalCandidatesEverTested: registry.candidateRegistry.length,
-    evaluatedAt,
-  });
+  settleCohort({ ledger: active, matchesByKickoff, evaluatedAt });
+  const reused = reusableVerifications();
+  let activeVerification = reused.get(active) || verifyLedgerInternal(active);
+  let audit = auditLedger(
+    active,
+    {
+      totalCandidatesEverTested: registry.candidateRegistry.length,
+      evaluatedAt,
+    },
+    activeVerification,
+  );
+  const beforeReview = active.events.length;
   appendDueReview(active, audit, evaluatedAt);
-  audit = auditLedger(active, {
-    totalCandidatesEverTested: registry.candidateRegistry.length,
-    evaluatedAt,
-  });
-  registry.updatedAt = isoTime(evaluatedAt);
-  const finalVerification = verifyRegistry(registry);
+  if (active.events.length !== beforeReview) {
+    activeVerification = verifyLedgerInternal(active);
+    audit = auditLedger(
+      active,
+      {
+        totalCandidatesEverTested: registry.candidateRegistry.length,
+        evaluatedAt,
+      },
+      activeVerification,
+    );
+  }
+  reused.set(active, activeVerification);
+  registry.updatedAt = updatedAt;
+  const finalVerification = verifyRegistryInternal(registry, reused);
   return {
     registry,
     chainValid: finalVerification.valid,
-    changed: sha256(registry) !== beforeHash,
+    changed: timestampChanged || sha256(registry) !== beforeHash,
     retiredSettlementsAdded,
     blockers: finalVerification.blockers,
     audit,
@@ -3522,6 +3802,7 @@ module.exports = {
   REGISTRY_LOCK_OWNER_METADATA_GRACE_MS,
   REGISTRY_LOCK_VERSION,
   GATE_SPEC_RESET_AUTHORIZATION_VERSION,
+  TRUSTED_PRIOR_VERIFICATION,
   canonicalize,
   sha256,
   registryLockFileFor,
@@ -3532,6 +3813,7 @@ module.exports = {
   normalizeTriplet,
   normalizedLeagueForMatch,
   classifyCandidateDecisionEvidence,
+  cohortIdentityKeysFor,
   canonicalFunctionSource,
   candidateEvaluatorSemanticHashes,
   marketProbabilitiesFromOdds,
@@ -3546,7 +3828,9 @@ module.exports = {
   appendEvent,
   verifyLedger,
   verifyRegistry,
+  verifyRegistryWithCache,
   fixedGateSpec,
+  hasUnrecordedDueReview,
   assessWindowPerformance,
   buildFormalMetricDiagnostics,
   buildReviewCheckpointEvidence,

@@ -29,8 +29,11 @@ async function run({pool,fetchImpl=fetch,clock=()=>new Date().toISOString(),dela
     await store.write(pool,(c,at)=>store.insert(c,'team-evidence-attempt-'+plan.id,p.seal({version:'team-evidence-attempt-v1',createdAt:at,sourceId:plan.id,status:'succeeded',nextAttemptAt:new Date(Date.parse(at)+plan.intervalMs).toISOString(),...saved}),at,{replace:true}));
     report.sources.push({id:plan.id,status:'stored',...saved,summary:packet.summary});
    }catch(e){if(/COMMIT_UNKNOWN/.test(e.code||''))throw e;const code=/^TEAM_EVIDENCE_/.test(e.code||'')?e.code:'TEAM_EVIDENCE_SOURCE_FAILED';
-    await store.write(pool,(c,at)=>store.insert(c,'team-evidence-attempt-'+plan.id,p.seal({version:'team-evidence-attempt-v1',createdAt:at,sourceId:plan.id,status:'failed',code,nextAttemptAt:new Date(Date.parse(at)+1800000).toISOString()}),at,{replace:true}));
-    report.sources.push({id:plan.id,status:'failed',code});}
+    const unpublishedHistory=plan.kind==='history'&&code==='TEAM_EVIDENCE_HTTP_404';
+    const attemptStatus=unpublishedHistory?'unavailable':'failed';
+    const retryDelayMs=unpublishedHistory?plan.intervalMs:1800000;
+    await store.write(pool,(c,at)=>store.insert(c,'team-evidence-attempt-'+plan.id,p.seal({version:'team-evidence-attempt-v1',createdAt:at,sourceId:plan.id,status:attemptStatus,code,nextAttemptAt:new Date(Date.parse(at)+retryDelayMs).toISOString()}),at,{replace:true}));
+    report.sources.push({id:plan.id,status:attemptStatus,code});}
    await delay(1000);
   }
   return {...report,completedAt:clock(),ok:!report.sources.some(s=>s.status==='failed'||s.status==='budget-deferred')};
