@@ -1,10 +1,10 @@
 {
   "version": 1,
   "source": "sporttery",
-  "sourceCycleId": "sporttery-full-sync:2026-12-02T22:23:04.508Z",
-  "updatedAt": "2026-12-02T22:23:04.508Z",
-  "capturedAt": "2026-12-02T22:23:04.508Z",
-  "lastAttemptAt": "2026-12-02T22:23:04.508Z",
+  "sourceCycleId": "sporttery-full-sync:2026-12-03T02:53:47.304Z",
+  "updatedAt": "2026-12-03T02:53:47.304Z",
+  "capturedAt": "2026-12-03T02:53:47.304Z",
+  "lastAttemptAt": "2026-12-03T02:53:47.304Z",
   "fastResultObservations": {
     "version": "fast-result-observations-v2",
     "limit": 100000,
@@ -23,17 +23,17 @@
     "currentFreshnessTime": "2026-09-04T09:57:12.096Z",
     "resultFreshnessTime": "2026-07-01T06:02:58.003Z",
     "historyFreshnessTime": "2026-07-01T06:02:58.003Z",
-    "sourceAgeSeconds": 13364420,
-    "currentAgeSeconds": 7734366,
-    "resultAgeSeconds": 13364420,
-    "historyAgeSeconds": 13364420,
-    "fallbackReason": "fresh Sporttery odds unavailable; keeping existing 2969 matches"
+    "sourceAgeSeconds": 13380659,
+    "currentAgeSeconds": 7750605,
+    "resultAgeSeconds": 13380659,
+    "historyAgeSeconds": 13380659,
+    "fallbackReason": "fresh Sporttery odds unavailable; keeping existing 2964 matches"
   },
   "sourceAttempt": {
-    "capturedAt": "2026-12-02T22:23:04.508Z",
+    "capturedAt": "2026-12-03T02:53:47.304Z",
     "openingProjection": {
       "version": "sporttery-current-opening-projection-v1",
-      "evaluatedAt": "2026-12-02T22:23:08.566Z",
+      "evaluatedAt": "2026-12-03T02:53:51.275Z",
       "policyWaiting": false,
       "waitingMatches": 0,
       "openingReachedMatches": 0,
@@ -62,7 +62,7 @@
     "servingMode": "fallback-degraded",
     "usable": true,
     "primaryStale": true,
-    "reason": "fresh Sporttery odds unavailable; keeping existing 2969 matches",
+    "reason": "fresh Sporttery odds unavailable; keeping existing 2964 matches",
     "fiveHundredFallbackMatches": 13,
     "referenceOddsMatches": 7,
     "officialOddsMatches": 0,
@@ -72,7 +72,7 @@
     "active": false,
     "reason": null,
     "historyFreshnessTime": "2026-07-01T06:02:58.003Z",
-    "historyAgeSeconds": 13364406
+    "historyAgeSeconds": 13380649
   },
   "api": {
     "source": "sporttery",
@@ -80,49 +80,49 @@
     "relaySnapshot": null,
     "errors": [
       {
-        "at": "2026-12-02T22:23:05.838Z",
+        "at": "2026-12-03T02:53:48.208Z",
         "stage": "relay",
         "method": "current-overlay",
         "url": "sporttery-relay",
         "error": "no fresh trusted Sporttery current lane"
       },
       {
-        "at": "2026-12-02T22:23:06.766Z",
+        "at": "2026-12-03T02:53:49.192Z",
         "stage": "direct",
         "method": "calculator",
         "url": "https://webapi.sporttery.cn/gateway/uniform/football/getMatchCalculatorV1.qry?channel=c&poolCode=hhad,had",
         "error": "https://webapi.sporttery.cn/gateway/uniform/football/getMatchCalculatorV1.qry?channel=c&poolCode=hhad,had -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T22:23:07.465Z",
+        "at": "2026-12-03T02:53:49.717Z",
         "stage": "direct",
         "method": "current",
         "url": "https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry?clientCode=3001",
         "error": "https://webapi.sporttery.cn/gateway/uniform/football/getMatchListV1.qry?clientCode=3001 -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T22:23:08.565Z",
+        "at": "2026-12-03T02:53:51.275Z",
         "stage": "direct",
         "method": "concern",
         "url": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=concern&pageSize=80",
         "error": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=concern&pageSize=80 -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T22:23:08.565Z",
+        "at": "2026-12-03T02:53:51.275Z",
         "stage": "direct",
         "method": "live",
         "url": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=live&pageSize=80",
         "error": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=live&pageSize=80 -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T22:23:08.565Z",
+        "at": "2026-12-03T02:53:51.275Z",
         "stage": "direct",
         "method": "result",
         "url": "https://webapi.sporttery.cn/gateway/uniform/football/getUniformMatchResultV1.qry?matchPage=0",
         "error": "https://webapi.sporttery.cn/gateway/uniform/football/getUniformMatchResultV1.qry?matchPage=0 -> HTTP 567 <!doctype html><html lang=zh-CN><meta charset=UTF-8><meta content=\"width=device-width,initial-scale=1\" name=viewport><title></title><style>*{margin:0;padding:0;"
       },
       {
-        "at": "2026-12-02T22:23:08.565Z",
+        "at": "2026-12-03T02:53:51.275Z",
         "stage": "direct",
         "method": "all",
         "url": "https://webapi.sporttery.cn/gateway/uniform/fb/getMatchDataPageListV1.qry?method=all&pageSize=80",
@@ -133,12 +133,12 @@
     "currentFreshnessTime": "2026-09-04T09:57:12.096Z",
     "resultFreshnessTime": "2026-07-01T06:02:58.003Z",
     "historyFreshnessTime": "2026-07-01T06:02:58.003Z",
-    "sourceUpdatedAt": "2026-12-02T22:23:04.508Z",
-    "lastAttemptAt": "2026-12-02T22:23:04.508Z",
-    "ageSeconds": 13364420,
-    "currentAgeSeconds": 7734366,
-    "resultAgeSeconds": 13364420,
-    "historyAgeSeconds": 13364420,
+    "sourceUpdatedAt": "2026-12-03T02:53:47.304Z",
+    "lastAttemptAt": "2026-12-03T02:53:47.304Z",
+    "ageSeconds": 13380659,
+    "currentAgeSeconds": 7750605,
+    "resultAgeSeconds": 13380659,
+    "historyAgeSeconds": 13380659,
     "stale": true,
     "currentStale": true,
     "resultStale": true,
@@ -166,9 +166,9 @@
       "officialOddsCoverage": 0,
       "officialOddsCoveragePercent": 0,
       "officialOddsStale": true,
-      "fallbackReason": "fresh Sporttery odds unavailable; keeping existing 2969 matches"
+      "fallbackReason": "fresh Sporttery odds unavailable; keeping existing 2964 matches"
     },
-    "fallbackReason": "fresh Sporttery odds unavailable; keeping existing 2969 matches"
+    "fallbackReason": "fresh Sporttery odds unavailable; keeping existing 2964 matches"
   },
   "officialOddsMatches": 0,
   "officialHandicapOddsMatches": 0,
@@ -192,7 +192,7 @@
   },
   "currentListPolicy": {
     "version": "kickoff-retention-v1",
-    "evaluatedAt": "2026-12-02T22:23:04.508Z",
+    "evaluatedAt": "2026-12-03T02:53:47.304Z",
     "unsettledRetentionHours": 48,
     "archivedUnsettled": 6,
     "behavior": "old-unsettled-exits-current-without-fabricated-settlement"
@@ -201,14 +201,14 @@
     "current": 7,
     "history": 2957,
     "archivedUnsettled": 6,
-    "teams": 626,
+    "teams": 627,
     "predictionSnapshots": 5000,
     "postMatchReviews": 2957,
     "provisionalResultReviews": 0,
     "llmReviews": 0,
     "llmReviewsRemoved": 0,
     "externalSignals": 8310,
-    "preMatchSignals": 12,
+    "preMatchSignals": 7,
     "webConsensusSignals": 0
   },
   "refreshPolicy": {
@@ -218,7 +218,7 @@
     "note": "GitHub Pages serves static JSON. The page checks for newer JSON regularly; GitHub Actions refreshes the source files on schedule."
   },
   "attempt": {
-    "capturedAt": "2026-12-02T22:23:04.508Z",
+    "capturedAt": "2026-12-03T02:53:47.304Z",
     "officialOddsMatches": 0,
     "officialHandicapOddsMatches": 0,
     "officialResultMatches": 0,
@@ -232,7 +232,7 @@
     "rows": 33,
     "appended": 0,
     "updated": 0,
-    "skipped": "fresh Sporttery odds unavailable; keeping existing 2969 matches"
+    "skipped": "fresh Sporttery odds unavailable; keeping existing 2964 matches"
   },
   "predictionSnapshots": {
     "total": 5000,
@@ -263,9 +263,9 @@
     }
   },
   "provisionalResultReviews": {
-    "observedMatches": 13,
+    "observedMatches": 12,
     "reviewableMatches": 0,
-    "rejectedWithoutExactPreMatchSnapshot": 13,
+    "rejectedWithoutExactPreMatchSnapshot": 12,
     "predictionRows": 0,
     "bestSettled": 0,
     "bestWon": 0,
@@ -340,7 +340,7 @@
       "repeatedProbabilityThreshold": 0.35,
       "dominantMarketConflictThreshold": 0.2
     },
-    "checkedAt": "2026-12-02T22:23:04.508Z",
+    "checkedAt": "2026-12-03T02:53:47.304Z",
     "cohort": "prospective-pre-persistence"
   },
   "predictionExecutionCapture": {
@@ -356,7 +356,7 @@
   },
   "liveRecommendations": {
     "version": "live-model-recommendation-v2",
-    "checkedAt": "2026-12-02T22:23:04.508Z",
+    "checkedAt": "2026-12-03T02:53:47.304Z",
     "qualifiedCount": 0,
     "rows": []
   },
@@ -370,14 +370,14 @@
   },
   "externalSignals": {
     "source": "external-signals+pre-match-signals",
-    "updatedAt": "2026-12-02T17:57:20.972Z",
+    "updatedAt": "2026-12-02T22:23:19.247Z",
     "matches": 8310,
     "webConsensusMatches": 0
   },
   "preMatchSignals": {
     "source": "pre-match-signal-layer",
-    "updatedAt": "2026-12-02T17:57:20.972Z",
-    "matches": 12
+    "updatedAt": "2026-12-02T22:23:19.247Z",
+    "matches": 7
   },
   "modelCalibration": {
     "version": "rolling-calibration-v1",
@@ -688,7 +688,7 @@
   "postgresTeamHistory": null,
   "teamEvidenceResearch": {
     "version": "prematch-stored-team-research-cycle-v1",
-    "asOf": "2026-12-02T22:23:09.415Z",
+    "asOf": "2026-12-03T02:53:51.797Z",
     "businessDate": "2026-12-03",
     "sourceInputMatches": 13,
     "currentDayMatches": 0,
@@ -737,13 +737,13 @@
   "fallback": {
     "keptExisting": true,
     "mergedPartialFresh": true,
-    "reason": "fresh Sporttery odds unavailable; keeping existing 2969 matches",
-    "existingMatches": 2969,
+    "reason": "fresh Sporttery odds unavailable; keeping existing 2964 matches",
+    "existingMatches": 2964,
     "freshPublishableMatches": 13,
     "sportteryPublishableMatches": 0,
     "fiveHundredFallbackMatches": 13,
     "fiveHundredResultMatches": 14,
-    "fiveHundredProvisionalResultMatches": 13
+    "fiveHundredProvisionalResultMatches": 12
   },
   "fastResultRevision": 0
 }
