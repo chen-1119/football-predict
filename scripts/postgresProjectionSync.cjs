@@ -819,12 +819,19 @@ const isMonotonicResultOnlyClockRefresh = (existing, incoming) => {
   const incomingObservedAt = Date.parse(incoming.observedAt || "");
   const existingSettledAt = Date.parse(existing.settledAt || "");
   const incomingSettledAt = Date.parse(incoming.settledAt || "");
-  return Number.isFinite(existingObservedAt)
-    && Number.isFinite(incomingObservedAt)
-    && Number.isFinite(existingSettledAt)
-    && Number.isFinite(incomingSettledAt)
-    && incomingObservedAt >= existingObservedAt
-    && incomingSettledAt >= existingSettledAt;
+  if (
+    !Number.isFinite(existingObservedAt)
+    || !Number.isFinite(incomingObservedAt)
+    || !Number.isFinite(existingSettledAt)
+    || !Number.isFinite(incomingSettledAt)
+  ) return false;
+  if (incomingSettledAt < existingSettledAt) return false;
+  if (incomingObservedAt >= existingObservedAt) return true;
+  // result_observations upserts observed_at via GREATEST(existing, incoming),
+  // so a later official poll can advance observation.observed_at ahead of the
+  // unchanged review settled_at while the match snapshot retains its original
+  // settled resultObservedAt. Accept that non-regressing same-observation row.
+  return incomingSettledAt === existingSettledAt && incomingObservedAt >= existingSettledAt;
 };
 
 const isForwardCanonicalResultOnlyRebase = (existingMatchId, incomingMatchId, sourceMatchId) => {

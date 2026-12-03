@@ -411,3 +411,85 @@ test("syncTeamEvidence treats unpublished openfootball history 404 as daily unav
     sources.sha = origSha;
   }
 });
+
+test("upsertResultOnlyReviews accepts same-observation GREATEST observed_at when settled_at is unchanged, and still rejects backward settled_at", async () => {
+  const columns = [
+    "review_id", "match_id", "decision_id", "observation_id", "settlement", "formal_hit",
+    "review_reason", "adjustment", "settled_at", "payload",
+  ];
+  const reviewId = "review:89108c55d3fd4436163fe9a57fc73c3dbff90364c17f36152ca4743832f11ee1";
+  const observationId = "result:c9c814672237a0901ff58d85c0308c2a54ed24ae985b94c85a977cb106a051e0";
+  const settledAt = "2026-11-26T21:55:29.651Z";
+  const laterObservedAt = "2026-11-27T01:17:06.655Z";
+  const payload = JSON.stringify({
+    generatedAt: settledAt,
+    sourceMatchId: "2043022",
+    eventVersion: "2026-11-26T20:00:00.000Z",
+    settlement: { settledAt, resultObservedAt: settledAt },
+  });
+  const obsPayload = JSON.stringify({
+    resultProvenance: { sourceMatchId: "2043022", eventVersion: "2026-11-26T20:00:00.000Z" },
+  });
+  const makeClient = (existingSettledAt) => {
+    const queries = [];
+    return {
+      queries,
+      async query(sql) {
+        queries.push(sql);
+        if (sql.includes("FROM football.post_match_reviews AS existing_review")) {
+          return {
+            rows: [{
+              review_id: reviewId,
+              match_id: "sporttery_2043022",
+              decision_id: null,
+              observation_id: observationId,
+              settlement: "result-only",
+              formal_hit: null,
+              review_reason: "赛果已归档",
+              adjustment: "保留样本",
+              settled_at: existingSettledAt,
+              review_payload: payload,
+              result_identity: "1:1|sporttery:official-api",
+              observed_at: laterObservedAt,
+              is_official_final: true,
+              observation_payload: obsPayload,
+            }],
+          };
+        }
+        return { rows: [], rowCount: 0 };
+      },
+    };
+  };
+  const incoming = {
+    review_id: reviewId,
+    match_id: "sporttery_2043022",
+    decision_id: null,
+    observation_id: observationId,
+    settlement: "result-only",
+    formal_hit: null,
+    review_reason: "赛果已归档",
+    adjustment: "保留样本",
+    settled_at: settledAt,
+    payload,
+    _result_only_identity: {
+      sourceMatchId: "2043022",
+      eventVersion: "2026-11-26T20:00:00.000Z",
+      resultIdentity: "1:1|sporttery:official-api",
+      observedAt: settledAt,
+      settledAt,
+    },
+  };
+
+  // Unchanged settled_at with later GREATEST observed_at succeeds and skips redundant INSERT
+  const okClient = makeClient(settledAt);
+  const res = await upsertResultOnlyReviews(okClient, [incoming], columns);
+  assert.equal(res.rebasedReviews, 0);
+  assert.equal(okClient.queries.filter((q) => q.includes("INSERT INTO football.post_match_reviews")).length, 0);
+
+  // Regressing settled_at still fails closed with POSTGRES_RESULT_ONLY_REVIEW_CONFLICT_UNSAFE
+  const badClient = makeClient(laterObservedAt);
+  await assert.rejects(
+    upsertResultOnlyReviews(badClient, [incoming], columns),
+    (err) => err?.code === "POSTGRES_RESULT_ONLY_REVIEW_CONFLICT_UNSAFE",
+  );
+});
