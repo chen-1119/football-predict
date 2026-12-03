@@ -6,6 +6,11 @@ const LIVE = '/opt/football-predict', STORE = '/var/lib/football-predict';
 const pool = (s, name, oid) => new NativeReleasePostgresPool({ database: name, databaseOid: oid, clusterId: s.clusterId });
 const driver = () => require('./nativeReleaseDataPlane.cjs');
 function requiresFreshRepairCapture(auth) {
+  if (auth.version === 'worker-code-repair-v14') {
+    assert.equal(auth.baseRuntimeSha256, '4a81ec2426ff200ded0085995398c69d37779f0914f4c1ca705bb3a1d19a19c3');
+    assert.equal(auth.bindingPolicy, 'fresh-r945-result-clock-drift-and-ui-repair-before-lease-v1');
+    return true;
+  }
   if (auth.version === 'worker-code-repair-v13') {
     assert.equal(auth.baseRuntimeSha256, '65c4f45ea9d257d1676561c5dd147c632690a6d30e8d78810f7783b6386318b3');
     assert.equal(auth.bindingPolicy, 'fresh-r943-result-identity-and-perf-repair-before-lease-v1');

@@ -81,7 +81,7 @@ export default function PublicFixtureHistory() {
             {!archive.dates.includes(selected) && <option value="" disabled>{zh ? '选择日期' : 'Select a date'}</option>}
             {archive.dates.map(value => <option key={value}>{value}</option>)}
           </select></label>}
-        <label className="public-search">{zh ? '搜索' : 'Search'}<input value={query} placeholder={zh ? '球队、联赛或编号' : 'Team, league or number'} onChange={event => change('q', event.target.value)}/></label>
+        <label className="public-search">{zh ? '搜索' : 'Search'}<input value={query} placeholder={zh ? '球队、联赛或编号' : 'Team, league or number'} onChange={event => change('q', event.target.value)}/>{query && <button type="button" className="public-search-clear" aria-label={zh ? '清除搜索' : 'Clear search'} onClick={() => change('q', '')}>×</button>}</label>
       </div>
       {issue ? <p className="public-notice" role="alert">{issue.invalid ? (zh ? '日期无效，请重新选择竞彩日。' : 'Choose a valid match day.')
         : (zh ? '暂时无法读取历史赛果，请重试。' : 'Historical results are temporarily unavailable.')}

@@ -165,10 +165,12 @@ on:
       - 'scripts/buildR941WorkerCodeRepairAuthorization.cjs'
       - 'scripts/buildR942WorkerCodeRepairAuthorization.cjs'
       - 'scripts/buildR943WorkerCodeRepairAuthorization.cjs'
+      - 'scripts/buildR945WorkerCodeRepairAuthorization.cjs'
       - 'tests/inline-map-evidence.test.cjs'
       - 'tests/r941-worker-code-repair-v11.test.cjs'
       - 'tests/r942-worker-code-repair-v12.test.cjs'
       - 'tests/r943-worker-code-repair-v13.test.cjs'
+      - 'tests/r945-worker-code-repair-v14.test.cjs'
       - 'tests/optimization-contracts.test.cjs'
       - 'scripts/releaseWorkerPreflight.cjs'
       - 'scripts/verifyReleaseWorkerPreflight.cjs'
@@ -379,7 +381,7 @@ jobs:
           node scripts/verifyResearchPublicationRetryPostgres.cjs
           node --test tests/research-append-lock.test.cjs
           node --test tests/sync-meta-strategy-summary.test.cjs
-          node --test tests/sync-meta-incident-evidence.test.cjs tests/sync-meta-recovery-policy.test.cjs tests/inline-map-evidence.test.cjs tests/r941-worker-code-repair-v11.test.cjs tests/r942-worker-code-repair-v12.test.cjs tests/r943-worker-code-repair-v13.test.cjs tests/optimization-contracts.test.cjs
+          node --test tests/sync-meta-incident-evidence.test.cjs tests/sync-meta-recovery-policy.test.cjs tests/inline-map-evidence.test.cjs tests/r941-worker-code-repair-v11.test.cjs tests/r942-worker-code-repair-v12.test.cjs tests/r943-worker-code-repair-v13.test.cjs tests/r945-worker-code-repair-v14.test.cjs tests/optimization-contracts.test.cjs
           node scripts/verifyResearchAppendLockPostgres.cjs
           node scripts/verifyResearchPublicationFreshnessRetryPostgres.cjs
           node scripts/verifyResearchPublicationInputRecoveryPostgres.cjs

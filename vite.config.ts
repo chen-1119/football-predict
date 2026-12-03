@@ -77,6 +77,12 @@ export default defineConfig({
   publicDir: false,
   plugins: [react(), tailwindcss(), copyFilteredPublicAssets(), stripLargeStaticPayloads()],
   base: process.env.VITE_BASE_PATH || '/',
+  build: {
+    assetsInlineLimit(filePath) {
+      if (filePath.replace(/\\/g, '/').includes('/assets/team-badges/')) return false
+      return undefined
+    },
+  },
   resolve: {
     alias: { 'football-collector-diagnostics': resolve(rootDir, 'src/services/apiFootballDiagnostics.cjs') },
   },
