@@ -1,3 +1,4 @@
+const { randomBytes } = require("node:crypto");
 const { spawn } = require("node:child_process");
 const http = require("node:http");
 const https = require("node:https");
@@ -254,6 +255,7 @@ const startLocalServer = async () => {
     cwd: process.cwd(),
     env: {
       ...process.env,
+      ACCESS_CODE_SECRET: process.env.ACCESS_CODE_SECRET || randomBytes(32).toString("hex"),
       HOST: baseUrl.hostname,
       PORT: String(baseUrl.port || defaultPort),
       ENABLE_SYNC_CRON: "0",

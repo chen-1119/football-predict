@@ -47,7 +47,7 @@ const marketProvenance = (poolCode, providerObservedAt, receivedAt) => (
     sourceMatchId: "snapshot_self_test",
     odds: poolCode === "HAD"
       ? { "1": 1.8, X: 3.4, "2": 4.2 }
-      : { "1": 2.7, X: 3.25, "2": 2.15 },
+      : { "1": 2.7, X: 2.05, "2": 2.15 },
     handicapLine: poolCode === "HHAD" ? -1 : 0,
     sourceUrl: "https://webapi.sporttery.cn/gateway/test.qry",
     providerObservedAt,
@@ -91,7 +91,7 @@ const mockMatch = {
     "2026-07-12T09:57:00.000Z",
     "2026-07-12T09:57:30.000Z",
   ),
-  handicapOdds: { odds1: 2.7, oddsX: 3.25, odds2: 2.15 },
+  handicapOdds: { odds1: 2.7, oddsX: 2.05, odds2: 2.15 },
   handicapOddsObservedAt: "2026-07-12T09:58:00.000Z",
   handicapOddsReceivedAt: "2026-07-12T09:58:30.000Z",
   handicapOddsMarketProvenance: marketProvenance(
@@ -123,7 +123,7 @@ const mockMatch = {
     oneXTwo: { final: { home: 55, draw: 25, away: 20 } },
     handicap: {
       line: "-1",
-      unifiedPosterior: { home: 30, draw: 45, away: 25 },
+      unifiedPosterior: { home: 17, draw: 58, away: 25 },
     },
     goalLines: { over25: 48, under25: 52 },
     bothTeamsToScore: { yes: 47, no: 53 },
@@ -153,8 +153,8 @@ const mockMatch = {
         {
           market: "HHAD",
           code: "X",
-          probability: 45,
-          odds: 3.25,
+          probability: 58,
+          odds: 2.05,
           multiFactorEvidence: {
             version: "self-test-evidence",
             eligible: false,
@@ -183,7 +183,7 @@ const mockMatch = {
             },
           },
         },
-        { market: "HHAD", code: "1", probability: 30, odds: 2.7 },
+        { market: "HHAD", code: "1", probability: 17, odds: 2.7 },
         { market: "HHAD", code: "2", probability: 25, odds: 2.15 },
       ],
     },

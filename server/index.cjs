@@ -9,6 +9,8 @@ const { createAccounts } = require("./accounts.cjs");
 const { publicFixture, readPublicOverview, resolvePublicScheduleIdentity } = require("./publicProduct.cjs");
 const zlib = require("node:zlib");
 const { readStorageMode, retiredSqliteStatus } = require("./storageMode.cjs");
+const accessCodeSecret = process.env.ACCESS_CODE_SECRET;
+if (!accessCodeSecret?.trim()) throw new Error("ACCESS_CODE_SECRET is required");
 const storageMode = readStorageMode();
 const { TRAINED_ONLY_POLICY, isTrustedPolicy, isRetiredCurrentProjection, isTrustedCurrentAuthorityProjection } = require('./recommendationAuthority.cjs');
 const currentRecommendationPolicy = storageMode.postgresOnly ? TRAINED_ONLY_POLICY : null;
@@ -559,7 +561,7 @@ const scheduleBasePublicationRefresh = (token) => {
       const failure = pairError || message?.error || {};
       basePublicationRefreshState.status = "failed-serving-previous";
       basePublicationRefreshState.failures += 1;
-      basePublicationRefreshState.lastError = failure?.message || String(failure || "publication validation failed");
+      basePublicationRefreshState.lastError = publicFailure(failure, "publication validation failed");
       basePublicationRefreshState.lastErrorCode = failure?.code || null;
       basePublicationRefreshState.lastFailedToken = token;
       basePublicationRefreshState.retryAfter = completedAtMs + 5_000;
@@ -809,10 +811,6 @@ const adminToken = process.env.ADMIN_TOKEN || "";
 const allowLocalAdmin = process.env.ALLOW_LOCAL_ADMIN === "1";
 const accessCodeAdminToken = process.env.ACCESS_CODE_ADMIN_TOKEN || adminToken;
 const accessCodeTtlSeconds = Math.max(60, Number(process.env.ACCESS_CODE_TTL_SECONDS || 6 * 60 * 60));
-const accessCodeSecret = process.env.ACCESS_CODE_SECRET
-  || process.env.ACCESS_SESSION_SECRET
-  || adminToken
-  || "football-predict-local-access-secret";
 const openResearchMaxLimit = Math.max(1, Math.min(25, Number(process.env.OPEN_RESEARCH_MAX_RESULTS || 8) || 8));
 const openResearchTimeoutMs = Math.max(1_000, Math.min(60_000, Number(process.env.OPEN_RESEARCH_TIMEOUT_MS || 7_000) || 7_000));
 const openResearchCacheTtlMs = Math.max(
@@ -1798,7 +1796,7 @@ const syncWorkerRuntimeStatus = (status) => {
   const lastError = status.lastError && typeof status.lastError === "object"
     ? {
         at: status.lastError.at || null,
-        message: status.lastError.message || null,
+        message: "sync worker failed",
         code: status.lastError.code || null,
         timeoutMs: status.lastError.timeoutMs ?? null
       }
@@ -2098,6 +2096,12 @@ const removeSseClient = (res) => {
   sseClientIps.delete(res);
 };
 
+// Keep diagnostics in the server log; SSE, health and admin routes reuse these results.
+const publicFailure = (error, description) => {
+  console.error("[football-server]", description, error);
+  return description;
+};
+
 const broadcastEvent = (event) => {
   for (const res of Array.from(sseClients)) {
     try {
@@ -2133,6 +2137,12 @@ const appendEvent = async (event) => {
 let observedSyncWorkerCycleToken = null;
 let syncWorkerEventBridgePrimed = false;
 let syncWorkerEventCheckRunning = false;
+
+const publicFastWatcherHealth = () => {
+  const health = relayFastResultWatcher.health();
+  if (!health.lastError) return health;
+  return { ...health, lastError: { ...health.lastError, message: "fast result watcher failed" } };
+};
 
 const syncWorkerCycleToken = (status) => {
   const cycle = status?.eventCycle || status?.lastCycle;
@@ -3156,7 +3166,7 @@ const maybeCompactDataStore = async (npmCommand, source) => {
       source,
       startedAt,
       finishedAt: nowIso(),
-      error: error.message || String(error)
+      error: publicFailure(error, "data compaction failed")
     };
     await appendEvent({ type: "datastore_compact_failed", ...lastDataCompact });
     return lastDataCompact;
@@ -3181,7 +3191,7 @@ const maybeExportSqlite = async (npmCommand, source) => {
       startedAt,
       finishedAt: nowIso(),
       dbPath: sqliteDbPath,
-      error: error.message || String(error)
+      error: publicFailure(error, "SQLite export failed")
     };
     await appendEvent({ type: "sqlite_export_failed", ...result });
     return result;
@@ -3296,7 +3306,7 @@ const runSync = async (source = "server-cron") => {
       }).catch((error) => appendEvent({
         type: "sporttery_egress_probe_failed",
         source,
-        error: error.message || String(error)
+        error: publicFailure(error, "Sporttery egress check failed")
       }));
     }
     const syncEnv = {
@@ -3320,7 +3330,7 @@ const runSync = async (source = "server-cron") => {
     await captureCurrentSnapshot(source);
     const sourceHealth = await getSourceHealth().catch((error) => ({
       ok: false,
-      error: error.message || String(error)
+      error: publicFailure(error, "source health unavailable")
     }));
     lastDataPersist = await persistDataSnapshot({
       storeDir,
@@ -3340,7 +3350,7 @@ const runSync = async (source = "server-cron") => {
       source,
       startedAt,
       finishedAt: nowIso(),
-      error: error.message || String(error)
+      error: publicFailure(error, "data sync failed")
     };
     await appendEvent({ type: "sync_failed", ...lastSync });
     return lastSync;
@@ -4145,7 +4155,7 @@ const runGptPredictions = async ({ matchIds = [], limit = 8, source = "server-ma
       source,
       sourceHealth: await getSourceHealth().catch((error) => ({
         ok: false,
-        error: error.message || String(error)
+        error: publicFailure(error, "source health unavailable")
       }))
     });
     const npmCommand = process.platform === "win32" ? "npm.cmd" : "npm";
@@ -4173,7 +4183,7 @@ const runGptPredictions = async ({ matchIds = [], limit = 8, source = "server-ma
       source,
       startedAt,
       finishedAt: nowIso(),
-      error: error.message || String(error)
+      error: publicFailure(error, "prediction run failed")
     };
     await appendEvent({ type: "gpt_prediction_failed", ...lastPredictionRun });
     return lastPredictionRun;
@@ -7456,7 +7466,7 @@ const getHealth = async (options = {}) => {
     syncRunning: Boolean(syncRunning || syncWorkerStatus.running),
     apiSyncRunning: syncRunning,
     syncWorkerStatus,
-    fastResultWatcher: relayFastResultWatcher.health(),
+    fastResultWatcher: publicFastWatcherHealth(),
     relaySnapshotUploadQueue: relaySnapshotUploadQueueHealth(),
     predictRunning,
     lastSync,
@@ -7622,7 +7632,7 @@ const getPublicV1HealthBase = async () => {
       syncRunning: Boolean(syncRunning || syncWorkerStatus.running),
       apiSyncRunning: syncRunning,
       syncWorkerStatus,
-      fastResultWatcher: relayFastResultWatcher.health(),
+      fastResultWatcher: publicFastWatcherHealth(),
       lastSync,
       lastDataPersist,
       lastDataCompact,
@@ -7779,14 +7789,14 @@ const buildPublicSyncMeta = async () => {
       fallbackCoverage: null,
       sources: [],
       warnings: [],
-      errors: [error.message || String(error)]
+      errors: [publicFailure(error, "source health unavailable")]
     })),
     readPublicationFastResultReceiptState(basePublication).catch((error) => ({
       available: true,
       valid: false,
       missing: false,
       reason: "receipt-state-read-failed",
-      error: String(error?.message || error || "unknown receipt state failure").slice(0, 300),
+      error: publicFailure(error, "receipt state unavailable"),
       receipt: null,
     }))
   ]);
@@ -8270,12 +8280,12 @@ const getAdminSourceHealth = async (health) => {
         workerCheckedAt: syncWorkerStatus?.checkedAt || null,
         loop: Boolean(syncWorkerStatus?.loop),
         cadence: syncWorkerStatus?.cadence || null,
-        lastCycle: syncWorkerStatus?.lastCycle || null,
+        lastCycle: syncWorkerRuntimeStatus(syncWorkerStatus).lastCycle || null,
         nextWakeAt: syncWorkerStatus?.nextWakeAt || null,
         serverLastSync: lastSync,
         lastDataPersist,
         lastDataCompact,
-        fastResultWatcher: relayFastResultWatcher.health(),
+        fastResultWatcher: publicFastWatcherHealth(),
         relaySnapshotUploadQueue: relaySnapshotUploadQueueHealth()
       },
       thresholds: health?.thresholds || {},
@@ -8644,7 +8654,7 @@ const buildPublicV1Health = async () => {
       workerLastSuccessAt: health.syncWorkerStatus?.lastSuccessAt || null,
       workerLastCycleDurationMs: health.syncWorkerStatus?.lastCycleDurationMs ?? null,
       workerLastError: health.syncWorkerStatus?.lastError || null,
-      fastResultWatcher: health.fastResultWatcher || relayFastResultWatcher.health(),
+      fastResultWatcher: health.fastResultWatcher || publicFastWatcherHealth(),
       nextWakeAt: health.syncWorkerStatus?.nextWakeAt || null,
       cadence: health.syncWorkerStatus?.cadence || null,
       lastCycle: health.syncWorkerStatus?.lastCycle || null,
@@ -11483,6 +11493,8 @@ const accountSystem = postgresPool ? createAccounts({
   },
 }) : {
   authenticate: async () => null,
+  authorize: async () => null,
+  authorizeMutation: async () => null,
   hasSessionCookie: () => false,
   handle: async (req,res,url) => {if(!url.pathname.startsWith('/api/account/'))return false;sendJson(res,{ok:false,error:'Account service unavailable'},503);return true;},
 };
@@ -11686,7 +11698,7 @@ const handleApi = async (req, res, url) => {
       }, result.ok ? 200 : 503);
     } catch (error) {
       if (error instanceof OpenResearchGatewayError) {
-        return sendJson(res, { ok: false, error: error.message, code: error.code }, 400);
+        return sendJson(res, { ok: false, error: "invalid open research request", code: error.code }, 400);
       }
       return sendJson(res, { ok: false, error: "open research provider failure" }, 502);
     } finally {
@@ -12310,12 +12322,17 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname.startsWith("/api/")) return await handleApi(req, res, url);
     return await handleStatic(req, res, url);
   } catch (error) {
-    console.error(error);
+    const status = Number(error?.statusCode);
+    const publicStatus = Number.isInteger(status) && status >= 400 && status <= 599 ? status : 500;
+    const description = http.STATUS_CODES[publicStatus] || "Request failed";
+    // Preserve documented application codes; an unclassified driver or OS failure stays private.
+    const code = typeof error?.code === "string" && /^(?:ACTIVE_GENERATION_|DATA_GENERATION_|FILE_|GENERATION_|INVALID_|POINTER_|PUBLICATION_|POSTGRES_|REFERENCE_PARTITION_|SQLITE_PUBLICATION_|RECOMMENDATION_AUTHORITY_|V1_LIST_PAYLOAD_)[A-Z0-9_]+$/.test(error.code)
+      ? error.code : null;
     return sendJson(res, {
       ok: false,
-      error: error.message || String(error),
-      ...(error?.code ? { code: error.code } : {}),
-    }, Number(error?.statusCode || 500));
+      error: publicFailure(error, description),
+      ...(code ? { code } : {}),
+    }, publicStatus);
   }
 });
 
@@ -12338,7 +12355,7 @@ const ensurePostgresRuntime = async () => {
     error.code = "POSTGRES_RUNTIME_URL_MISSING";
     if (postgresPrimary(postgresRuntimeMode)) throw error;
     console.error(`[football-server] ${error.message}`);
-    return { ok: false, warning: true, error: error.message };
+    return { ok: false, warning: true, error: "PostgreSQL URL missing" };
   }
   try {
     const migrations = storageMode.postgresOnly
@@ -12352,7 +12369,7 @@ const ensurePostgresRuntime = async () => {
       code: error?.code || null,
       message: error?.message || String(error),
     });
-    return { ok: false, warning: true, error: error.message || String(error) };
+    return { ok: false, warning: true, error: "PostgreSQL shadow runtime unavailable" };
   }
 };
 

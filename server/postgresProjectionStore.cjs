@@ -101,7 +101,7 @@ const withReadSnapshot = async (pool, publicationIdentity, callback) => {
     }
     return {
       available: false,
-      reason: error.message || String(error),
+      reason: "PostgreSQL read unavailable",
       publication: null,
       value: null,
     };
@@ -121,7 +121,7 @@ const readPostgresPublicationIdentity = async (pool) => {
   } catch (error) {
     return {
       available: false,
-      reason: error.message || String(error),
+      reason: "PostgreSQL publication identity unavailable",
       publication: null,
     };
   }
@@ -209,7 +209,7 @@ const getPostgresProjectionStatus = async (pool, options = {}) => {
     return {
       available: false,
       latencyMs: Date.now() - startedAt,
-      reason: error.message || String(error),
+      reason: "PostgreSQL status unavailable",
       counts: {},
     };
   }

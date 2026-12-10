@@ -52,7 +52,8 @@ const readConfig = (env) => ({
   owner: env.GITHUB_OWNER || "chen-1119",
   repo: env.GITHUB_REPO || "football-predict",
   workflowId: env.GITHUB_WORKFLOW_ID || "sync.yml",
-  ref: env.GITHUB_REF || "main",
+  workflowRef: env.GITHUB_REF || "main",
+  dataRef: env.GITHUB_DATA_REF || "data",
   recentRunSeconds: positiveNumber(env.MIN_SECONDS_BETWEEN_DISPATCHES, DEFAULT_RECENT_RUN_SECONDS),
   publicDataCacheSeconds: positiveNumber(env.PUBLIC_DATA_CACHE_SECONDS, DEFAULT_PUBLIC_DATA_CACHE_SECONDS),
   currentDataCacheSeconds: positiveNumber(env.CURRENT_DATA_CACHE_SECONDS, DEFAULT_CURRENT_DATA_CACHE_SECONDS),
@@ -86,7 +87,7 @@ const githubRequest = async (env, path, init = {}) => {
 };
 
 const getRecentRuns = async (env, config) => {
-  const path = `/repos/${config.owner}/${config.repo}/actions/workflows/${config.workflowId}/runs?branch=${config.ref}&per_page=5`;
+  const path = `/repos/${config.owner}/${config.repo}/actions/workflows/${config.workflowId}/runs?branch=${encodeURIComponent(config.workflowRef)}&per_page=5`;
   const payload = await githubRequest(env, path);
   return Array.isArray(payload?.workflow_runs) ? payload.workflow_runs : [];
 };
@@ -128,7 +129,7 @@ const dispatchWorkflow = async (env, config, source) => {
     method: "POST",
     headers: { "content-type": "application/json" },
     body: JSON.stringify({
-      ref: config.ref,
+      ref: config.workflowRef,
       inputs: { source }
     })
   });
@@ -155,7 +156,7 @@ const triggerSync = async (env, source = "cloudflare-cron") => {
     dispatched: true,
     source,
     workflow: `${config.owner}/${config.repo}/${config.workflowId}`,
-    ref: config.ref,
+    ref: config.workflowRef,
     checkedAt: new Date().toISOString()
   };
 };
@@ -190,7 +191,7 @@ const getResourceCacheSeconds = (config, key) => {
 
 const rawGithubUrl = (config, filePath, cacheSeconds) => {
   const cacheBucket = Math.floor(Date.now() / Math.max(3, cacheSeconds) / 1000);
-  return `https://raw.githubusercontent.com/${config.owner}/${config.repo}/${config.ref}/${filePath}?v=${cacheBucket}`;
+  return `https://raw.githubusercontent.com/${config.owner}/${config.repo}/${config.dataRef}/${filePath}?v=${cacheBucket}`;
 };
 
 const fetchPublicJson = async (env, filePath, key = "sync-meta") => {
@@ -209,8 +210,7 @@ const fetchPublicJson = async (env, filePath, key = "sync-meta") => {
   });
 
   if (!response.ok) {
-    const body = await response.text();
-    throw new Error(`Public data ${response.status}: ${body.slice(0, 300)}`);
+    throw new Error(`Public data HTTP ${response.status}`);
   }
 
   return response.json();
@@ -304,6 +304,9 @@ const fetchPublicApi = async (env, pathname, ctx) => {
   try {
     const payload = await fetchPublicJson(env, filePath, key);
     if (key === "sync-meta") {
+      if (![payload?.lastAttemptAt, payload?.updatedAt, payload?.capturedAt].some(value => parseTimeMs(value) !== null)) {
+        throw new Error("Sync metadata missing its publication time");
+      }
       const config = readConfig(env);
       let latestRun = null;
       try {
@@ -330,8 +333,8 @@ const fetchPublicApi = async (env, pathname, ctx) => {
       });
     }
     return json(withApiMeta(payload, filePath));
-  } catch (error) {
-    return json({ ok: false, error: error.message || String(error), key }, 502);
+  } catch {
+    return json({ ok: false, error: "Sync data unavailable", key }, 502);
   }
 };
 
@@ -447,8 +450,8 @@ export default {
 
       try {
         return json(await triggerSync(env, "cloudflare-manual"));
-      } catch (error) {
-        return json({ ok: false, error: error.message || String(error) }, 500);
+      } catch {
+        return json({ ok: false, error: "Sync dispatch failed" }, 500);
       }
     }
 

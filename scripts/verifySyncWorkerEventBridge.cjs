@@ -1,3 +1,4 @@
+const { randomBytes } = require("node:crypto");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -55,6 +56,7 @@ const child = spawn(process.execPath, [path.join(rootDir, "server", "index.cjs")
   cwd: rootDir,
   env: {
     ...process.env,
+    ACCESS_CODE_SECRET: process.env.ACCESS_CODE_SECRET || randomBytes(32).toString("hex"),
     // The event bridge fixture has its own files and no production database.
     FOOTBALL_STORAGE_MODE: "hybrid",
     FOOTBALL_POSTGRES_MODE: "disabled",

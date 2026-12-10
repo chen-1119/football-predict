@@ -167,6 +167,14 @@ test('a changed generation requires restarting pagination and cannot reuse a cac
   const changed = await loadFixtures(query, { fetchImpl: async () => new Response('{"error":"CURSOR_GENERATION_CHANGED"}', { status: 409, headers: { 'content-type': 'application/json' } }), now: () => NOW + 1 });
   assert.equal(changed.availability, 'generation-changed'); assert.equal(changed.ok, false); assert.equal(changed.matches.length, 0);
 });
+test('read API requires its explicitly configured signing secret', () => {
+  const legacySecret = require('node:crypto').randomBytes(32).toString('hex');
+  for (const value of [undefined, '', ' '.repeat(32), 'short']) {
+    assert.throws(() => createAuthorization({ env: { ACCESS_CODE_SECRET: value, ACCESS_SESSION_SECRET: legacySecret } }),
+      /requires ACCESS_CODE_SECRET of at least 32 bytes/);
+  }
+});
+
 test('auth bridge does not send credentials to arbitrary origins', () => {
   for (const value of ['https://example.com', 'http://user:pw@127.0.0.1:8788', 'http://127.0.0.1:8788/path', 'http://127.0.0.1:8788?x=1']) assert.throws(() => loopbackOrigin(value));
   assert.equal(loopbackOrigin('http://127.0.0.1:8788'), 'http://127.0.0.1:8788');

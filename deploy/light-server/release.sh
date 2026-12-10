@@ -101,11 +101,15 @@ is_unsafe_production_secret() {
 }
 
 assert_safe_production_secrets() {
+  if [[ ! ${ACCESS_CODE_SECRET:-} =~ [^[:space:]] ]]; then
+    printf 'ACCESS_CODE_SECRET is required\n' >&2
+    return 1
+  fi
   if [ "${NODE_ENV:-}" != "production" ]; then
     return 0
   fi
   local resolved_access_admin="${ACCESS_CODE_ADMIN_TOKEN:-${ADMIN_TOKEN:-}}"
-  local resolved_access_secret="${ACCESS_CODE_SECRET:-${ACCESS_SESSION_SECRET:-${ADMIN_TOKEN:-}}}"
+  local resolved_access_secret="$ACCESS_CODE_SECRET"
   local unsafe_names=()
   if is_unsafe_production_secret "$resolved_access_admin"; then
     unsafe_names+=("ACCESS_CODE_ADMIN_TOKEN")

@@ -2,6 +2,16 @@ name: Recommendation runtime checks
 on:
   pull_request:
     paths:
+      - '.github/workflows/sync.yml'
+      - 'scripts/syncDataBranch.cjs'
+      - 'scripts/snapshotTransport.cjs'
+      - 'server/streamedJsonObjectArrays.cjs'
+      - 'tests/snapshot-transport.test.cjs'
+      - 'tests/sync-data-branch.test.cjs'
+      - 'tests/sync-worker-branches.test.cjs'
+      - 'cloudflare/sync-trigger/src/index.js'
+      - 'cloudflare/sync-trigger/wrangler.jsonc'
+      - 'scripts/cloudRescueDeploy.sh'
       - 'server/accounts.cjs'
       - 'scripts/releaseSigningTrust.cjs'
       - 'scripts/verifyReleaseSigningTrust.cjs'
@@ -305,6 +315,17 @@ on:
 permissions:
   contents: read
 jobs:
+  data-transport:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node --test tests/snapshot-transport.test.cjs tests/sync-data-branch.test.cjs tests/sync-worker-branches.test.cjs
+
   verify:
     # The peer-auth fixture starts its own PostgreSQL 16 cluster on the host.
     runs-on: ubuntu-24.04

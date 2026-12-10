@@ -54,7 +54,7 @@ const inspectLockOwner = (info) => {
     return { status: "alive", pid };
   } catch (error) {
     if (error?.code === "ESRCH") return { status: "dead", pid };
-    return { status: "unknown", pid, error: error?.code || error?.message || String(error) };
+    return { status: "unknown", pid, error: error?.code || "process status unavailable" };
   }
 };
 

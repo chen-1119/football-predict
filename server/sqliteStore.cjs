@@ -38,13 +38,13 @@ const openReadonly = (dbPath) => {
   if (!DatabaseSync) {
     return {
       db: null,
-      error: sqliteLoadError?.message || "node:sqlite is unavailable"
+      error: "node:sqlite is unavailable"
     };
   }
   try {
     return { db: new DatabaseSync(dbPath, { readOnly: true }), error: null };
-  } catch (error) {
-    return { db: null, error: error.message || String(error) };
+  } catch {
+    return { db: null, error: "SQLite database unavailable" };
   }
 };
 
@@ -136,11 +136,11 @@ const readSqlitePublicationIdentity = (dbPath) => {
         { strictGenerationSource: true },
       ),
     };
-  } catch (readError) {
+  } catch {
     return {
       available: false,
       path: resolvedPath,
-      reason: readError.message || String(readError),
+      reason: "SQLite publication identity unavailable",
       publication: null,
     };
   } finally {
@@ -231,7 +231,7 @@ const getSqliteStatus = async (dbPath, options = {}) => {
     return {
       available: false,
       path: resolvedPath,
-      reason: error.message || String(error),
+      reason: "SQLite status unavailable",
       bytes: stat.size,
       counts: {}
     };
@@ -493,7 +493,7 @@ const readSqliteFastResultReceiptState = async (dbPath, options = {}) => {
       missing: false,
       legacy: false,
       reason: "receipt-state-read-failed",
-      error: String(error?.message || error || "unknown SQLite receipt read failure").slice(0, 300),
+      error: "SQLite receipt state unavailable",
       revision: null,
       receipt: null,
     };
