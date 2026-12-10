@@ -8,8 +8,8 @@ function loopbackOrigin(value) {
   return url.origin;
 }
 function createAuthorization({ pool, env = process.env, fetchImpl = fetch } = {}) {
-  const secret = env.ACCESS_CODE_SECRET || env.ACCESS_SESSION_SECRET;
-  if (typeof secret !== 'string' || Buffer.byteLength(secret) < 32) throw new Error('Read API requires the existing access session secret');
+  const secret = env.ACCESS_CODE_SECRET;
+  if (typeof secret !== 'string' || !secret.trim() || Buffer.byteLength(secret) < 32) throw new Error('Read API requires ACCESS_CODE_SECRET of at least 32 bytes');
   const accounts = createAccounts({ pool, options: { origin: env.ACCOUNT_PUBLIC_ORIGIN || 'https://134.175.132.183',
     csrfSecret: crypto.createHmac('sha256', secret).update('football-account-csrf-v1').digest('hex') } });
   const bridge = loopbackOrigin(env.READ_API_AUTH_BRIDGE_ORIGIN || 'http://127.0.0.1:8788');

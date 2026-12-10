@@ -1682,7 +1682,9 @@ const run = async () => {
       serverSource.includes("clearApiReadCaches();")
       && serverSource.includes('type: "sync_completed"')
       && serverSource.includes('phase: "official-result-fast-published"')
-      && serverSource.includes("fastResultWatcher: relayFastResultWatcher.health()")
+      && serverSource.includes("fastResultWatcher: publicFastWatcherHealth()")
+      && serverSource.includes("const health = relayFastResultWatcher.health();")
+      && serverSource.includes('message: "fast result watcher failed"')
       && serverSource.includes("const relayFastWatcherStop = relayFastResultWatcher.stop();")
       && serverSource.includes("await relayFastWatcherStop;")
     ));

@@ -109,15 +109,14 @@ async function waitForHealth(timeoutMs = 30_000) {
 async function startServer() {
   await fsp.mkdir(serverDataDir, { recursive: true });
 
-  const existingPid = await readPid();
-  if (restart && existingPid) {
-    await stopProcess(existingPid);
-  }
-
   const existingHealth = await requestJson("GET", "/api/v1/health");
   if (!restart && existingHealth.ok && existingHealth.body?.service === "football-predict-server") {
     return { reused: true, pid: await readPid(), health: existingHealth };
   }
+
+  if (!process.env.ACCESS_CODE_SECRET?.trim()) throw new Error("ACCESS_CODE_SECRET is required");
+  const existingPid = await readPid();
+  if (restart && existingPid) await stopProcess(existingPid);
 
   const stalePid = await readPid();
   if (processExists(stalePid)) {

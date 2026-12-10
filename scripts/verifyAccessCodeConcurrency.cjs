@@ -4,7 +4,7 @@ const net = require("node:net");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
-const { spawn } = require("node:child_process");
+const { spawn, spawnSync } = require("node:child_process");
 const { stopVerificationChild } = require("./stopVerificationChild.cjs");
 
 const rootDir = path.resolve(__dirname, "..");
@@ -73,8 +73,29 @@ const waitForServer = async (server) => {
   throw new Error(`access-code test server did not become ready: ${server.logs.slice(-2000)}`);
 };
 
-const startServer = async ({ failWriteAfter = null } = {}) => {
+const checkMissingSecretFailsStartup = () => {
+  for (const [mode, value] of [["development", undefined], ["test", ""], ["production", "   "]]) {
+    const env = { ...process.env, NODE_ENV: mode, ADMIN_TOKEN: crypto.randomUUID(),
+      ACCESS_SESSION_SECRET: crypto.randomUUID() };
+    delete env.ACCESS_CODE_SECRET;
+    if (value !== undefined) env.ACCESS_CODE_SECRET = value;
+    const child = spawnSync(process.execPath, [path.join(rootDir, "server", "index.cjs")], {
+      cwd: rootDir, env, timeout: 10_000, encoding: "utf8",
+    });
+    assert(!child.error && child.status === 1 && child.stderr.includes("ACCESS_CODE_SECRET is required"),
+      "server accepted missing signing secret or failed for the wrong reason", { mode, status: child.status });
+  }
+};
+
+const startServer = async ({ failWriteAfter = null, storedWorkerError = false } = {}) => {
   const storeDir = await fsp.mkdtemp(path.join(os.tmpdir(), "football-access-code-"));
+  if (storedWorkerError) {
+    // This simulates a diagnostic written by a worker running the previous version.
+    await fsp.writeFile(path.join(storeDir, "sync-worker-status.json"), JSON.stringify({
+      checkedAt: new Date().toISOString(), ok: false,
+      lastError: { code: "SYNC_WORKER_COMMAND_FAILED", message: "private-diagnostic-from-disk" },
+    }));
+  }
   const port = await freePort();
   const adminToken = `access-admin-${crypto.randomBytes(18).toString("hex")}`;
   const child = spawn(process.execPath, [path.join(rootDir, "server", "index.cjs")], {
@@ -85,6 +106,7 @@ const startServer = async ({ failWriteAfter = null } = {}) => {
       FOOTBALL_STORAGE_MODE: "hybrid",
       FOOTBALL_POSTGRES_MODE: "disabled",
       FOOTBALL_POSTGRES_URL: "",
+      RELAY_FAST_WATCHER_ENABLED: "0",
       DATABASE_URL: "",
       PRIVATE_MODEL_ARTIFACT_STORAGE: "sqlite",
       POSTGRES_PROJECTION_SOURCE: "sqlite",
@@ -229,17 +251,27 @@ const checkRevocationRace = async () => {
 };
 
 const checkWriteFailureFailsClosed = async () => {
-  const server = await startServer({ failWriteAfter: 1 });
+  const server = await startServer({ failWriteAfter: 1, storedWorkerError: true });
+  const health = await requestJson(server.baseUrl, "GET", "/api/v1/health");
+  assert(health.status === 200 && health.body?.sync?.workerLastError?.code === "SYNC_WORKER_COMMAND_FAILED"
+    && !health.text.includes("private-diagnostic-from-disk"), "persisted worker diagnostic leaked through health");
+  const write = await requestJson(server.baseUrl, "POST", "/api/operator/research/publication-read", {}, adminHeaders(server));
+  assert(write.status === 403 && write.body?.error === "OPERATOR_REQUIRED" && write.body?.retryWriteAutomatically === false,
+    "offline account adapter did not deny research mutation before dispatch", { status: write.status });
   const created = await createCode(server, "write-failure-regression");
   const verify = await requestJson(server.baseUrl, "POST", "/api/access/verify", { code: created.code });
   assert(verify.status === 500 && !verify.body?.session?.token,
     "access-code write failure did not fail closed", verify);
+  assert(verify.body?.error === "Internal Server Error" && !verify.body?.code,
+    "write failure exposed its internal error", { status: verify.status });
   const persisted = readStore(server);
   const row = persisted.value?.codes?.find((candidate) => candidate.id === created.id);
   assert(row && !row.usedAt && !row.lastUsedAt && !row.usedCount,
     "failed verification mutated the durable access-code record", row || {});
   return {
     verifyStatus: verify.status,
+    offlineResearchWriteStatus: write.status,
+    persistedWorkerErrorRedacted: true,
     sessionIssued: Boolean(verify.body?.session?.token),
     durableUsedCount: Number(row?.usedCount || 0),
     jsonParseable: true
@@ -286,13 +318,14 @@ const run = async () => {
     return result;
   };
   try {
+    checkMissingSecretFailsStartup();
     const revocationRace = await scenario(checkRevocationRace);
     const writeFailure = await scenario(checkWriteFailureFailsClosed);
     const perCodeTtl = await scenario(checkPerCodeTtlIsShorteningOnly);
     console.log(JSON.stringify({
       ok: true,
       checkedAt: new Date().toISOString(),
-      summary: { revocationRace, writeFailure, perCodeTtl }
+      summary: { missingSecretRejected: true, revocationRace, writeFailure, perCodeTtl }
     }, null, 2));
   } catch (error) {
     console.error(JSON.stringify({

@@ -71,12 +71,12 @@ function streamJsonObjectArrays(filePath, {
       appendText(tail);
     }
   };
-  const accept = value => {
+  const accept = (value, byteRange) => {
     const parent = stack.at(-1);
     if (!parent) { rootDone = true; return; }
     if (!['value', 'valueOrEnd', 'valueRequired'].includes(parent.state)) invalid('Unexpected completed value');
     if (parent.selected !== null) {
-      onItem(parent.selected, value, counts[parent.selected]++);
+      onItem(parent.selected, value, counts[parent.selected]++, byteRange);
     } else if (parent.keep) {
       if (parent.array) parent.value.push(value);
       else Object.defineProperty(parent.value, parent.key, { value, enumerable: true, writable: true, configurable: true });
@@ -183,18 +183,21 @@ function streamJsonObjectArrays(filePath, {
     }
     if (done && item.parts.length === 0 && item.pending.length === 0) {
       if (fragment.length > maxItemChars) fail('STREAM_JSON_ITEM_LIMIT', 'JSON array item exceeds memory admission bound');
-      finishContainer(fragment);
+      finishContainer(fragment, bytes - buf.length + cursor);
     } else {
       appendContainerText(item, fragment);
-      if (done) finishContainer(item.parts.join(''));
+      if (done) finishContainer(item.parts.join(''), bytes - buf.length + cursor);
     }
     return cursor;
   }
-  function finishContainer(raw) {
+  function finishContainer(raw, end) {
     let value;
     try { value = JSON.parse(raw); } catch { invalid('Invalid selected array item'); }
+    // Half-open offsets into the original UTF-8 file, independent of chunk
+    // boundaries or UTF-16 string length. Scalars have no container range.
+    const start = containerItem.start;
     containerItem = null;
-    accept(value);
+    accept(value, { start, end });
   }
 
   const consume = (buf, text) => {
@@ -288,7 +291,7 @@ function streamJsonObjectArrays(filePath, {
       }
       if (c === '{' || c === '[') {
         if (frame?.selected != null) {
-          containerItem = { depth: 0, inString: false, skipEscaped: false, chars: 0, parts: [], pending: [], pendingChars: 0 };
+          containerItem = { start: bytes - buf.length + i, depth: 0, inString: false, skipEscaped: false, chars: 0, parts: [], pending: [], pendingChars: 0 };
           i = consumeContainer(buf, text, i);
           continue;
         }

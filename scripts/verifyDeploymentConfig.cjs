@@ -2334,8 +2334,9 @@ const run = () => {
   pushCheck(checks, "production access placeholders fail closed without affecting development", serverIndex.includes('process.env.NODE_ENV === "production"')
     && serverIndex.includes("isUnsafeProductionSecret")
     && serverIndex.includes("unsafe production access secrets")
-    && releaseScript.includes("assert_safe_production_secrets")
-    && bundleReleaseScript.includes("assert_safe_production_secrets"), {
+    && [releaseScript, bundleReleaseScript].every((text) => text.includes("assert_safe_production_secrets")
+      && text.includes("ACCESS_CODE_SECRET is required")
+      && !text.includes("ACCESS_SESSION_SECRET")), {
       runtimeProductionGuard: serverIndex.includes('process.env.NODE_ENV === "production"') && serverIndex.includes("isUnsafeProductionSecret"),
       gitReleasePreflight: releaseScript.includes("assert_safe_production_secrets"),
       bundleReleasePreflight: bundleReleaseScript.includes("assert_safe_production_secrets")

@@ -71,6 +71,8 @@ npm run datastore:sqlite
 npm run preview:server
 ```
 
+Set `ACCESS_CODE_SECRET` to a stable local signing key before starting the API or its preview. Existing access codes and sessions rely on that key.
+
 `preview:server` starts `server/index.cjs` on `http://127.0.0.1:8788` with
 `DATASTORE_READ_SOURCE=sqlite`, sync/GPT cron disabled, and local admin tokens.
 It prints the preview URL, health summary, log paths, and a one-time access code
@@ -86,6 +88,26 @@ the tail of the legacy JSONL event store under `server-data/db/*.jsonl`. Current
 and history list reads still use the clean `current`/`history` datasets, while
 legacy event rows are kept as replayable `jsonl-*` snapshots for audit,
 backtests, odds history, and migration safety.
+
+### Reading the data published by Actions
+
+The sync workflow runs the code on `main` and publishes its output to `data`.
+The tracked JSON on `main` is the frozen seed for the first run. For an offline
+audit, replay or upload that needs the latest Actions output, use a fresh
+code checkout and run the following commands before starting the consumer.
+Materialization replaces local generated files in that checkout.
+
+```bash
+git fetch --no-tags --depth=1 origin refs/heads/data
+node scripts/syncDataBranch.cjs materialize "$(git rev-parse FETCH_HEAD)"
+```
+
+The data branch stores monthly snapshot volumes under `snapshot-transport/`.
+Materialization verifies the manifest and reconstructs the original
+`public/data/prediction-snapshots.json` bytes. The API, release hashing and
+archive tools continue reading that path. The deployed server can continue to
+use its locally collected data. Read-only tooling that consumes raw GitHub URLs
+for the other published JSON files should use the `data` ref.
 
 Production checks:
 

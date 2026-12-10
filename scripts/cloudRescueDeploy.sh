@@ -139,34 +139,34 @@ fi
 
 echo "[2/10] fetch latest code"
 rm -rf "$SRC_DIR"
-git clone --depth 1 "$REPO_URL" "$SRC_DIR"
+git clone --depth 1 --branch main "$REPO_URL" "$SRC_DIR"
 git -C "$SRC_DIR" log --oneline -3
 DEPLOY_SHA="$(git -C "$SRC_DIR" rev-parse HEAD)"
 grep -n "withoutEmbeddedReview" "$SRC_DIR/scripts/syncData.cjs"
 
-echo "[3/10] seed temp workspace with live data"
-mkdir -p "$SRC_DIR/public/data"
-SEEDED_DATA_DIR="$(mktemp -d)"
-for file_name in external-signals.json five-hundred-details.json; do
-  if [ -s "$SRC_DIR/public/data/$file_name" ]; then
-    cp -f "$SRC_DIR/public/data/$file_name" "$SEEDED_DATA_DIR/$file_name"
-  fi
-done
+echo "[3/10] seed temp workspace from the published data branch"
+cd "$SRC_DIR"
+git fetch --no-tags --depth 1 --no-auto-maintenance origin refs/heads/data
+DATA_SHA="$(git rev-parse --verify 'FETCH_HEAD^{commit}')"
+node scripts/syncDataBranch.cjs materialize "$DATA_SHA"
+node - <<'NODE'
+const fs = require('node:fs');
+for (const file of ['external-signals.json', 'five-hundred-details.json']) {
+  const signals = JSON.parse(fs.readFileSync('public/data/' + file, 'utf8'));
+  if (!signals?.matches || typeof signals.matches !== 'object' || Array.isArray(signals.matches)) {
+    throw new Error('Invalid published signal data: ' + file);
+  }
+}
+NODE
 if [ -d "$APP_DIR/public/data" ]; then
-  rsync -a "$APP_DIR/public/data/" "$SRC_DIR/public/data/"
+  rsync -a --exclude='/external-signals.json' --exclude='/five-hundred-details.json' \
+    "$APP_DIR/public/data/" "$SRC_DIR/public/data/"
 fi
-for file_name in external-signals.json five-hundred-details.json; do
-  if [ -s "$SEEDED_DATA_DIR/$file_name" ]; then
-    cp -f "$SEEDED_DATA_DIR/$file_name" "$SRC_DIR/public/data/$file_name"
-  fi
-done
 for file_name in matches.json odds-history.json; do
   if [ -f "$APP_DIR/public/$file_name" ]; then
     cp -f "$APP_DIR/public/$file_name" "$SRC_DIR/public/$file_name"
   fi
 done
-
-cd "$SRC_DIR"
 
 echo "[4/10] install dependencies in temp workspace"
 npm ci --include=dev --no-audit --no-fund

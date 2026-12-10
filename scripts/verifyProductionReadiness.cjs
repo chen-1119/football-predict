@@ -472,6 +472,7 @@ const startLocalServer = async () => {
     cwd: process.cwd(),
     env: {
       ...process.env,
+      ACCESS_CODE_SECRET: process.env.ACCESS_CODE_SECRET || crypto.randomBytes(32).toString("hex"),
       HOST: baseUrl.hostname,
       PORT: String(baseUrl.port || defaultPort),
       ENABLE_SYNC_CRON: process.env.VERIFY_ENABLE_SYNC_CRON === "1" ? "1" : "0",
