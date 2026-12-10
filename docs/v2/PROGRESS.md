@@ -2,7 +2,7 @@
 
 ## 2026-12-10 · M0 已实施，待审阅及线上验收
 
-基线为 `origin/main@e4a426eb70d2f`，变更位于 `chore/m0-stop-bleeding`。M1 等待 M0 达到完成标准。
+基线为 `origin/main@e4a426eb70d2f`，变更位于 `chore/m0-stop-bleeding`。实现和消费方清单已提交 [PR #222](https://github.com/chen-1119/football-predict/pull/222)。M1 等待 M0 达到完成标准。
 
 ### 本次交付
 
@@ -24,6 +24,8 @@
 | `node scripts/verifyDecisionSnapshots.cjs` | 通过，验证 4,964 条 v2 决策。原基线正例的赔率和概率已触发当前历史风控；本次校正测试输入，保留原有断言。历史风控检查 7/7。 |
 | `node scripts/verifyAccessCodeConcurrency.cjs` | 三种运行模式缺密钥均启动失败。真实无 PG 服务完成 180 次并发校验，撤销后再试 30 次均被拒；研究写入返回 403，写盘故障返回 500，历史错误消息已脱敏。 |
 | 部署配置、研究网关、快速赛果观察、SQLite 发布标识、服务分离、研究 HTTP 校验 | 分别通过 122、18、45、11、15、20 项。同步事件桥、Cloudflare 既有校验及改动的 Bash 脚本语法检查通过。 |
+
+GitHub 首轮的 `data-transport` 已通过。原有发布校验发现四个受源码指纹保护的函数因错误脱敏而改变。对照基线已核实 Worker 初始化、13 个命令调用和底层启动包装一致；后续提交只替换这四个函数各自的已审阅指纹。
 
 ### 合并前与切换后
 

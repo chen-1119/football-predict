@@ -82,7 +82,7 @@ const SPORTTERY_IMPORT = Object.freeze({ file: "scripts/syncServerDirectSportter
   functionSha256: "df21028687f58815afd285073a948fdbc996940f7399c4d550da3fc146356d50" });
 const PUBLICATION_WORKER = Object.freeze({ file: "server/index.cjs", target: "server/publicationResolverWorker.cjs",
   argument: 'path.join(__dirname, "publicationResolverWorker.cjs")',
-  functionSha256: "8c0aa528e4f77e431963383fc39b0b4570ca9746d57b6af5045637fe774255da" });
+  functionSha256: "35db2ce770a5c9fba88f1838e8ab9b1fbc2d88f0eaec1ae28810611fc2ae5a60" });
 // One fixed read-only hash thread. Both its exact owner function and complete
 // reachable bytes remain authenticated; no arbitrary worker loaders are admitted.
 const SELECTED_HASH_WORKER = Object.freeze({ file: "server/selectedJsonObjectFile.cjs", target: "server/selectedJsonFullHashWorker.cjs",
@@ -95,8 +95,8 @@ const DAILY_PREMATCH_CHILD = Object.freeze({ file: "scripts/syncDailyPrematchApi
   functionSha256: "91da78aabb2c925254c42abec031be710d4f9a5316a2ba059533b60189b3bedf",
   callSha256: "b2ebc786811b687528499c0b1127882080858bed62dc18fc4368f84f377f9ba3" });
 const COMMAND_CALLER_FUNCTIONS = deepFreeze({
-  "server/index.cjs": ["6444af2f96dc8c27a42b17fde3c1e8ecbbf78b431400db68705d79f435b81962",
-    "69491dfa47b5ae271413cb7d26821c5fa672a9837bfcb524aff20280c24aaf57", "62533b17bd403660a466affcb7977306b864671de811e20282de706837079743"],
+  "server/index.cjs": ["612125241c8a2ba2e0b15b38d44676256ae9804c8316b6ef46ded26585012ae5",
+    "909d223a131620aaebc4a97bef3dfc91950a72b6c72ecaee4c2dbbd96766c3e0", "c292f1a6052cf5f8a334ac3ede4208fb008cbc3d8a523fc1b8ecca513a1ee5af"],
   "scripts/checkServerRuntime.cjs": ["597a4c17386034eb9a6e3fbec8d7e9e064f0ea264ba68f8d97a1f5f574446e22",
     "b74e76da5ab33c3324947402c71fe5bec7cfa31e05731cffcf8cfe6c1f396975", "af735eb6fea92353333bda9e4bb32b00154b2de6487eca2f04ed0b34362ad7b7",
     "e63c9f77354cb9c33033a2de5b8e92b02f98e47d795bd1893e1dd57dc3b94cc9"],
