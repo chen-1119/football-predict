@@ -378,7 +378,7 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
           event?.currentTarget?.closest('.recommendation-center')?.scrollIntoView?.({block:'start',behavior:'instant'});
         }}>
           {t==='single'?(zh?'单场推荐':'Singles'):t==='two'?(zh?'2串1':'2-leg combo'):(zh?'3串1':'3-leg combo')}
-          {t!=='single' && <small>{t==='two'?'SP≥2.50':'SP≥5.00'}</small>}
+          {t==='two' && <small>SP≥2.50</small>}
         </button>
       ))}
     </div>
