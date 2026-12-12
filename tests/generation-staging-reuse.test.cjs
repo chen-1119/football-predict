@@ -38,7 +38,7 @@ function fixture(t) {
   return { payloads, commit, paths: storePaths(storeDir) };
 }
 
-test('new generations parse history and odds rows once and still validate the staged prediction file', t => {
+test('new generations parse history, odds and prediction rows once while checking all staged bytes', t => {
   const { payloads, commit } = fixture(t);
   const [history, odds, prediction] = [
     payloads['matches-history.json'][0],
@@ -55,7 +55,7 @@ test('new generations parse history and odds rows once and still validate the st
   spy.mock.restore();
   assert.equal(count.get(history), 1);
   assert.equal(count.get(odds), 1);
-  assert.equal(count.get(prediction), 2);
+  assert.equal(count.get(prediction), 1);
   assert.equal(result.validation.oddsRows, 3);
   assert.equal(result.validation.historyRows, 1);
   assert.equal(result.semanticHash, bundleSemanticHash(new Map(Object.entries(payloads))));
@@ -90,6 +90,7 @@ test('incomplete or malformed inputs and declared count mismatches cannot advanc
 for (const [name, oldValue, newValue, restoreBefore] of [
   ['matches-history.json', 'history-1', 'history-2', 'sync-meta.json'],
   ['odds-history.json', '1.75', '1.76', 'model-calibration.json'],
+  ['prediction-snapshots.json', 'single', 'double', 'model-calibration.json'],
 ]) {
   test('same-size substitution during staged validation is rejected for ' + name, t => {
     const { payloads, commit, paths } = fixture(t);

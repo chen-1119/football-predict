@@ -893,13 +893,26 @@ const validateWithSourceInspections = (context, loaded, { staged = false } = {})
   const reader = generationPayloadReader(context);
   const entries = new Map(context.manifest.files.map((entry) => [entry.path, entry]));
   const matching = (relativePath) => {
-    // The source pass checks all history IDs and parses every odds row.
-    // Prediction metadata has a stricter 512 KiB limit during staging.
-    if (staged && relativePath !== "matches-history.json" && relativePath !== "odds-history.json") return null;
+    // Source inspections have parsed every row in these three files.
+    if (staged && !["matches-history.json", "odds-history.json", "prediction-snapshots.json"].includes(relativePath)) {
+      return null;
+    }
     const entry = entries.get(relativePath);
     const inspection = loaded.matchingInspection(relativePath, entry);
     if (staged && inspection) {
       if (inspection.rows !== entry.rows) return null;
+      if (relativePath === "prediction-snapshots.json") {
+        // This reader independently checks the entire staged document and its
+        // SHA-256. Keep its stricter admission bound and actual staged metadata.
+        // Only the row inspection can be shared with the source pass.
+        const { readSelectedJsonObjectFile } = require("./selectedJsonObjectFile.cjs");
+        const { value: metadata } = readSelectedJsonObjectFile({
+          filePath: path.join(context.generationDir, entry.path),
+          expectedBytes: entry.bytes, expectedSha256: entry.sha256,
+          keys: ["version", "publicReferenceIntegrity"], maxSelectedChars: 512 * 1024,
+        });
+        return { ...inspection, metadata };
+      }
       verifyStagedCopy(context, entry);
     }
     return inspection;
