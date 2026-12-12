@@ -28,14 +28,25 @@
   gap: var(--space-3, 12px);
 }
 
-.match-detail-v4__breadcrumb {
-  min-width: 0;
-  overflow: hidden;
-  color: var(--text-3, #778391);
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.match-detail-v4__price-times {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 18px;
+  margin-bottom: 5px;
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+  color: hsl(var(--text-secondary));
+}
+
+.match-detail-v4__notice {
+  padding: 16px;
+  font-size: .9rem;
+  line-height: 1.65;
+}
+
+.match-detail-v4__topbar .account-follow {
+  min-height: 44px;
 }
 
 .match-detail-v4__back {
@@ -183,49 +194,6 @@
   white-space: normal;
 }
 
-.match-detail-v4__tabs {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  width: 100%;
-  padding: 4px;
-  overflow: visible;
-  border: 1px solid var(--border-subtle, #202a34);
-  border-radius: var(--radius-md, 10px);
-  background: var(--surface-1, #121821);
-}
-
-.match-detail-v4__tabs .tab-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 0;
-  min-height: 44px;
-  padding: 8px 12px;
-  border: 1px solid transparent;
-  border-radius: var(--radius-sm, 8px);
-  color: var(--text-2, #aab5c2);
-  background: transparent;
-  font-size: 0.875rem;
-  font-weight: 650;
-  line-height: 1.25;
-  text-align: center;
-  white-space: normal;
-}
-
-.match-detail-v4__tabs .tab-btn:hover {
-  color: var(--text-1, #f0f4f8);
-  background: var(--surface-2, #151c25);
-}
-
-.match-detail-v4__tabs .tab-btn.active,
-.match-detail-v4__tabs .tab-btn[aria-selected="true"] {
-  border-color: color-mix(in srgb, var(--brand, #37b878) 55%, transparent);
-  color: var(--text-1, #f0f4f8);
-  background: var(--surface-raised, #202a36);
-}
-
-.match-detail-v4__tabs .tab-btn:focus-visible,
 .match-detail-v4__back:focus-visible,
 .match-detail-v4__review-bridge button:focus-visible,
 .match-detail-v4__framework-details > summary:focus-visible {
@@ -473,14 +441,6 @@
 }
 
 @media (max-width: 560px) {
-  .match-detail-v4__topbar {
-    align-items: flex-start;
-  }
-
-  .match-detail-v4__breadcrumb {
-    padding-top: 10px;
-  }
-
   .match-detail-v4__matchup {
     grid-template-columns: minmax(0, 1fr) 76px minmax(0, 1fr);
     gap: 8px;
@@ -492,10 +452,6 @@
 
   .match-detail-v4__team h3 {
     font-size: 1rem;
-  }
-
-  .match-detail-v4__tabs {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .match-detail-v4__pool-table .sporttery-pool-head,
@@ -541,11 +497,6 @@
 
   .match-detail-v4__back {
     padding-inline: 12px;
-  }
-
-  .match-detail-v4__tabs .tab-btn {
-    padding-inline: 8px;
-    font-size: 0.8125rem;
   }
 
   .match-detail-v4__pool-table .sporttery-pool-head,

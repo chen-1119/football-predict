@@ -80,6 +80,13 @@ test('actual cards and detail render signed facts and stopped status, without fa
  const originalNow=Date.now;Date.now=()=>f.NOW;
  try{const detail=render(React.createElement(ui.OfficialScheduleDetail,{referenceId:ui.officialScheduleRoute(view.events[0]),onBack(){}}));
   a.match(detail,/本场尚未发布赛前推荐及参考比分/);a.match(detail,/完整证据核验尚未完成/);a.match(detail,/1\.80/);
+  a.equal((detail.match(/role="tab"/g)||[]).length,5);
+  a.match(detail,/aria-labelledby="official-tab-overview"/);
+  const quote=render(React.createElement(ui.OfficialScheduleDetail,{referenceId:ui.officialScheduleRoute(view.events[0]),initialTab:'probability',backLabel:'返回串关',onBack(){}}));
+  a.match(quote,/返回串关/);
+  a.match(quote,/aria-labelledby="official-tab-probability"/);
+  a.match(quote,/赛程报价/);a.match(quote,/官方当前停售/);
+  a.doesNotMatch(quote,/发布时的赔率/);
   a.match(detail,/球队资料 · 免费与官方来源/);a.match(detail,/正在读取本场真实采集资料/);
  }finally{Date.now=originalNow;}
 });

@@ -153,7 +153,7 @@ const tabPaths: Record<string, string> = {
   leagues: '/leagues',
   tools: '/tools',
   best: '/best',
-  generator: '/betslip',
+  generator: '/best?tab=two',
   auth: '/auth'
   ,following: '/following', account: '/account'
 };
@@ -197,8 +197,17 @@ function MatchDetailRoute() {
   const location = useLocation();
   const { matchId } = useParams();
   const resolvedMatchId = decodeRouteParam(matchId);
+  const { language } = useApp();
   const routeState = location.state as { openedFromList?: boolean; fromPath?: string } | null;
 
+  const source = new URL(safeAccountReturnTo(routeState?.fromPath, '/fixtures'), 'https://football.invalid');
+  const combo = source.pathname === '/betslip' || (source.pathname === '/best' && ['two','three'].includes(source.searchParams.get('tab') || ''));
+  const zh = language === 'zh';
+  const backLabel = combo ? (zh ? '返回串关' : 'Back to combos')
+    : source.pathname === '/following' ? (zh ? '返回关注' : 'Back to following')
+    : source.pathname === '/review' ? (zh ? '返回复盘' : 'Back to review')
+    : source.pathname === '/best' ? (zh ? '返回今日' : 'Back to today')
+    : source.pathname === '/fixtures' ? (zh ? '返回赛程' : 'Back to fixtures') : undefined;
   if (!resolvedMatchId) {
     return <Navigate to="/predictions" replace />;
   }
@@ -206,6 +215,7 @@ function MatchDetailRoute() {
   return (
     <MatchDetail
       matchId={resolvedMatchId}
+      backLabel={backLabel}
       initialTab={new URLSearchParams(location.search).get('tab') === 'history' || routeState?.fromPath?.startsWith('/review') ? 'history' : 'overview'}
       onBack={() => {
         if (routeState?.openedFromList) {
@@ -237,8 +247,8 @@ function ToolsHub({ openGlossary }: { openGlossary: () => void }) {
       description: language === 'zh'
         ? '查看绑定单场版本的2串1和3串1；没有满足SP门槛的组合时明确显示原因。'
         : 'View 2-leg and 3-leg combos bound to published singles, with clear availability reasons.',
-      action: language === 'zh' ? '打开组合工具' : 'Open combo tool',
-      onClick: () => navigate('/betslip')
+      action: language === 'zh' ? '查看今日串关' : 'View daily combos',
+      onClick: () => navigate('/best?tab=two')
     },
     {
       key: 'glossary',

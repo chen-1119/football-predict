@@ -1,0 +1,118 @@
+.following-page .account-heading {
+  align-items: center;
+  margin-bottom: 14px;
+}
+.following-page .account-heading h1 { margin: 0; font-size: clamp(22px, 3vw, 28px); }
+.following-page .account-heading p { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
+.following-page .following-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-bottom: 14px;
+  padding: 14px;
+}
+.following-page .account-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  background: #eef4f3;
+  border-radius: 10px;
+  padding: 3px;
+  gap: 2px;
+}
+.following-page .account-tabs button {
+  justify-content: center;
+  min-width: 0;
+  padding: 7px 2px;
+  min-height: 40px;
+  font-size: 13px;
+  font-weight: 600;
+  gap: 6px;
+}
+.following-page .account-tabs button[aria-pressed=true] { background: #087960; color: #fff; }
+.following-page .account-tabs small { font-size: 12px; font-variant-numeric: tabular-nums; opacity: 1; }
+.following-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.following-filters .account-search { position: relative; flex: 1; min-width: 145px; }
+.following-filters .account-search svg { position: absolute; left: 11px; pointer-events: none; }
+.following-filters .account-search input,
+.following-filters select {
+  min-height: 42px;
+  padding: 8px;
+  border: 1px solid #d3e1df;
+  border-radius: 9px;
+  font-size: 14px;
+  background: white;
+  color: #223c45;
+}
+.following-filters .account-search input { padding-left: 34px; }
+.following-filters .following-saved {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  cursor: pointer;
+  font-size: 13px;
+  color: #425961;
+}
+.following-saved input { width: 16px; height: 16px; accent-color: #087960; margin: 0; }
+.following-page .account-text-link { min-height: 40px; font-size: 13px; }
+.following-page .following-list { grid-template-columns: repeat(2, minmax(0,1fr)); gap: 12px; align-items: start; }
+.following-page .following-match {
+  min-width: 0;
+  padding: 16px 18px 6px;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.following-page .following-match header { margin-bottom: 4px; color: #46616b; }
+.following-page .following-match h2 a { display: block; padding: 6px 0; line-height: 1.5; font-size: 17px; }
+.following-page .following-id { color: #60727c; }
+.following-page .account-pill.is-upcoming { color: #08745f; background: #e5f5ef; }
+.following-page .account-pill.is-pending { color: #92550b; background: #fff3dd; }
+.following-page .following-comparison {
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 12px;
+  padding: 12px;
+  margin: 5px 0;
+  border-radius: 10px;
+  background: #f5f8f9;
+}
+.following-page .following-comparison section + section { padding-left: 12px; }
+.following-page .following-comparison h3 { margin-bottom: 4px; color: #536b76; font-size: 12px; }
+.following-page .following-comparison p { margin: 4px 0 0; font-size: 12px; }
+.following-page .following-comparison .following-score { margin-top: 0; font-size: 20px; }
+.following-page .following-comparison details { color: #346054; margin-top: 5px; font-size: 12px; }
+.following-page .following-comparison summary { padding: 4px 0; }
+.following-page .following-match footer { border: 0; padding-top: 0; }
+.following-page .following-match button { flex-shrink: 0; }
+.following-page .following-confirm { margin-right: auto; color: #5a6874; font-size: 12px; }
+.following-page .following-notice {
+  position: sticky;
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  z-index: 3;
+  max-width: 620px;
+  margin: 12px auto 0;
+  padding: 6px 12px;
+  box-shadow: 0 3px 14px #182b3414;
+}
+.following-page .following-notice span { flex: 1; overflow-wrap: anywhere; }
+.following-page .following-notice button { display: inline-flex; align-items: center; min-height: 40px; }
+.following-page .following-notice button:last-child { min-width: 36px; justify-content: center; }
+@media (max-width: 760px) {
+  .following-page .following-list { grid-template-columns: minmax(0,1fr); }
+  .following-page .following-toolbar { gap: 8px; padding: 10px 10px 4px; }
+  .following-page .account-tabs button { flex-direction: column; gap: 1px; padding: 4px 0; font-size: 12px; }
+  .following-page .account-tabs small { font-size: 13px; }
+  .following-filters { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 2px 7px; }
+  .following-filters .account-search { min-width: 0; }
+  .following-filters .account-search input { font-size: 16px; }
+  .following-filters .account-search input::placeholder { font-size: 13px; }
+  .following-filters select { max-width: 128px; font-size: 13px; }
+  .following-filters .account-text-link { justify-self: end; }
+  .following-page .following-match { padding: 12px 12px 4px; }
+  .following-page .following-comparison { padding: 10px; gap: 9px; }
+  .following-page .following-comparison section + section { padding-left: 9px; }
+}

@@ -1,6 +1,6 @@
 import { PublishedReviewCoveragePanel } from './PublishedReviewCoverage';
 import { useEffect, useState } from 'react';
-import { ReviewedAnalysisPanel, ReviewedHistoryPanel } from './ReviewedAnalysis';
+import { ReviewedAnalysisPanel, ReviewedComboLegs, ReviewedHistoryPanel } from './ReviewedAnalysis';
 import { reviewedLabel } from '../../services/reviewedPresentation';
 import type { ReviewedAnalysis, ReviewedAnalysisCombo, RecommendationCenterData } from '../../services/recommendationCenterView';
 import { LeagueBaselineDirections } from './LeagueBaselineDirections';
@@ -160,12 +160,12 @@ function OutcomeResearchPanel({research,language,now,quoteObservedAt,cutoffTime,
     <p>{active&&candidate?(zh?'这是当前报价下的分类候选，尚未通过独立比赛日验证，不会替换上方已发布方向或进入串关。':'This is a category study candidate at the frozen price. It has not passed independent match-day validation and does not replace the published pick or enter combos.'):candidate?(zh?'该方向只是分类观察，证据未达到研究候选门槛；不会替换已发布方向或进入串关。':'This outcome is a category observation below the study gate; it does not replace the published pick or enter combos.'):(zh?'本场只展示三方向比较，不根据热门或高 SP 强行改选。':'The three outcomes are compared without forcing the favorite or a higher-SP alternative.')}{research.reasons.length?` ${zh?'限制：':'Limits: '}${research.reasons.slice(0,2).map(reason=>outcomeResearchReasonLabel(reason,zh)).join(zh?'、':'; ')}。`:''}</p>
   </section>;
 }
-function RecordDetails({d,selection,language,onSelectMatch}:{d:Decision;selection?:ComboSelection;language:Language;onSelectMatch:(id:string)=>void}){
+function RecordDetails({d,selection,language,onSelectMatch}:{d:Decision;selection?:ComboSelection;language:Language;onSelectMatch?:(id:string)=>void}){
   const zh=language==='zh';
   return <details className="rc-details"><summary><ChevronDown size={14} aria-hidden="true"/>{zh?'分析依据与冻结版本':'Evidence & frozen version'}</summary>
     <div><p>{d.coherentPrimary?(zh?'本腿复用本场已发布的兼容方向，不另选互斥方向。串关概率使用完整无条件概率；条件占比不参与排序。':'This leg reuses the published compatible direction. Combo ranking uses unconditional probabilities, never conditional shares.'):selection?.market==='HHAD'?(zh?'本腿选取完整让球概率中最高的方向，未使用“胜平负先命中”的条件占比；因此可以与单场卡片的伴随方向不同。盘口和SP均取自本条冻结记录。':'This leg uses the highest unconditional handicap probability, not the share conditional on a correct 1X2 pick. It may differ from the companion pick. The handicap and SP are archived with this selection.'):(zh?'胜平负首选取自完整模型概率的最大项；串关从同一决策中选择胜平负或让球玩法，每场只入选一腿。':'The 1X2 pick is the maximum of the model vector. A combo selects 1X2 or handicap from the same decision, with one leg per match.')}</p>
       <dl>{selection&&<><dt>{zh?'选定玩法':'Selected market'}</dt><dd>{selection.market==='HHAD'?(zh?'让球胜平负':'Handicap 1X2'):(zh?'胜平负':'1X2')}{selection.market==='HHAD'?` (${selection.handicapLine>0?'+':''}${selection.handicapLine})`:''}</dd><dt>{zh?'选定方向 / SP':'Pick / SP'}</dt><dd>{selection.market==='HHAD'?handicapTitle(selection.tipCode,zh):title(selection.tipCode,zh)} · {selection.odds.toFixed(2)}</dd><dt>{zh?'完整模型概率':'Unconditional model probability'}</dt><dd>{(selection.modelProbability*100).toFixed(1)}% · {zh?'尚未验证':'unvalidated'}</dd></>}<dt>{zh?'SP来源':'SP source'}</dt><dd>{quoteSourceLabel(selection??d,language)}{selection?` (${selection.quoteSource})`:''}</dd><dt>{zh?'模型生成':'Model generated'}</dt><dd>{format(d.modelGeneratedAt,language)}</dd><dt>{zh?'SP采集':'SP observed'}</dt><dd>{format(selection?.quoteObservedAt??d.quoteObservedAt,language)}</dd><dt>{zh?'实际发布':'Published'}</dt><dd>{format(d.publishedAt,language)}</dd><dt>{zh?'决策版本':'Decision ID'}</dt><dd className="rc-id">{d.decisionId}</dd>{selection&&<><dt>{zh?'串关选项版本':'Selection ID'}</dt><dd className="rc-id">{selection.selectionId}</dd></>}</dl>
-      <button type="button" className="rc-link" onClick={()=>onSelectMatch(d.matchId)}>{zh?'查看球队与赛程资料':'Team & fixture information'}</button>
+      {onSelectMatch&&<button type="button" className="rc-link" onClick={()=>onSelectMatch(d.matchId)}>{zh?'查看球队与赛程资料':'Team & fixture information'}</button>}
     </div></details>;
 }
 function Pick({d,strategyAssessment,scoreDistribution,supplementarySettlement,settlement,handicapSettlement,quality,outcomeResearch,language,onSelectMatch,reviewSelection,now}:{d:Decision;strategyAssessment?:SingleRow['strategyAssessment'];scoreDistribution?:SingleRow['scoreDistribution'];supplementarySettlement?:SingleRow['supplementarySettlement'];settlement:Settlement;handicapSettlement?:Settlement|null;quality?:SelectionQuality|null;outcomeResearch?:OutcomeCategoryResearch|null;language:Language;onSelectMatch:(id:string)=>void;reviewSelection?:ReviewedSingleRow;now:number}){
@@ -205,7 +205,11 @@ function ComboCard({combo,settlement,language,onSelectMatch,reviewSelection,curr
     {!!currentAdvisory?.length&&<p className="rc-notice" role="note" data-frozen-combo-conflict="true">{zh?`当前赛前参考与这条已冻结组合的 ${currentAdvisory.length} 腿胜平负方向相反；${currentAdvisory.some(item=>!item.knownAtFreeze)?'至少一条分歧在冻结后才记录。':'分歧在冻结时已记录。'}原组合与 SP 保留供复盘，当前仅作观望。`:`A pre-match reference now conflicts with ${currentAdvisory.length} frozen 1X2 leg(s). ${currentAdvisory.some(item=>!item.knownAtFreeze)?'At least one conflict was recorded after freezing.':'The conflict was recorded by freeze time.'} The original combo and SP remain for review; watch only.`}</p>}
     {combo.legs.map((leg,index)=>{const pick=comboLegSelection(combo,index),handicap=pick.market==='HHAD',result=settlement?.legs?.find(l=>l.decisionId===leg.decisionId);return <section className="rc-combo__leg" key={leg.decisionId}><div className="rc-leg-heading"><span className="rc-leg-number">{index+1}</span><div><strong className="rc-team-matchup"><FrozenMatchTeams d={leg}/></strong><small>{leg.matchNo||leg.sourceMatchId} · {format(leg.kickoffTime,language)}</small></div><strong className="rc-leg-pick"><span className={`rc-market-label${handicap?' rc-market-label--hhad':''}`}>{handicap?(zh?'让球胜平负':'Handicap 1X2'):(zh?'胜平负':'1X2')}{handicap?` ${pick.handicapLine>0?'+':''}${pick.handicapLine}`:''}</span><span>{handicap?handicapTitle(pick.tipCode,zh):title(pick.tipCode,zh)} <small>SP {pick.odds.toFixed(2)}</small></span></strong></div>
       <div className="rc-leg-meta"><span>{quoteSourceLabel(pick,language)}</span><span>{zh?'SP采集':'SP observed'} {format(pick.quoteObservedAt,language)}</span>{result&&<span>{result.score||'—'} · {resultLabel(result.state,zh)}</span>}</div>
-      <RecordDetails d={leg} selection={combo.selections?.[index]} language={language} onSelectMatch={onSelectMatch}/></section>;})}
+      <button type="button" className="rc-link rc-leg-link" onClick={()=>onSelectMatch(leg.matchId)}
+        aria-label={`${zh?'查看单场分析':'View match analysis'} · ${leg.homeTeamName} vs ${leg.awayTeamName}`}>
+        {zh?'查看单场分析':'View match analysis'} <ArrowUpRight size={14} aria-hidden="true"/>
+      </button>
+      <RecordDetails d={leg} selection={combo.selections?.[index]} language={language}/></section>;})}
     <p className="rc-disclaimer">{zh?'组合按未校准的混合模型概率在合格玩法中排序，市场概率参与基础估计，SP 另用于价格筛选；不是低 SP 必胜，也未验证价格优势或真实串关命中率。每场只选一腿。':'Eligible legs are ranked by uncalibrated mixed-model probabilities. Market probabilities enter the base estimate; SP also screens prices. Neither low SP nor this ranking proves price value or combo accuracy. One leg per match.'}</p>
   </article>;
 }
@@ -384,7 +388,15 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
     </div>
     {(!data?.strategySwitch||review)&&!(review&&coverageLoading)&&<DailyBulletinPanel data={data?.dailyBulletin} now={now} failed={failed||coverageRestricted} review={review} publishedCoverage={publishedCoverage}/>}
     {!review&&<ReviewedAnalysisPanel data={reviewedDisplay} revisions={reviewedHistory?data?.reviewedRevisionsHistory:data?.reviewedRevisions} tab={tab} now={now} failed={failed||authorizationRequired}/>}
-    {maximumTwo&&<section className="rc-paper" aria-label="最高可用2串1" data-reviewed-display-only="highest-available-two"><h2>最高可用2串1（目标10倍）</h2><article className="rc-paper__record"><strong>实际 {maximumTwo.product} 倍</strong><p>{maximumTwo.legs.map(l=>`${l.matchNum} ${reviewedLabel(l)} ${l.sp}`).join(' × ')} = {maximumTwo.product}</p><p>按已发布单场组合的当前展示参考，未达到10倍；保留原方向与发布SP。组合赔率不等于命中概率。</p></article></section>}
+    {maximumTwo&&reviewedData&&<section className="rc-paper" aria-label="最高可用2串1" data-reviewed-display-only="highest-available-two">
+      <h2>最高可用2串1（目标10倍）</h2>
+      <article className="rc-paper__record rc-combo-record">
+        <strong>实际 {maximumTwo.product} 倍</strong>
+        <p>{maximumTwo.legs.map(l=>`${l.matchNum} ${reviewedLabel(l)} ${l.sp}`).join(' × ')} = {maximumTwo.product}</p>
+        <p>按已发布单场组合的当前展示参考，未达到10倍；保留原方向与发布SP。组合赔率不等于命中概率。</p>
+        <ReviewedComboLegs combo={maximumTwo} records={reviewedData.records} businessDate={reviewedData.businessDate} edition="已发布单场 · 展示参考"/>
+      </article>
+    </section>}
     {!review&&tab==='single'&&<LeagueBaselineDirections data={data?.leagueBaseline} language={language} now={now} failed={failed||authorizationRequired}/>}
     {!review&&tab==='single'&&<PrdPaperDirections data={data?.prdPaper} language={language} now={now} loading={loading} failed={failed||authorizationRequired}/>}
     {!review&&data?.strategySwitch&&<p role="status">{zh?'赛前综合分析采用已审核方向；球队模型另列其真实采用记录。旧策略已停止发布。原赛前综合分析可在本页查看历史，赛后复盘保留原策略台账。':'Reviewed editorial directions and actual trained-model records are identified separately. Legacy publishing remains disabled. Reviewed history is shown here; the original strategy ledger remains in Result Review.'}</p>}

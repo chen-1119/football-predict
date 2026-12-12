@@ -1,0 +1,70 @@
+/* The same five detail sections are available at every viewport width. */
+.match-task-tabs[role="tablist"],
+.match-task-tabs + [role="tabpanel"] {
+  --match-task-top: calc(var(--shell-topbar-height, 64px) + 4px);
+}
+
+.match-task-tabs[role="tablist"] {
+  position: sticky;
+  top: var(--match-task-top);
+  z-index: 20;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 3px;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  padding: 4px;
+  border: 1px solid #d5e6df;
+  border-radius: 12px;
+  background: #eaf3ef;
+  box-shadow: 0 3px 6px #1439290a;
+  box-sizing: border-box;
+}
+
+.match-task-tabs[role="tablist"] > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 44px;
+  padding: 6px 2px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #37514a;
+  font: inherit;
+  font-size: clamp(13px, 1.4vw, 15px);
+  font-weight: 600;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.match-task-tabs[role="tablist"] > button:hover { background: #d8eae2; }
+.match-task-tabs[role="tablist"] > button[aria-selected="true"] {
+  background: #087f67;
+  color: #fff;
+  font-weight: 700;
+}
+.match-task-tabs[role="tablist"] > button:focus-visible {
+  outline: 2px solid #205abc;
+  outline-offset: 1px;
+}
+
+.match-task-tabs + [role="tabpanel"],
+.match-task-tabs + [role="tabpanel"] :is(button, a, summary, input, select) {
+  scroll-margin-top: calc(var(--match-task-top) + 66px);
+}
+
+@media (max-width: 1023px) {
+  .match-task-tabs[role="tablist"],
+  .match-task-tabs + [role="tabpanel"] {
+    --match-task-top: calc(var(--shell-mobile-topbar-height, 56px) + 4px);
+  }
+}
+
+@media (max-height: 480px) {
+  .match-task-tabs[role="tablist"] { position: static; }
+}

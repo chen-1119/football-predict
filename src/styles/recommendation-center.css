@@ -182,3 +182,59 @@
 @media (max-height: 460px) {
   .recommendation-center .rc-tabs { position: static; }
 }
+
+/* Each disclosure stays on the original combination and edition. */
+.rc-paper .rc-combo-record {
+  grid-template-columns: minmax(0, 1fr);
+  margin-block: 10px;
+  scroll-margin-top: 8rem;
+}
+.rc-paper .rc-combo-record > p {
+  margin: 0;
+  color: #425e54;
+  font-size: 13px;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rc-paper .rc-combo-record > .rc-combo-legs { gap: 0; }
+.rc-paper .rc-combo-record .rc-leg-analysis { padding: 0; }
+.rc-paper .rc-leg-analysis > summary {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+  width: 100%;
+  min-height: 54px;
+  padding: 9px 0;
+  line-height: 1.4;
+  border-radius: 6px;
+  color: #174a3a;
+}
+.rc-leg-analysis > summary::-webkit-details-marker { display: none; }
+.rc-leg-analysis__match { display: grid; min-width: 0; gap: 3px; overflow-wrap: anywhere; }
+.rc-leg-analysis__match > span { font-size: 12px; font-variant-numeric: tabular-nums; }
+.rc-leg-analysis__action { font-size: 12px; font-weight: 650; color: #08614b; }
+.rc-leg-analysis[open] .rc-leg-analysis__action > span:first-child,
+.rc-leg-analysis:not([open]) .rc-leg-analysis__action > span:last-child { display: none; }
+.rc-leg-analysis[open] > summary, .rc-leg-analysis > summary:hover { background: #f1f8f5; }
+.rc-leg-analysis__body { padding: 10px 12px 6px; background: #f7fbf9; overflow-wrap: anywhere; }
+.rc-leg-analysis__body > p { margin: 6px 0; color: #263f35; }
+.rc-leg-analysis__body > a, .rc-leg-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  color: #08614b;
+  font-size: 13px;
+}
+.rc-leg-analysis > summary:focus-visible, .rc-leg-link:focus-visible,
+.rc-leg-analysis__body > a:focus-visible {
+  outline: 3px solid #087a60;
+  outline-offset: 2px;
+}
+@media (max-width: 420px) {
+  .rc-paper .rc-leg-analysis > summary { grid-template-columns: minmax(0, 1fr) auto; }
+  .rc-paper .rc-leg-analysis > summary > .rc-leg-number { display: none; }
+}

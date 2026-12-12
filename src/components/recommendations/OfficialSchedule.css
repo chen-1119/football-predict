@@ -21,3 +21,15 @@
 .official-schedule-detail{display:grid;gap:16px}.official-schedule-detail h1{font-size:24px;line-height:1.4;margin-bottom:12px}.official-schedule-detail h2{font-size:18px;margin-bottom:12px}
 .official-reference-card .compact-pick{display:grid;gap:8px;min-width:0}.official-reference-card .compact-pick>strong{font-size:18px;color:hsl(var(--success));line-height:1.5}.official-reference-card .compact-pick>small{font-size:12px;color:hsl(var(--text-muted));line-height:1.6}.official-reference-card .compact-pick details{font-size:13px;line-height:1.7;overflow-wrap:anywhere}.official-reference-card .compact-pick details summary{cursor:pointer;color:hsl(var(--success));font-weight:600}.official-reference-card .compact-pick details p{margin:8px 0}.official-reference-card .compact-pick details a{color:hsl(var(--success));text-decoration:underline}
 @media(max-width:640px){.official-schedule-card{padding:16px;gap:12px}.official-schedule-card>header{align-items:flex-start;flex-direction:column;gap:8px}.official-schedule-card h3{font-size:16px;gap:8px}.official-schedule-markets{grid-template-columns:minmax(0,1fr);gap:8px}.official-schedule-detail h1{font-size:20px}.official-schedule-prices b{font-size:15px}}
+
+.official-schedule-detail .official-task-head,
+.official-schedule-detail .official-task-card { padding: clamp(14px, 2vw, 22px); overflow-wrap: anywhere; }
+.official-task-head h1 { font-size: clamp(20px, 3vw, 27px); margin: 0; line-height: 1.4; }
+.official-task-head p, .official-task-card p { margin: 6px 0 0; line-height: 1.6; font-size: 14px; }
+.official-task-head p { color: hsl(var(--text-muted)); }
+.official-schedule-detail .match-task-tabs { margin-block: 12px; }
+.official-schedule-detail [role=tabpanel] [hidden] { display: none; }
+.official-schedule-detail [role=tabpanel] h2 { font-size: 17px; margin: 0 0 10px; }
+.official-schedule-detail [role=tabpanel] details { margin-top: 10px; }
+.official-schedule-detail [role=tabpanel] summary { cursor: pointer; padding-block: 10px; }
+.official-task-card .official-schedule-facts + h2 { margin-top: 18px; }

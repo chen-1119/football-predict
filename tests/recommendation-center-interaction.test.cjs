@@ -6,7 +6,7 @@ const {makeDecision}=require('../scripts/recommendationPlatform/decision.cjs');
 function compile(file,requireFn){const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require:id=>id.endsWith('/reviewedPresentation')?require('../scripts/lib/loadReviewTsForVerification.cjs')(ts,require.resolve('../src/services/reviewedPresentation.ts')):['./PublishedReviewCoverage','./ReviewedAnalysis','./LeagueBaselineDirections','./DailyBulletinPanel'].includes(id)?compile(require.resolve('../src/components/recommendations/'+id.slice(2)+'.tsx'),requireFn):(id==='./publishedReviewCoverage.ts'||id==='../../services/publishedReviewCoverage')?require('../src/services/publishedReviewCoverage.ts'):id.endsWith('/coherentPrimarySelection.cjs')?require('../src/services/coherentPrimarySelection.cjs'):id.endsWith('/publishedRecommendationStatus.cjs')?require('../src/services/publishedRecommendationStatus.cjs'):requireFn(id),Date,window:{setInterval:()=>0,clearInterval:()=>{},setTimeout:fn=>{fn();return 0;},clearTimeout:()=>{}}});return module.exports;}
 const publishedResults=compile(require.resolve('../src/services/publishedMatchRecommendation.ts'),require);
 function aggregate(rows){const values=rows.map(row=>row.settlement?.state||'PENDING'),count=state=>values.filter(value=>value===state).length;const won=count('WON'),lost=count('LOST'),settled=won+lost;return{published:rows.length,settled,won,lost,pending:count('PENDING'),void:count('VOID'),disputed:count('DISPUTED'),hitRate:settled?won/settled:null};}
-async function harness({missingInputEvidence=false,reviewFailure=false,withHandicap=false,mode='review',initialReview,onReviewChange}={}){
+async function harness({missingInputEvidence=false,reviewFailure=false,withHandicap=false,mode='review',initialReview,onReviewChange,onSelectMatch=()=>{}}={}){
   const p=memoryPorts();if(missingInputEvidence)for(const m of p.current){const {version,generatedAt,oneXTwo}=m.probabilityModel;m.probabilityModel={version,generatedAt,oneXTwo};}
   if(withHandicap)p.current[0]={...p.current[0],handicapLine:1,handicapOdds:{odds1:1.65,oddsX:3.8,odds2:4.8},handicapOddsSource:'sporttery:HHAD',handicapOddsUpdatedAt:new Date(p.now).toISOString(),probabilityModel:{...p.current[0].probabilityModel,calculationTrace:{poisson:{lambdas:{home:1.7,away:.8}}}}};
   await createRuntime(p,{validators}).publishingCycle();
@@ -45,12 +45,81 @@ async function harness({missingInputEvidence=false,reviewFailure=false,withHandi
     if(id==='../../services/recommendationCenterView')return view;if(id==='./DualResearchV2')return {DualResearchV2:()=>null};if(id==='lucide-react')return new Proxy({},{get:()=>()=>null});if(id.endsWith('.css'))return {};throw Error(id);
   });
   const expand=node=>Array.isArray(node)?node.map(expand):node&&typeof node==='object'?(typeof node.type==='function'?expand(node.type(node.props)):{...node,props:{...node.props,children:expand(node.props?.children)}}):node;
-  return {data,render(){cursor=0;return expand(component.RecommendationCenter({language:'zh',mode,onSelectMatch:()=>{},initialReview,onReviewChange}));},renderSettled(){this.render();return this.render();}};
+  return {data,render(){cursor=0;return expand(component.RecommendationCenter({language:'zh',mode,onSelectMatch,initialReview,onReviewChange}));},renderSettled(){this.render();return this.render();}};
 }
 function nodes(node,predicate){if(!node||typeof node!=='object')return [];if(Array.isArray(node))return node.flatMap(n=>nodes(n,predicate));return [...(predicate(node)?[node]:[]),...nodes(node.props?.children,predicate)];}
 function words(node){if(node==null||typeof node==='boolean')return '';if(Array.isArray(node))return node.map(words).join('');return typeof node==='object'?words(node.props?.children):String(node);}
 const byClass=(tree,name)=>nodes(tree,n=>(n.props?.className||'').split(' ').includes(name));
 const button=(tree,label)=>nodes(tree,n=>n.type==='button'&&words(n)===label)[0];
+
+test('each frozen legacy leg opens its own match without expanding metadata or losing the combo',async()=>{
+  const opened=[],ui=await harness({onSelectMatch:id=>opened.push(id)});
+  const original=ui.data.previews.find(row=>row.size===3);
+  const combo={...original,frozenAt:original.generatedAt};
+  ui.data.review.combos=[{combo,settlement:{state:'PENDING'}}];
+  button(ui.render(),'3串1').props.onClick();
+  const card=byClass(ui.render(),'rc-combo')[0];
+  assert.equal(card.props['data-combo-id'],combo.id);
+  const links=byClass(card,'rc-leg-link');
+  assert.equal(links.length,3);
+  links.forEach((link,i)=>{
+    assert.equal(link.type,'button');
+    assert.ok(link.props['aria-label'].includes(combo.legs[i].homeTeamName));
+    link.props.onClick();
+  });
+  assert.deepEqual(opened,Array.from(combo.legs,leg=>leg.matchId));
+  assert.equal(byClass(ui.render(),'rc-combo')[0].props['data-combo-id'],combo.id);
+});
+
+test('reviewed combo disclosures bind the exact original and revised legs, never a later single',()=>{
+  const React=require('react'),render=require('react-dom/server').renderToStaticMarkup;
+  const {ReviewedAnalysisPanel}=require('../scripts/lib/loadReviewTsForVerification.cjs')(ts,require.resolve('../src/components/recommendations/ReviewedAnalysis.tsx'));
+  const businessDate='2030-02-06',now=Date.parse('2030-02-06T08:00:00Z');
+  const records=['101','102'].map((eventId,i)=>({
+    businessDate,eventId,matchNum:'周三00'+(i+1),homeTeamName:'主队'+i,awayTeamName:'客队'+i,
+    eventVersion:'2030-02-06T13:00:00Z',cutoffAt:'2030-02-06T12:30:00Z',quoteObservedAt:'2030-02-06T07:00:00Z',
+    reason:'原版依据'+i,market:'HAD',selection:'h',sp:1.8,limitations:['首发未核实'],scores:[[1,0],[2,0]],analysisUrl:'https://example.org/source'
+  }));
+  const makeCombo=rows=>({band:2.5,legs:rows.map(({eventId,matchNum,market,selection,sp})=>({eventId,matchNum,market,selection,sp})),product:rows[0].sp*rows[1].sp});
+  const revised=records.map((r,i)=>({...r,reason:'本次复核依据'+i,selection:'a',sp:3.5}));
+  const data={businessDate,records,combos:[makeCombo(records)]};
+  const revisions={state:'verified',singles:[{eventId:'101',decision:{...records[0],reason:'后来的单场'}}],
+    combos:[{key:'revision-one',revision:1,decisions:revised,combo:makeCombo(revised),settlement:{state:'PENDING'}}]};
+  const before=JSON.stringify({data,revisions});
+  const draw=()=>render(React.createElement(ReviewedAnalysisPanel,{data,revisions,tab:'two',now,failed:false}));
+  const html=draw();
+  assert.equal((html.match(/<details[^>]+data-combo-leg=/g)||[]).length,4);
+  assert.doesNotMatch(html,/后来的单场|<details[^>]* open/);
+  assert.doesNotMatch(html,/原版依据|本次复核依据/);
+  const rendered=ReviewedAnalysisPanel({data,revisions,tab:'two',now,failed:false});
+  const disclosures=nodes(rendered,n=>n.type?.name==='ReviewedComboLegs').flatMap(component=>
+    nodes(component.type(component.props),n=>n.type==='details'));
+  assert.equal(disclosures.length,4);
+  const slots=disclosures.map(()=>({textContent:''}));
+  const toggle=(index,open)=>disclosures[index].props.onToggle({currentTarget:{open,querySelector:()=>slots[index]}});
+  toggle(0,true);toggle(3,true);
+  assert.deepEqual(slots.map(s=>s.textContent),['原版依据0','','','本次复核依据1']);
+  toggle(0,false);assert.equal(slots[0].textContent,'');assert.equal(slots[3].textContent,'本次复核依据1');
+  assert.equal(JSON.stringify({data,revisions}),before);
+  revised[0].sp=2.8;
+  assert.match(draw(),/本版单场依据暂时无法核验/);
+  assert.doesNotMatch(draw(),/本次复核依据0/);
+});
+
+test('legacy combo tool bookmarks use canonical tabs and discard unrelated navigation parameters',()=>{
+  for(const [search,expected] of [['','/best?tab=two'],['tab=three','/best?tab=three'],['tab=unknown&returnTo=https://example.com','/best?tab=two']]){
+    const jsx=(type,props)=>typeof type==='function'?type(props):({type,props});
+    const ui=compile(require.resolve('../src/pages/BetSlipGenerator.tsx'),id=>{
+      if(id==='react/jsx-runtime')return{jsx,jsxs:jsx};
+      if(id.endsWith('/AppContextCore'))return{useApp:()=>({language:'zh'})};
+      if(id==='react-router-dom')return{Navigate:'navigate',useInRouterContext:()=>true,useSearchParams:()=>[new URLSearchParams(search)]};
+      if(id.endsWith('/RecommendationCenter'))return{RecommendationCenter:'center'};
+      throw Error(id);
+    });
+    const result=ui.BetSlipGenerator({onSelectMatch:()=>{}});
+    assert.equal(result.type,'navigate');assert.equal(result.props.to,expected);assert.equal(result.props.replace,true);
+  }
+});
 
 test('recommendation and review share the coverage entry and collapse legacy metrics without changing counts',async()=>{
  for(const mode of ['recommendations','review']){

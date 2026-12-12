@@ -918,3 +918,40 @@ a.public-matchup:hover strong {
     flex-basis: 100%;
   }
 }
+
+/* The matchup and its status stay in view when changing the detail task. */
+.public-matchday > .public-fixture h2.public-matchup {
+  margin: 12px 0;
+  padding: 8px 0;
+  line-height: 1.35;
+}
+.public-matchday > .public-fixture .public-matchup > span {
+  flex-direction: column;
+  text-align: center;
+  gap: 6px;
+}
+.public-matchday > .public-fixture footer { margin-top: 0; }
+.public-match-tasks {
+  display: grid;
+  gap: 12px;
+  margin-top: 14px;
+  text-align: left;
+  min-width: 0;
+}
+.public-match-tasks [role=tabpanel] { padding: 4px 0; outline-offset: 4px; }
+.public-match-tasks h3 { font-size: 15px; line-height: 1.5; margin: 0 0 10px; }
+.public-match-tasks p { margin: 8px 0 0; font-size: 13px; line-height: 1.65; color: var(--shell-text-muted, #53646e); }
+.public-match-tasks [role=tabpanel] a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-weight: 650;
+  font-size: 14px;
+  color: var(--shell-green, #087f67);
+  overflow-wrap: anywhere;
+}
+.public-team-history { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin-top: 10px; }
+.public-team-history a { background: var(--shell-surface-hover,#f2f7f6); border-radius: 10px; padding: 0 8px; }
+.public-match-tasks .public-cta { justify-self: stretch; justify-content: center; min-height: 44px; }
