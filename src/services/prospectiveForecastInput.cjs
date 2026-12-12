@@ -82,8 +82,9 @@ function attachProspectiveForecastInputs(matches, freshMatches, now, v3Options =
   });
 }
 function forecastInputFor(match) {
-  if (!match?.prospectiveForecastInput) return match;
+  if (!match || !Object.hasOwn(match, 'prospectiveForecastInput')) return match;
   const input = match.prospectiveForecastInput;
+  if (!input) return null;
   if (identity(input) !== identity(match) || input.id !== match.id || input.status !== match.status
     || input.businessDate !== match.businessDate || input.buyEndTime !== match.buyEndTime
     || exactClock(input.cutoffAt)!==exactClock(match.cutoffAt) || exactClock(input.cutoffTime)!==exactClock(match.cutoffTime)

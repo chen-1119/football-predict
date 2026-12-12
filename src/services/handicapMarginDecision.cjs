@@ -135,7 +135,8 @@ function coherentHandicapDistribution(homeLambda,awayLambda,line,straight,straig
 function officialHandicapSources(match, now, cutoff) {
   const external=match?.externalSignals?.bookmakerOdds?.hhad;
   const candidates=[
-    {odds:match?.handicapOdds,line:match?.handicapLine,source:match?.handicapOddsSource,at:match?.handicapOddsReceivedAt||match?.handicapOddsObservedAt||match?.handicapOddsUpdatedAt},
+    {odds:match?.handicapOdds,line:match?.handicapLine,source:match?.handicapOddsSource,at:match?.handicapOddsReceivedAt||match?.handicapOddsObservedAt||match?.handicapOddsUpdatedAt,
+      quoteProvenance:match?.handicapQuoteProvenance},
     {odds:external,line:external?.handicapLine,source:external?.source,at:external?.receivedAt||external?.observedAt||external?.updatedAt,
       sourceMatchId:external?.sourceMatchId,eventVersion:external?.eventVersion},
   ];
@@ -144,7 +145,7 @@ function officialHandicapSources(match, now, cutoff) {
   return candidates.filter(row=>{
     const at=instant(row.at);
     return row.source==='sporttery:HHAD' && parseLine(row.line)!==null
-      && Number.isFinite(at) && at<=now && at<cutoff
+      && Number.isFinite(at) && at<=now && at<cutoff && now-at<=MAX_QUOTE_AGE_MS
       && (row.sourceMatchId==null||sourceId(row.sourceMatchId)===sourceId(match?.sourceMatchId||match?.id))
       && (row.eventVersion==null||(Number.isFinite(event)&&instant(row.eventVersion)===event));
   });
@@ -157,14 +158,16 @@ function officialHandicapLine(match, now, cutoff) {
   return lines.size===1?[...lines][0]:null;
 }
 function marketFor(match, line, now, cutoff) {
-  const candidates=officialHandicapSources(match,now,cutoff);
-  for(const row of candidates){
-    const rowLine=parseLine(row.line),odds=completeOdds(row.odds),at=instant(row.at);
-    if(rowLine!==line||!odds||!Number.isFinite(at)||at>now||at>=cutoff||now-at>MAX_QUOTE_AGE_MS)continue;
-    if(String(row.source||'')!=='sporttery:HHAD')continue;
-    return {source:String(row.source),handicapLine:line,observedAt:new Date(at).toISOString(),odds,probabilities:devig(odds)};
-  }
-  return null;
+  const candidates=officialHandicapSources(match,now,cutoff)
+    .map(row=>({...row,odds:completeOdds(row.odds),atMs:instant(row.at)}))
+    .sort((a,b)=>b.atMs-a.atMs);
+  const latest=candidates[0];
+  if(!latest?.odds||(!latest.quoteProvenance&&candidates.some(row=>row.quoteProvenance))
+    ||candidates.some(row=>row.atMs===latest.atMs
+    && (!row.odds||CODES.some(code=>row.odds[code]!==latest.odds[code]))))return null;
+  const {source,odds,atMs,quoteProvenance}=latest;
+  return {source,handicapLine:line,observedAt:new Date(atMs).toISOString(),odds,probabilities:devig(odds),
+    ...(quoteProvenance?{quoteProvenance:structuredClone(quoteProvenance)}:{})};
 }
 function relation(straightTipCode, line, handicapTipCode) {
   if(straightTipCode==='1'&&line<0)return handicapTipCode==='1'?'home-cover':handicapTipCode==='X'?'home-land-on-line':'home-not-cover';
@@ -209,7 +212,7 @@ function buildHandicapMarginDecision(match, {now,cutoffTime,straightTipCode,cali
     lambdas:{home:lambda.home,away:lambda.away,source:lambda.source},capturedMass:dist.capturedMass,tailMass:dist.tailMass,straightConditionedMass:dist.conditionedMass,
     marketReference:market?{source:market.source,handicapLine:line,observedAt:market.observedAt,odds:market.odds,probabilities:market.probabilities,
       selectedOdds:market.odds[tipCode],selectedProbability:market.probabilities[tipCode],aligned:topCode(market.probabilities)===tipCode,
-      ...(match.handicapQuoteProvenance?{quoteProvenance:structuredClone(match.handicapQuoteProvenance)}:{})}:null,
+      ...(market.quoteProvenance?{quoteProvenance:market.quoteProvenance}:{})}:null,
     calibration:'unvalidated',historicalCalibration:{version:'handicap-calibration-v2',applied:Boolean(calibration?.applied),profileHash:calibration?.applied?calibration?.profileHash||null:null,key:calibration?.key||null,reason:calibration?.reason||null,weight:calibration?.weight||null,residual:calibration?.residual||null,metrics:calibration?.metrics||null},
   };
   value.inputHash=handicapInputHash(value);return value;

@@ -42,11 +42,17 @@ function dataPublishable(meta, publication, now) {
     && meta?.publication?.manifestHash === publication.manifestHash
     && meta?.publication?.generationId === publication.generationId;
 }
+function modelIsFresh(generatedAt, kickoff, now) {
+  const ageLimit = kickoff - now <= 2 * 3600000 ? 3600000 : kickoff - now <= 6 * 3600000 ? 3 * 3600000 : 12 * 3600000;
+  return Number.isFinite(kickoff) && generatedAt <= now && now - generatedAt <= ageLimit;
+}
 function evaluateForecast(match, { now, publication, trustRegistry } = {}) {
   match = require('./prospectiveForecastInput.cjs').forecastInputFor(match);
   const fail = reason => ({ eligible: false, reason, candidate: null });
   if (!Number.isFinite(now)) return fail('clock-invalid');
-  if (match?.status !== 'SCHEDULED' || match.resultDisposition === 'VOID') return fail('not-pregame');
+  if (!match) return fail('prospective-input-invalid');
+  if (match.predictionMeta?.lockedAt || match.predictionMeta?.lockedReason) return fail('model-input-locked');
+  if (match.status !== 'SCHEDULED' || match.resultDisposition === 'VOID') return fail('not-pregame');
   if (match.isOnSale === false || ['CLOSED', 'SUSPENDED', 'STOPPED'].includes(text(match.saleStatus).toUpperCase())) return fail('not-on-sale');
   if (!text(match.id) || !sourceId(match.sourceMatchId || match.id)) return fail('identity-missing');
   if (![match.homeTeamId, match.awayTeamId, match.homeTeamName, match.awayTeamName].every(text) || match.homeTeamId === match.awayTeamId) return fail('team-identity-invalid');
@@ -57,7 +63,7 @@ function evaluateForecast(match, { now, publication, trustRegistry } = {}) {
   const midnight = Date.parse(`${businessDate}T00:00:00+08:00`);
   const dow = new Date(midnight + OFFSET).getUTCDay();
   const deadlines = [kickoff, midnight + ([0, 6].includes(dow) ? 23 : 22) * 3600000];
-  for (const v of [match.buyEndTime, match.predictionMeta?.cutoffTime]) {
+  for (const v of [match.buyEndTime, match.cutoffAt, match.cutoffTime, match.predictionMeta?.cutoffTime]) {
     if (v == null || v === '') continue;
     if (!Number.isFinite(time(v))) return fail('cutoff-invalid');
     deadlines.push(time(v));
@@ -68,8 +74,7 @@ function evaluateForecast(match, { now, publication, trustRegistry } = {}) {
   const model = match.probabilityModel;
   const p = probabilities(model?.oneXTwo?.final);
   const modelAt = time(model?.generatedAt || match.predictionMeta?.generatedAt);
-  const ageLimit = kickoff - now <= 2 * 3600000 ? 3600000 : kickoff - now <= 6 * 3600000 ? 3 * 3600000 : 12 * 3600000;
-  if (!p || !Number.isFinite(modelAt) || modelAt > now || modelAt >= deadline || now - modelAt > ageLimit) return fail('model-data-invalid-or-stale');
+  if (!p || modelAt >= deadline || !modelIsFresh(modelAt, kickoff, now)) return fail('model-data-invalid-or-stale');
   if (model.eventVersion && iso(model.eventVersion) !== eventVersion) return fail('model-event-conflict');
   if (model.sourceMatchId && sourceId(model.sourceMatchId) !== sourceId(match.sourceMatchId || match.id)) return fail('model-match-conflict');
   // A tied valid vector still has a reproducible low-confidence primary;
@@ -177,4 +182,4 @@ function evaluateBatch(matches, context) {
   }
   return { candidates: candidates.sort((a, b) => time(a.kickoffTime) - time(b.kickoffTime) || a.sourceMatchId.localeCompare(b.sourceMatchId)), reasons };
 }
-module.exports = { POLICY, TRACK, CODES, probabilities, evaluateForecast, evaluateBatch, buildRecord, verifyRecord, dataPublishable, time, iso, day, hash };
+module.exports = { POLICY, TRACK, CODES, probabilities, evaluateForecast, evaluateBatch, buildRecord, verifyRecord, dataPublishable, modelIsFresh, time, iso, day, hash };

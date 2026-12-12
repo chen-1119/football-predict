@@ -1,5 +1,5 @@
 'use strict';
-const {hash,time,day}=require('../../src/services/publishedForecastPolicy.cjs');
+const {hash,time,day,modelIsFresh}=require('../../src/services/publishedForecastPolicy.cjs');
 const {validHandicapMarginDecision,marginDistribution}=require('../../src/services/handicapMarginDecision.cjs');
 const {applyResidual}=require('../../src/services/handicapCalibration.cjs');
 const VERSION='combo-selection-v1',COMBO_VERSION='unified-combo-v3',PREVIOUS_COMBO_VERSION='unified-combo-v2',LEGACY_COMBO_VERSION='unified-combo-v1';
@@ -42,7 +42,13 @@ function validSelection(selection,decision){
   try{const expected=selectionFor(decision,selection?.market);return Boolean(expected&&same(expected,selection));}catch{return false;}
 }
 function freshSelection(s,d,now){return Number.isFinite(now)&&d.businessDate===day(now)&&now>=time(d.publishedAt)&&now<Math.min(time(d.cutoffTime),time(d.kickoffTime))&&now>=time(s.quoteObservedAt)&&now-time(s.quoteObservedAt)<=15*60000;}
-function candidatesFor(decision,now){return ['HAD','HHAD'].map(m=>{try{return selectionFor(decision,m);}catch{return null;}}).filter(s=>s&&freshSelection(s,decision,now)).map(selection=>({decision,selection}));}
+function freshComboModel(decision,now){
+  return modelIsFresh(time(decision.modelGeneratedAt),time(decision.kickoffTime),now);
+}
+function candidatesFor(decision,now){
+  if(!freshComboModel(decision,now))return [];
+  return ['HAD','HHAD'].map(m=>{try{return selectionFor(decision,m);}catch{return null;}}).filter(s=>s&&freshSelection(s,decision,now)).map(selection=>({decision,selection}));
+}
 function comboSelections(combo){
   if(hasSelections(combo))return combo.selections;
   if(combo?.version===LEGACY_COMBO_VERSION)return combo.legs;
@@ -73,4 +79,4 @@ function validCombo(combo,{frozen=false,now=null}={}){
     return true;
   }catch{return false;}
 }
-module.exports={VERSION,COMBO_VERSION,PREVIOUS_COMBO_VERSION,LEGACY_COMBO_VERSION,hasSelections,selectionFor,validSelection,freshSelection,candidatesFor,comboSelections,validCombo,standaloneHandicap};
+module.exports={VERSION,COMBO_VERSION,PREVIOUS_COMBO_VERSION,LEGACY_COMBO_VERSION,hasSelections,selectionFor,validSelection,freshSelection,freshComboModel,candidatesFor,comboSelections,validCombo,standaloneHandicap};
