@@ -1,6 +1,5 @@
 import { parsePublishedReviewCoverage, type PublishedReviewCoverage } from './publishedReviewCoverage.ts';
-import { validCoherentPrimary, type CoherentPrimary } from './coherentPrimarySelection.cjs';
-import { modelIsFresh, overlapsComboEvent } from './publishedRecommendationStatus.cjs';
+import { modelIsFresh, overlapsComboEvent, validCoherentPrimary, type CoherentPrimary } from './coherentPrimarySelection.cjs';
 
 export { publicationLifecycle, publicationLifecycleLabel } from './publishedRecommendationStatus.cjs';
 export type Outcome = '1' | 'X' | '2';

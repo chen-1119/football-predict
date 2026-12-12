@@ -1,6 +1,6 @@
 'use strict';
 const {hash,time,day,modelIsFresh}=require('../../src/services/publishedForecastPolicy.cjs');
-const {overlapsComboEvent}=require('../../src/services/publishedRecommendationStatus.cjs');
+const {overlapsComboEvent}=require('../../src/services/coherentPrimarySelection.cjs');
 const {validHandicapMarginDecision,marginDistribution}=require('../../src/services/handicapMarginDecision.cjs');
 const {applyResidual}=require('../../src/services/handicapCalibration.cjs');
 const VERSION='combo-selection-v1',COMBO_VERSION='unified-combo-v3',PREVIOUS_COMBO_VERSION='unified-combo-v2',LEGACY_COMBO_VERSION='unified-combo-v1';

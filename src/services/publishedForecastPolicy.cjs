@@ -1,7 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
-const { modelIsFresh } = require('./publishedRecommendationStatus.cjs');
+const { modelIsFresh } = require('./coherentPrimarySelection.cjs');
 const POLICY = 'published-forecast-v1';
 const TRACK = 'published-forecast';
 const CODES = Object.freeze(['1', 'X', '2']);

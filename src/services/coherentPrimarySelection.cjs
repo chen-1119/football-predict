@@ -41,4 +41,23 @@ function validCoherentPrimary(value,p,hp,line,available) {
   const canonical=v=>JSON.stringify(v&&typeof v==='object'&&!Array.isArray(v)?Object.fromEntries(Object.keys(v).sort().map(k=>[k,JSON.parse(canonical(v[k]))])):v);
   try{return canonical(value)===canonical(selectCoherentPrimary(p,hp,value?.jointProbabilities,line,available));}catch{return false;}
 }
-module.exports={VERSION,selectCoherentPrimary,validCoherentPrimary,conflicts};
+
+// Shared by the candidate builder, live validation and cached browser previews.
+function modelIsFresh(generatedAt, kickoff, now) {
+  const ageLimit = kickoff - now <= 2 * 3600000 ? 3600000 : kickoff - now <= 6 * 3600000 ? 3 * 3600000 : 12 * 3600000;
+  return Number.isFinite(kickoff) && generatedAt <= now && now - generatedAt <= ageLimit;
+}
+
+function overlapsComboEvent(a,b){
+  const source = d => String(d.sourceMatchId).trim().replace(/^sporttery_/,'');
+  if(source(a)===source(b))return true;
+  const teamKeys = d => [
+    ...[d.homeTeamId,d.awayTeamId].map(id=>id==null?'':'id:'+String(id).trim()),
+    ...[d.homeTeamName,d.awayTeamName].map(name=>typeof name==='string'
+      &&name.trim()?'name:'+name.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():''),
+  ].filter(Boolean);
+  const other=teamKeys(b);
+  return teamKeys(a).some(key=>other.includes(key));
+}
+
+module.exports={VERSION,selectCoherentPrimary,validCoherentPrimary,conflicts,modelIsFresh,overlapsComboEvent};

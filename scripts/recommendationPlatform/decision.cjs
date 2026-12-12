@@ -7,7 +7,6 @@ const PRIMARY_POLICY = 'coherent-market-primary-v1';
 const LEGACY_PRIMARY_POLICY = 'independent-market-primary-v1';
 const coherentPolicy = require('../../src/services/coherentPrimarySelection.cjs');
 const { COMBO_VERSION, candidatesFor, validCombo } = require('./comboSelections.cjs');
-const { overlapsComboEvent } = require('../../src/services/publishedRecommendationStatus.cjs');
 const FLOORS = Object.freeze({ 2: 2.5, 3: 5 });
 const immutable = value => {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -215,7 +214,7 @@ function chooseCombo(decisions, size, now, {admit=()=>true}={}) {
     if (bound < score - 1e-12) return;
     for (let i=start;i<=candidates.length-need;i++) {
       const next = candidates[i];
-      if (picked.some(({decision:d}) => overlapsComboEvent(d,next.decision))) continue;
+      if (picked.some(({decision:d}) => coherentPolicy.overlapsComboEvent(d,next.decision))) continue;
       visit(i+1,[...picked,next],logp+Math.log(next.selection.modelProbability));
     }
   }
