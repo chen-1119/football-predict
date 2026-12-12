@@ -135,7 +135,8 @@ function coherentHandicapDistribution(homeLambda,awayLambda,line,straight,straig
 function officialHandicapSources(match, now, cutoff) {
   const external=match?.externalSignals?.bookmakerOdds?.hhad;
   const candidates=[
-    {odds:match?.handicapOdds,line:match?.handicapLine,source:match?.handicapOddsSource,at:match?.handicapOddsReceivedAt||match?.handicapOddsObservedAt||match?.handicapOddsUpdatedAt},
+    {odds:match?.handicapOdds,line:match?.handicapLine,source:match?.handicapOddsSource,at:match?.handicapOddsReceivedAt||match?.handicapOddsObservedAt||match?.handicapOddsUpdatedAt,
+      quoteProvenance:match?.handicapQuoteProvenance},
     {odds:external,line:external?.handicapLine,source:external?.source,at:external?.receivedAt||external?.observedAt||external?.updatedAt,
       sourceMatchId:external?.sourceMatchId,eventVersion:external?.eventVersion},
   ];
@@ -149,22 +150,21 @@ function officialHandicapSources(match, now, cutoff) {
       && (row.eventVersion==null||(Number.isFinite(event)&&instant(row.eventVersion)===event));
   });
 }
-function officialHandicapLine(match, now, cutoff) {
-  const rows=officialHandicapSources(match,now,cutoff);
+function officialHandicapLine(rows) {
   const lines=new Set(rows.map(row=>parseLine(row.line)));
-  // A numeric value alone is not authority for an official three-way handicap.
-  // Conflicting current source records must be reconciled before deriving a pick.
   return lines.size===1?[...lines][0]:null;
 }
-function marketFor(match, line, now, cutoff) {
-  const candidates=officialHandicapSources(match,now,cutoff);
-  for(const row of candidates){
-    const rowLine=parseLine(row.line),odds=completeOdds(row.odds),at=instant(row.at);
-    if(rowLine!==line||!odds||!Number.isFinite(at)||at>now||at>=cutoff||now-at>MAX_QUOTE_AGE_MS)continue;
-    if(String(row.source||'')!=='sporttery:HHAD')continue;
-    return {source:String(row.source),handicapLine:line,observedAt:new Date(at).toISOString(),odds,probabilities:devig(odds)};
-  }
-  return null;
+function marketFor(freshRows, line) {
+  const candidates=freshRows
+    .map(row=>({...row,odds:completeOdds(row.odds),atMs:instant(row.at)}))
+    .sort((a,b)=>b.atMs-a.atMs);
+  const latest=candidates[0];
+  if(!latest?.odds||(!latest.quoteProvenance&&candidates.some(row=>row.quoteProvenance))
+    ||candidates.some(row=>row.atMs===latest.atMs
+    && (!row.odds||CODES.some(code=>row.odds[code]!==latest.odds[code]))))return null;
+  const {source,odds,atMs,quoteProvenance}=latest;
+  return {source,handicapLine:line,observedAt:new Date(atMs).toISOString(),odds,probabilities:devig(odds),
+    ...(quoteProvenance?{quoteProvenance:structuredClone(quoteProvenance)}:{})};
 }
 function relation(straightTipCode, line, handicapTipCode) {
   if(straightTipCode==='1'&&line<0)return handicapTipCode==='1'?'home-cover':handicapTipCode==='X'?'home-land-on-line':'home-not-cover';
@@ -174,7 +174,11 @@ function relation(straightTipCode, line, handicapTipCode) {
 }
 function buildHandicapMarginDecision(match, {now,cutoffTime,straightTipCode,calibrationProfile=null}={}) {
   const cutoff=Date.parse(cutoffTime||'');
-  const line=officialHandicapLine(match,now,cutoff);
+  const sources = officialHandicapSources(match, now, cutoff);
+  const fresh = sources.filter(row => now - instant(row.at) <= MAX_QUOTE_AGE_MS);
+  // A known official line can support the score distribution after prices expire.
+  // Only current quotes may supply prices or compete for the primary selection.
+  const line = officialHandicapLine(fresh.length ? fresh : sources);
   const lambda=lambdasFor(match?.probabilityModel);
   if(line===null||!lambda||!Number.isFinite(now)||!Number.isFinite(cutoff)||now>=cutoff)return null;
   const straight=normalizedStraight(match?.probabilityModel?.oneXTwo?.final);
@@ -193,7 +197,7 @@ function buildHandicapMarginDecision(match, {now,cutoffTime,straightTipCode,cali
   const overallTipCode=stableTop(dist.probabilities);
   if(!tipCode||!overallTipCode)return null;
   const favoriteCode=line<0?'1':'2',failCode=line<0?'2':'1';
-  const market=marketFor(match,line,now,cutoff);
+  const market = marketFor(fresh, line);
   const value={
     version:VERSION,...(tied?{tieBreakPolicy:'stable-code-order'}:{}),market:'HHAD',handicapLine:line,handicapLineText:line>0?('+'+line):String(line),
     distributionBasis:DISTRIBUTION_BASIS,scoreSupportPolicy,straightProbabilities:rawDist.straightProbabilities,
@@ -209,7 +213,7 @@ function buildHandicapMarginDecision(match, {now,cutoffTime,straightTipCode,cali
     lambdas:{home:lambda.home,away:lambda.away,source:lambda.source},capturedMass:dist.capturedMass,tailMass:dist.tailMass,straightConditionedMass:dist.conditionedMass,
     marketReference:market?{source:market.source,handicapLine:line,observedAt:market.observedAt,odds:market.odds,probabilities:market.probabilities,
       selectedOdds:market.odds[tipCode],selectedProbability:market.probabilities[tipCode],aligned:topCode(market.probabilities)===tipCode,
-      ...(match.handicapQuoteProvenance?{quoteProvenance:structuredClone(match.handicapQuoteProvenance)}:{})}:null,
+      ...(market.quoteProvenance?{quoteProvenance:market.quoteProvenance}:{})}:null,
     calibration:'unvalidated',historicalCalibration:{version:'handicap-calibration-v2',applied:Boolean(calibration?.applied),profileHash:calibration?.applied?calibration?.profileHash||null:null,key:calibration?.key||null,reason:calibration?.reason||null,weight:calibration?.weight||null,residual:calibration?.residual||null,metrics:calibration?.metrics||null},
   };
   value.inputHash=handicapInputHash(value);return value;

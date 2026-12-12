@@ -3,7 +3,6 @@
 // Inputs are exact existing PostgreSQL raw artifact rows, never public views.
 const p=require('./reviewedAnalysis.cjs');
 const league=require('../../src/services/leagueBaselineRecommendation.cjs');
-const {within}=require('./leagueBaselineRuntime.cjs');
 const {verifyRow}=require('../postgresPrivateModelArtifactStore.cjs');
 const {validDecision}=require('./decision.cjs');
 const result=require('./results.cjs');
@@ -44,19 +43,11 @@ function reviewed(pair,{asOf,trustRegistry}){
   ackAt:ack.createdAt,payloadSha256:saved.payloadSha256,publicationHash:v.record.contentHash}));
 }
 function trained(pair,{asOf,trustRegistry}){
- const saved=verifyRow(pair.recordRow,pair.recordRow?.artifact_key),v=saved.payload,r=v.record;
- const ack=verifyRow(pair.ackRow,saved.artifactKey+'-ack').payload;sealOK(v);sealOK(ack);
- check(v.version==='league-baseline-freeze-v1'&&/^league-forecast-[a-f0-9]{64}$/.test(saved.artifactKey)
-  &&r.id===saved.artifactKey&&league.verify(r,{...v.inputs,trustRegistry}),'LEAGUE_REPLAY');
- check(ack.version==='league-baseline-adoption-ack-v1'&&ack.recordKey===r.id&&ack.recordHash===r.contentHash
-  &&ack.storedSha256===saved.payloadSha256&&ack.modelHash===r.modelHash&&ack.parametersHash===r.parametersHash
-  &&ack.formalEligible===false,'ACK_BINDING');
- within(r,ack.observedAt);check(time(ack.observedAt)>=time(v.storedAt)&&time(ack.observedAt)-time(v.storedAt)<=30000000000n
-  &&time(ack.observedAt)<=time(asOf),'ACK_CLOCK');
+ const {record:r,observedAt,payloadSha256}=league.readAcknowledged(pair,{asOf,trustRegistry});
  // Existing trained direction is explicitly HAD. HHAD comparison is not a pick.
  return [normalize('trained',{...r.forecast.event,market:'HAD',handicapLine:0,tipCode:r.forecast.direction,
   cutoffAt:r.forecast.cutoffAt,modelVersion:r.modelVersion,formalEligible:false},
- {recordId:r.id,recordHash:r.contentHash,publishedAt:r.createdAt,ackAt:ack.observedAt,payloadSha256:saved.payloadSha256})];
+ {recordId:r.id,recordHash:r.contentHash,publishedAt:r.createdAt,ackAt:observedAt,payloadSha256})];
 }
 function old(entry,{asOf}){
  const r=entry.payload;check(validDecision(r)&&time(r.publishedAt)<=time(asOf),'LEGACY_INVALID');

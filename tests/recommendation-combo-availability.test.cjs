@@ -142,3 +142,57 @@ test('combo lane candidate counts and as-of survive frontend normalization', asy
   const p=memoryPorts(),r=createRuntime(p,{validators});await r.publishingCycle();
   const x=parsed(p);assert.equal(x.lanes.combos.candidateCount,3);assert.equal(x.lanes.combos.inputAsOf,new Date(p.now).toISOString());
 });
+test('cached and rebuilt previews expire together on entering the two-hour window',async()=>{
+  const p=memoryPorts(),r=createRuntime(p,{validators});
+  const boundary=Date.parse('2026-09-17T13:00:00Z');
+  p.now=boundary-1;
+  p.current=[match(1,boundary-90*60000,{oddsUpdatedAt:new Date(p.now).toISOString()}),match(2,p.now)];
+  assert.equal((await r.combos()).ok,true);
+  assert.equal((await r.view()).ok,true);
+  const cached=parsed(p);
+  assert.ok(V.comboPreviewForSize(cached,2,p.now));
+  p.now=boundary;
+  assert.equal(V.comboPreviewForSize(cached,2,p.now),undefined);
+  assert.equal((await r.view()).ok,true);
+  assert.deepEqual(p.state.view.previews,[]);
+  assert.deepEqual(p.state.combos,[]);
+});
+
+test('cached previews reject repeated teams even with different spellings',async()=>{
+  const p=memoryPorts(),r=createRuntime(p,{validators});
+  await r.combos();
+  await r.view();
+  const data=parsed(p),pair=V.comboPreviewForSize(data,2,p.now);
+  assert.ok(pair);
+  pair.legs[0].homeTeamName='\uff21  FC';
+  pair.legs[1].awayTeamName='a fc';
+  assert.equal(V.comboPreviewForSize(data,2,p.now),undefined);
+});
+
+test('current signed decisions obey the earlier parent cutoff without rewriting the input',async()=>{
+  const p=memoryPorts(),r=createRuntime(p,{validators});
+  const child={predictionMeta:{cutoffTime:new Date(p.now+600000).toISOString()}};
+  const row=(id,offset)=>match(id,p.now,{predictionMeta:{cutoffTime:new Date(p.now+offset).toISOString()},
+    prospectiveForecastInput:match(id,p.now,child)});
+  const input=[row(1,0),row(2,60000),match(3,p.now)],before=structuredClone(input);
+  p.current=input;
+  assert.equal((await r.combos()).ok,true);
+  assert.deepEqual(p.state.decisions.map(d=>d.sourceMatchId).sort(),['2','3']);
+  assert.equal(p.state.decisions.find(d=>d.sourceMatchId==='2').cutoffTime,new Date(p.now+60000).toISOString());
+  assert.deepEqual(input,before);
+});
+test('a shorter parent deadline cannot reuse the previous signed decision or alter its history',async()=>{
+  const p=memoryPorts(),r=createRuntime(p,{validators});
+  const row=ms=>match(1,p.now,{predictionMeta:{cutoffTime:new Date(p.now+ms).toISOString()},
+    prospectiveForecastInput:match(1,p.now,{predictionMeta:{cutoffTime:new Date(p.now+1800000).toISOString()}})});
+  p.current=[row(1800000),match(2,p.now)];
+  assert.equal((await r.combos()).ok,true);
+  const old=structuredClone(p.state.decisions.find(d=>d.sourceMatchId==='1'));
+  assert.equal(old.cutoffTime,new Date(p.now+1800000).toISOString());
+  p.current=[row(900000),match(2,p.now)];
+  assert.equal((await r.combos()).ok,true);
+  const next=p.state.lanes.combos.previews[0].legs.find(d=>d.sourceMatchId==='1');
+  assert.equal(next.cutoffTime,new Date(p.now+900000).toISOString());
+  assert.notEqual(next.decisionId,old.decisionId);
+  assert.deepEqual(p.state.decisions.find(d=>d.decisionId===old.decisionId),old);
+});

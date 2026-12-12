@@ -1,5 +1,5 @@
 import { parsePublishedReviewCoverage, type PublishedReviewCoverage } from './publishedReviewCoverage.ts';
-import { validCoherentPrimary, type CoherentPrimary } from './coherentPrimarySelection.cjs';
+import { modelIsFresh, overlapsComboEvent, validCoherentPrimary, type CoherentPrimary } from './coherentPrimarySelection.cjs';
 
 export { publicationLifecycle, publicationLifecycleLabel } from './publishedRecommendationStatus.cjs';
 export type Outcome = '1' | 'X' | '2';
@@ -1137,7 +1137,15 @@ export function parseRecommendationCenter(response:unknown):RecommendationCenter
   for(const c of result.previews)for(const leg of c.legs){const same=result.current.find(s=>s.decision.decisionId===leg.decisionId);if(same&&same.decision.recordHash!==leg.recordHash)throw new Error('Conflicting decision payload');}
   return result;
 }
-export function visiblePreview(c:Combo,now:number):boolean{return c.legs.every((l,i)=>{const observedAt=Date.parse(c.selections?.[i].quoteObservedAt??l.quoteObservedAt);return now<Date.parse(l.cutoffTime)&&now>=observedAt&&now-observedAt<=15*60000;});}
+export function visiblePreview(c:Combo,now:number):boolean {
+  return c.legs.every((l,i)=>{
+    const observedAt=Date.parse(c.selections?.[i].quoteObservedAt??l.quoteObservedAt);
+    const kickoff=Date.parse(l.kickoffTime);
+    const quoteFresh=now<Date.parse(l.cutoffTime)&&now>=observedAt&&now-observedAt<=15*60000;
+    return quoteFresh && now<kickoff && modelIsFresh(Date.parse(l.modelGeneratedAt),kickoff,now)
+      && !c.legs.slice(0,i).some(other=>overlapsComboEvent(l,other));
+  });
+}
 
 /** Match identity stays bound to the original decision; display its selected market separately. */
 export function comboLegSelection(c:Combo,index:number){

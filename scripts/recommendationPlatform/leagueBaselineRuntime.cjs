@@ -22,10 +22,11 @@ async function dbNow(c){
   const s=(await c.query("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') AS now")).rows[0]?.now;
   m.check(ns(s)!==null,'DB_CLOCK');return s;
 }
-function within(record,at){m.check(ns(at)>ns(record.createdAt)&&ns(at)<ns(record.forecast.cutoffAt)
-  &&ns(at)-ns(record.createdAt)<60000000000n,'COMMIT_DEADLINE');}
-async function append(pool,record,inputs){
-  m.check(maker.verify(record,inputs),'RECORD_REPLAY');
+const { within } = maker;
+async function append(pool, candidate, sourceInputs) {
+  // Hold the exact snapshot checked here across pool, lock and commit waits.
+  const { record, inputs } = structuredClone({ record: candidate, inputs: sourceInputs });
+  m.check(maker.verify(record, inputs), 'RECORD_REPLAY');
   const key=record.id,ackKey=key+'-ack';
   const stored=await transaction(pool,false,async c=>{
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['football-postgres-projection-sync-v1']);
@@ -38,7 +39,9 @@ async function append(pool,record,inputs){
     const payload=m.seal({version:'league-baseline-freeze-v1',createdAt:record.createdAt,
       record,inputs,storedAt:now});
     const row=await registry.put(c,key,payload,{updatedAt:new Date(now).toISOString()});
-    within(record,await dbNow(c));return {prior:false,row};
+    // put can wait for a row lock. Recheck after the write and before COMMIT.
+    within(record, await dbNow(c));
+    return {prior:false,row};
   });
   if(stored.prior)return {created:false,acknowledged:false,reason:'existing-first-forecast'};
   // ACK is written in a second transaction only after the original COMMIT.
@@ -51,7 +54,10 @@ async function append(pool,record,inputs){
     const ack=m.seal({version:'league-baseline-adoption-ack-v1',createdAt:new Date(observedAt).toISOString(),
       observedAt,recordKey:key,recordHash:record.contentHash,storedSha256:row.payloadSha256,
       modelHash:record.modelHash,parametersHash:record.parametersHash,formalEligible:false});
-    await registry.put(c,ackKey,ack,{updatedAt:ack.createdAt});within(record,await dbNow(c));
+    await registry.put(c,ackKey,ack,{updatedAt:ack.createdAt});
+    const completedAt = await dbNow(c);
+    within(record, completedAt);
+    m.check(ns(completedAt) >= ns(observedAt) && ns(completedAt) - ns(row.payload.storedAt) <= 30000000000n, 'ACK_CLOCK');
   });
   return {created:true,acknowledged:true,modelHash:record.modelHash,parametersHash:record.parametersHash};
 }
@@ -95,19 +101,14 @@ async function projection(c,businessDate,asOf,trustRegistry){
     AND payload->'record'->>'businessDate'=$1 ORDER BY generated_at DESC LIMIT 33`,[businessDate])).rows;
   m.check(rows.length<=32,'PROJECTION_BOUND');let blocked=0;const records=[];
   for(const raw of rows){try{
-    const saved=verifyRow(raw,raw.artifact_key),p=saved.payload,r=p.record;
-    const {contentHash,...body}=p;m.check(contentHash===m.hash(body),'FREEZE_HASH');
-    m.check(r.businessDate===businessDate&&r.id===raw.artifact_key&&maker.verify(r,{...p.inputs,trustRegistry}),'FREEZE_REPLAY');
-    const ackRows=(await c.query(registry.SELECT,[raw.artifact_key+'-ack'])).rows;m.check(ackRows.length===1,'ACK_MISSING');
-    const ack=verifyRow(ackRows[0],raw.artifact_key+'-ack').payload;
-    const {contentHash:ah,...ab}=ack;m.check(ah===m.hash(ab)&&ack.version==='league-baseline-adoption-ack-v1'
-      &&ack.recordKey===r.id&&ack.recordHash===r.contentHash&&ack.storedSha256===saved.payloadSha256
-      &&ack.modelHash===r.modelHash&&ack.parametersHash===r.parametersHash&&ack.formalEligible===false,'ACK_BINDING');
-    within(r,ack.observedAt);m.check(ns(ack.observedAt)>=ns(p.storedAt)&&ns(ack.observedAt)-ns(p.storedAt)<=30000000000n
-      &&ns(ack.observedAt)<=ns(asOf),'ACK_CLOCK');
+    const ackRows = (await c.query(registry.SELECT, [raw.artifact_key + '-ack'])).rows;
+    m.check(ackRows.length === 1, 'ACK_MISSING');
+    const { record: r, observedAt } = maker.readAcknowledged(
+      { recordRow: raw, ackRow: ackRows[0] }, { asOf, trustRegistry });
+    m.check(r.businessDate === businessDate, 'FREEZE_REPLAY');
     records.push(m.seal({version:'league-baseline-direction-view-v1',id:r.id,businessDate:r.businessDate,
       homeTeamName:r.homeTeamName,awayTeamName:r.awayTeamName,event:r.forecast.event,cutoffAt:r.forecast.cutoffAt,
-      createdAt:r.createdAt,commitObservedAt:ack.observedAt,modelVersion:r.modelVersion,modelHash:r.modelHash,
+      createdAt:r.createdAt,commitObservedAt:observedAt,modelVersion:r.modelVersion,modelHash:r.modelHash,
       parametersHash:r.parametersHash,recordHash:r.contentHash,forecastHash:r.forecastHash,
       direction:r.forecast.direction,grid:r.forecast.grid,comparisons:r.comparisons,formalEligible:false}));
   }catch{blocked++;}}

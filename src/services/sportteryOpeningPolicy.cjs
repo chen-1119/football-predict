@@ -34,6 +34,14 @@ function assessPaperOpening(record,asOf){
     const quote=record.markets[market].quote;
     const next=assessQuoteOpening({businessDate,asOf,requestedAt:quote.requestedAt,receivedAt:quote.receivedAt});
     if(!next.eligible)return next;
+    // New paper writes recheck this gate after locks and before each COMMIT.
+    // An additional market can close earlier than the paper primary.
+    if (Object.hasOwn(quote, 'cutoffTime')) {
+      const cutoff = instant(quote.cutoffTime);
+      if (cutoff === null || instant(asOf) >= cutoff) {
+        return { ...result, eligible: false, reason: 'quote-cutoff-crossed-or-invalid' };
+      }
+    }
   }
   if(markets.includes('HHAD')){
     // HHAD uses a calculator price and the separate current event's sale state.

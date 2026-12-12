@@ -82,14 +82,25 @@ function attachProspectiveForecastInputs(matches, freshMatches, now, v3Options =
   });
 }
 function forecastInputFor(match) {
-  if (!match?.prospectiveForecastInput) return match;
+  // Legacy rows can explicitly carry undefined. The current-cycle rejection marker is null.
+  if (match?.prospectiveForecastInput === undefined) return match;
   const input = match.prospectiveForecastInput;
+  if (!input) return null;
   if (identity(input) !== identity(match) || input.id !== match.id || input.status !== match.status
     || input.businessDate !== match.businessDate || input.buyEndTime !== match.buyEndTime
     || exactClock(input.cutoffAt)!==exactClock(match.cutoffAt) || exactClock(input.cutoffTime)!==exactClock(match.cutoffTime)
     || match.resultDisposition === 'VOID' || match.isOnSale === false
     || ['CLOSED', 'SUSPENDED', 'STOPPED'].includes(String(match.saleStatus || '').toUpperCase())) return null;
   if(input.probabilityModel?.inputEvidence!=null&&!validInputEvidence(input.probabilityModel.inputEvidence,input.probabilityModel,input))return null;
+  // Carry the earlier deadline into the signed quote join and the new decision.
+  // Leave the frozen display and the detached model untouched.
+  const parent=match.predictionMeta?.cutoffTime, child=input.predictionMeta?.cutoffTime;
+  if(parent!=null && parent!==''){
+    const {time}=require('./publishedForecastPolicy.cjs');
+    const parentAt=time(parent), childAt=child==null||child===''?Infinity:time(child);
+    if(!Number.isFinite(parentAt)||Number.isNaN(childAt))return null;
+    if(parentAt<childAt)return {...input,predictionMeta:{...input.predictionMeta,cutoffTime:parent}};
+  }
   return input;
 }
 module.exports = { attachProspectiveForecastInputs, forecastInputFor, compactScoreInputs };

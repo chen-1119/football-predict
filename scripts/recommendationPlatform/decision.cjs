@@ -214,7 +214,7 @@ function chooseCombo(decisions, size, now, {admit=()=>true}={}) {
     if (bound < score - 1e-12) return;
     for (let i=start;i<=candidates.length-need;i++) {
       const next = candidates[i];
-      if (picked.some(({decision:d}) => d.sourceMatchId === next.decision.sourceMatchId || [d.homeTeamId,d.awayTeamId].some(t => [next.decision.homeTeamId,next.decision.awayTeamId].includes(t)))) continue;
+      if (picked.some(({decision:d}) => coherentPolicy.overlapsComboEvent(d,next.decision))) continue;
       visit(i+1,[...picked,next],logp+Math.log(next.selection.modelProbability));
     }
   }
@@ -230,7 +230,7 @@ function chooseCombo(decisions, size, now, {admit=()=>true}={}) {
   return immutable(body);
 }
 function freezeCombo(preview, now) {
-  if (!validCombo(preview,{now}) || now < time(preview.freezeAt)) return null;
+  if (!Number.isFinite(now) || !validCombo(preview,{now}) || now < time(preview.freezeAt)) return null;
   const body = { ...preview, frozenAt: new Date(now).toISOString() };
   return immutable({ ...body, recordHash: hash(body) });
 }
