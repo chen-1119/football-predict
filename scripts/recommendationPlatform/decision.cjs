@@ -6,7 +6,8 @@ const VERSION = 'unified-decision-v1';
 const PRIMARY_POLICY = 'coherent-market-primary-v1';
 const LEGACY_PRIMARY_POLICY = 'independent-market-primary-v1';
 const coherentPolicy = require('../../src/services/coherentPrimarySelection.cjs');
-const { COMBO_VERSION, candidatesFor, freshComboModel, validCombo } = require('./comboSelections.cjs');
+const { COMBO_VERSION, candidatesFor, validCombo } = require('./comboSelections.cjs');
+const { overlapsComboEvent } = require('../../src/services/publishedRecommendationStatus.cjs');
 const FLOORS = Object.freeze({ 2: 2.5, 3: 5 });
 const immutable = value => {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -193,17 +194,6 @@ function freezeAt(date, legs) {
   const dow = new Date(midnight + 8*3600000).getUTCDay();
   return Math.min(midnight + ([0,6].includes(dow) ? 22 : 21)*3600000, ...legs.map(l => time(l.cutoffTime) - 5*60000));
 }
-function overlapsComboEvent(a,b){
-  const source = d => String(d.sourceMatchId).trim().replace(/^sporttery_/,'');
-  if(source(a)===source(b))return true;
-  const teamKeys = d => [
-    ...[d.homeTeamId,d.awayTeamId].map(id=>id==null?'':'id:'+String(id).trim()),
-    ...[d.homeTeamName,d.awayTeamName].map(name=>typeof name==='string'
-      &&name.trim()?'name:'+name.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():''),
-  ].filter(Boolean);
-  const other=teamKeys(b);
-  return teamKeys(a).some(key=>other.includes(key));
-}
 function chooseCombo(decisions, size, now, {admit=()=>true}={}) {
   if (!FLOORS[size] || !Number.isFinite(now)) return null;
   const candidates = decisions.flatMap(d => candidatesFor(d,now)).filter(admit)
@@ -241,9 +231,7 @@ function chooseCombo(decisions, size, now, {admit=()=>true}={}) {
   return immutable(body);
 }
 function freezeCombo(preview, now) {
-  if (!validCombo(preview,{now}) || now < time(preview.freezeAt)
-    || preview.legs.some((leg,i) => !freshComboModel(leg,now)
-      || preview.legs.slice(0,i).some(other=>overlapsComboEvent(leg,other)))) return null;
+  if (!Number.isFinite(now) || !validCombo(preview,{now}) || now < time(preview.freezeAt)) return null;
   const body = { ...preview, frozenAt: new Date(now).toISOString() };
   return immutable({ ...body, recordHash: hash(body) });
 }

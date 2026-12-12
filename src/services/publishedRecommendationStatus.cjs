@@ -1,5 +1,23 @@
 'use strict';
 
+// Shared by the candidate builder, live validation and cached browser previews.
+function modelIsFresh(generatedAt, kickoff, now) {
+  const ageLimit = kickoff - now <= 2 * 3600000 ? 3600000 : kickoff - now <= 6 * 3600000 ? 3 * 3600000 : 12 * 3600000;
+  return Number.isFinite(kickoff) && generatedAt <= now && now - generatedAt <= ageLimit;
+}
+
+function overlapsComboEvent(a,b){
+  const source = d => String(d.sourceMatchId).trim().replace(/^sporttery_/,'');
+  if(source(a)===source(b))return true;
+  const teamKeys = d => [
+    ...[d.homeTeamId,d.awayTeamId].map(id=>id==null?'':'id:'+String(id).trim()),
+    ...[d.homeTeamName,d.awayTeamName].map(name=>typeof name==='string'
+      &&name.trim()?'name:'+name.normalize('NFKC').trim().replace(/\s+/g,' ').toLowerCase():''),
+  ].filter(Boolean);
+  const other=teamKeys(b);
+  return teamKeys(a).some(key=>other.includes(key));
+}
+
 // Frozen price arithmetic never promotes a direction into validated advice.
 function selectionPriceStatus(quality){
  if(!quality||quality.expectedValue==null)return 'unknown';
@@ -22,4 +40,4 @@ function publicationLifecycleLabel(status,language){
  return status==='review-only'?(language==='zh'?'已截止 · 仅供复盘':'Cutoff passed · review only')
   :status==='quote-stale'?(language==='zh'?'SP待更新 · 观望':'SP refresh pending · watch'):'';
 }
-module.exports={selectionPriceStatus,selectionReferenceLabel,publicationLifecycle,publicationLifecycleLabel};
+module.exports={modelIsFresh,overlapsComboEvent,selectionPriceStatus,selectionReferenceLabel,publicationLifecycle,publicationLifecycleLabel};

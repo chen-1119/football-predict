@@ -92,6 +92,15 @@ function forecastInputFor(match) {
     || match.resultDisposition === 'VOID' || match.isOnSale === false
     || ['CLOSED', 'SUSPENDED', 'STOPPED'].includes(String(match.saleStatus || '').toUpperCase())) return null;
   if(input.probabilityModel?.inputEvidence!=null&&!validInputEvidence(input.probabilityModel.inputEvidence,input.probabilityModel,input))return null;
+  // Carry the earlier deadline into the signed quote join and the new decision.
+  // Leave the frozen display and the detached model untouched.
+  const parent=match.predictionMeta?.cutoffTime, child=input.predictionMeta?.cutoffTime;
+  if(parent!=null && parent!==''){
+    const {time}=require('./publishedForecastPolicy.cjs');
+    const parentAt=time(parent), childAt=child==null||child===''?Infinity:time(child);
+    if(!Number.isFinite(parentAt)||Number.isNaN(childAt))return null;
+    if(parentAt<childAt)return {...input,predictionMeta:{...input.predictionMeta,cutoffTime:parent}};
+  }
   return input;
 }
 module.exports = { attachProspectiveForecastInputs, forecastInputFor, compactScoreInputs };

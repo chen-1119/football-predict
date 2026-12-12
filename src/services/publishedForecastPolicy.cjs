@@ -1,6 +1,7 @@
 'use strict';
 
 const crypto = require('node:crypto');
+const { modelIsFresh } = require('./publishedRecommendationStatus.cjs');
 const POLICY = 'published-forecast-v1';
 const TRACK = 'published-forecast';
 const CODES = Object.freeze(['1', 'X', '2']);
@@ -41,10 +42,6 @@ function dataPublishable(meta, publication, now) {
     && /^[a-f0-9]{64}$/.test(text(publication?.manifestHash)) && Boolean(text(publication?.generationId))
     && meta?.publication?.manifestHash === publication.manifestHash
     && meta?.publication?.generationId === publication.generationId;
-}
-function modelIsFresh(generatedAt, kickoff, now) {
-  const ageLimit = kickoff - now <= 2 * 3600000 ? 3600000 : kickoff - now <= 6 * 3600000 ? 3 * 3600000 : 12 * 3600000;
-  return Number.isFinite(kickoff) && generatedAt <= now && now - generatedAt <= ageLimit;
 }
 function evaluateForecast(match, { now, publication, trustRegistry } = {}) {
   match = require('./prospectiveForecastInput.cjs').forecastInputFor(match);

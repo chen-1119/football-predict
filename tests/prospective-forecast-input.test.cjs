@@ -74,3 +74,17 @@ test('deadline inheritance cannot mask an earlier or invalid current or retained
  const later={...raw,cutoffAt:'2026-09-17T14:30:00Z',externalSignals:{buyEndTime:old.buyEndTime}};
  assert.equal(enrichRawMatchWithPredictionSnapshot(later,new Map([[fresh.sourceMatchId,old]]),[]).buyEndTime,old.buyEndTime);
 });
+test('a detached model honors both cutoff clocks without changing its frozen parent',()=>{
+  const build=(parent,child)=>attachProspectiveForecastInputs(
+    [{...old,predictionMeta:{cutoffTime:parent}}],
+    [{...fresh,predictionMeta:{cutoffTime:child}}],now)[0];
+  const early='2026-09-17T10:01:00.000Z',late='2026-09-17T10:10:00.000Z';
+  for(const [parent,child] of [[early,late],[late,early],[early,undefined],['2026-09-17 18:01:00',late]]){
+    const row=build(parent,child),before=structuredClone(row);
+    assert.equal(evaluateForecast(row,{now,publication}).candidate?.cutoffTime,early);
+    assert.deepEqual(row,before);
+  }
+  for(const parent of [new Date(now).toISOString(),'invalid']){
+    assert.equal(evaluateForecast(build(parent,late),{now,publication}).eligible,false);
+  }
+});

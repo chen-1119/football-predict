@@ -1,5 +1,6 @@
 'use strict';
 const {hash,time,day,modelIsFresh}=require('../../src/services/publishedForecastPolicy.cjs');
+const {overlapsComboEvent}=require('../../src/services/publishedRecommendationStatus.cjs');
 const {validHandicapMarginDecision,marginDistribution}=require('../../src/services/handicapMarginDecision.cjs');
 const {applyResidual}=require('../../src/services/handicapCalibration.cjs');
 const VERSION='combo-selection-v1',COMBO_VERSION='unified-combo-v3',PREVIOUS_COMBO_VERSION='unified-combo-v2',LEGACY_COMBO_VERSION='unified-combo-v1';
@@ -43,7 +44,7 @@ function validSelection(selection,decision){
 }
 function freshSelection(s,d,now){return Number.isFinite(now)&&d.businessDate===day(now)&&now>=time(d.publishedAt)&&now<Math.min(time(d.cutoffTime),time(d.kickoffTime))&&now>=time(s.quoteObservedAt)&&now-time(s.quoteObservedAt)<=15*60000;}
 function freshComboModel(decision,now){
-  return modelIsFresh(time(decision.modelGeneratedAt),time(decision.kickoffTime),now);
+  return modelIsFresh(time(decision?.modelGeneratedAt),time(decision?.kickoffTime),now);
 }
 function candidatesFor(decision,now){
   if(!freshComboModel(decision,now))return [];
@@ -75,6 +76,10 @@ function validCombo(combo,{frozen=false,now=null}={}){
       ||combo.rankingMethod!==(combo.version===COMBO_VERSION?'sum-log-unconditional-model-probability':'sum-log-unconditional-market-probability')))return false;
     if(combo.legs.some((d,i)=>!freshSelection(selections[i],d,generated)))return false;
     if(now!==null&&combo.legs.some((d,i)=>!freshSelection(selections[i],d,now)))return false;
+    // Only live previews and new freezes re-evaluate the model and team aliases.
+    // Replay must keep the eligibility rules of the archived combo.
+    if(!frozen && now!==null && combo.legs.some((leg,i)=>!freshComboModel(leg,now)
+      || combo.legs.slice(0,i).some(other=>overlapsComboEvent(leg,other))))return false;
     if(frozen){const {recordHash,...body}=combo;const at=time(combo.frozenAt);if(hash(body)!==recordHash||!Number.isFinite(at)||at<generated||at<freeze||combo.legs.some((d,i)=>!freshSelection(selections[i],d,at)))return false;}
     return true;
   }catch{return false;}

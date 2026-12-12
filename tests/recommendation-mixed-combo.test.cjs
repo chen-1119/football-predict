@@ -150,3 +150,44 @@ test('frozen market baseline and daily statistics do not treat pending events as
   const baseline=marketBaseline(rows);assert.equal(baseline.settled,1);assert.equal(baseline.won,1);assert.equal(baseline.pending,1);
   const daily=dailySummary(rows,[]);assert.equal(daily.length,1);assert.equal(daily[0].single.hitRate,1);assert.equal(daily[0].marketBaseline.hitRate,1);
 });
+test('empty candidates cannot displace or abort valid two- and three-leg choices',()=>{
+  const rows=[plain(1),plain(2),plain(3)];
+  for(const empty of [null,undefined]){
+    assert.deepEqual(candidatesFor(empty,NOW),[]);
+    assert.equal(chooseCombo([empty],2,NOW),null);
+    for(const size of [2,3]){
+      const expected=chooseCombo(rows,size,NOW);
+      assert.ok(expected);
+      assert.deepEqual(chooseCombo([empty,rows[0],empty,...rows.slice(1)],size,NOW),expected);
+    }
+  }
+});
+
+test('a live preview expires one millisecond past the model limit without changing frozen results',()=>{
+  const first=decide(match(1,NOW-3600000,{oddsUpdatedAt:new Date(NOW).toISOString()}));
+  const preview=chooseCombo([first,plain(2)],2,NOW);
+  assert.ok(validCombo(preview,{now:NOW}));
+  const frozen=freezeCombo(preview,NOW);
+  assert.ok(frozen);
+  assert.equal(validCombo(preview,{now:NOW+1}),false);
+  assert.equal(freezeCombo(preview,NOW+1),null);
+  assert.equal(validCombo(frozen,{frozen:true}),true);
+  assert.equal(settleCombo(frozen,heads(frozen,[[1,0],[1,0]])).state,'WON');
+});
+
+test('a pre-existing same-team preview cannot be reused but an archived combo still settles',()=>{
+  const first=decide(match(1,NOW,{homeTeamName:'\uff21  FC'}));
+  const second=decide(match(2,NOW,{awayTeamName:'a fc'}));
+  assert.equal(chooseCombo([first,second],2,NOW),null);
+  const preview=legacy(chooseCombo([plain(1),plain(2)],2,NOW));
+  // Recreate a v1 pair produced before team names were normalized.
+  preview.legs=[first,second];
+  preview.decisionIds=preview.legs.map(d=>d.decisionId);
+  preview.id='combo_'+hash([preview.version,preview.businessDate,preview.size,preview.decisionIds]);
+  const body={...preview,frozenAt:new Date(NOW).toISOString()};
+  const archived={...body,recordHash:hash(body)};
+  assert.equal(validCombo(archived,{frozen:true}),true);
+  assert.equal(settleCombo(archived,heads(archived,[[1,0],[1,0]])).state,'WON');
+  assert.equal(validCombo(preview,{now:NOW}),false);
+  assert.equal(freezeCombo(preview,NOW),null);
+});
