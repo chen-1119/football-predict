@@ -154,14 +154,33 @@ function spoolGenerationRows(context, name, limitRows, tempDir, complete = false
       } });
     if (!result.fields.includes("rows")) throw new Error("native projection missing rows array");
     if (!sameSource(fs.lstatSync(sourcePath, { bigint: true }))) throw new Error("native row spool source changed");
+    // The retained ring is immutable after ingestion. Build links only if a
+    // match actually requests its archive. Store slots, never decoded payloads.
+    let firstBySource, nextSlot;
+    const indexSources = () => {
+      firstBySource = new Map();
+      nextSlot = new Int32Array(Math.min(count, limitRows));
+      const start = Math.max(0, count - limitRows);
+      // Prepending in reverse preserves input order, including duplicate rows
+      // and the wrap from slot limitRows - 1 to slot 0.
+      for (let index = count - 1; index >= start; index--) {
+        const slot = index % limitRows;
+        const key = tail[slot].sourceKey;
+        nextSlot[slot] = firstBySource.get(key) ?? -1;
+        firstBySource.set(key, slot);
+      }
+    };
     return { append, read, close, directory, assertSourceUnchanged,
       *rows(tailLimit = limitRows) {
         if (!Number.isSafeInteger(tailLimit) || tailLimit < 1 || tailLimit > limitRows) throw new Error("invalid native row spool tail limit");
         for (let index = Math.max(0, count - tailLimit); index < count; index++) yield read(tail[index % limitRows]);
       },
-      *rowsForSource(sourceKey) { for (let index = Math.max(0, count - limitRows); index < count; index++) {
-        const item = tail[index % limitRows]; if (item.sourceKey === sourceKey) yield read(item);
-      } } };
+      *rowsForSource(sourceKey) {
+        if (!firstBySource) indexSources();
+        for (let slot = firstBySource.get(sourceKey) ?? -1; slot !== -1; slot = nextSlot[slot]) {
+          yield read(tail[slot]);
+        }
+      } };
   } catch (error) { close(); throw error; }
 }
 
