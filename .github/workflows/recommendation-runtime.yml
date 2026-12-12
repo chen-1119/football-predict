@@ -3,6 +3,9 @@ on:
   pull_request:
     paths:
       - '.github/workflows/sync.yml'
+      - '.github/workflows/deploy-cloudflare-sync.yml'
+      - 'scripts/deploySyncWorker.cjs'
+      - 'tests/sync-worker-deploy-target.test.cjs'
       - 'scripts/syncDataBranch.cjs'
       - 'scripts/snapshotTransport.cjs'
       - 'server/streamedJsonObjectArrays.cjs'
@@ -323,8 +326,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '22'
       - run: node --test tests/snapshot-transport.test.cjs tests/sync-data-branch.test.cjs tests/sync-worker-branches.test.cjs
+      - run: node --test tests/sync-worker-deploy-target.test.cjs
 
   verify:
     # The peer-auth fixture starts its own PostgreSQL 16 cluster on the host.
