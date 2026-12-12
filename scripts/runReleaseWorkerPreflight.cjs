@@ -32,12 +32,14 @@ function runLiveWorkerPreflight() {
     const stat=fs.lstatSync(repairFile);assert(stat.isFile()&&!stat.isSymbolicLink()&&stat.nlink===1&&stat.size<=16384);
     const auth=repair.candidateAuthorization(rootDir,JSON.parse(fs.readFileSync(repairFile)));
     source=repair.buildWorkerCodeRepairProbe(auth);
-    if(auth.version==='worker-code-repair-v9' || auth.version==='worker-code-repair-v10' || auth.version==='worker-code-repair-v11' || auth.version==='worker-code-repair-v12' || auth.version==='worker-code-repair-v13' || auth.version==='worker-code-repair-v14') {
+    if(auth.version==='worker-code-repair-v9' || auth.version==='worker-code-repair-v10' || auth.version==='worker-code-repair-v11' || auth.version==='worker-code-repair-v12' || auth.version==='worker-code-repair-v13' || auth.version==='worker-code-repair-v14' || auth.version==='worker-code-repair-v15') {
       // Shared observation only. The actual root entrypoint keeps its original exclusive FD 9.
       args.splice(args.indexOf('/opt/node-v22.22.1/bin/node'),0,
         '/usr/bin/flock','-s','-w','2','/run/lock/football-release.lock');
     }
   }
+  assert(typeof source === 'string' && source.trim() && !source.includes('\0')
+    && encodeURIComponent(source).replace(/%[0-9A-F]{2}/g, 'x').length <= 512 * 1024, 'invalid or oversized worker probe');
   const child = spawnSync('ssh', args, { input: source, encoding: 'utf8',
     windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 });
   assert.ok(!child.error && !child.signal && [0, 1].includes(child.status), 'read-only worker transport unavailable');
