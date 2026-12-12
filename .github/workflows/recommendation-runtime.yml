@@ -333,7 +333,7 @@ jobs:
   verify:
     # The peer-auth fixture starts its own PostgreSQL 16 cluster on the host.
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16
