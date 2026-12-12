@@ -22,6 +22,7 @@ const workflow = fs.readFileSync(path.join(root, '.github/workflows/deploy-cloud
 const workersApi = 'https://api.cloudflare.com/client/v4/accounts/' + account + '/workers/';
 const accountRoute = workersApi + 'subdomain';
 const scriptRoute = workersApi + 'scripts/' + name + '/subdomain';
+const dataRoute = 'https://raw.githubusercontent.com/chen-1119/football-predict/data/public/data/sync-meta.json';
 
 function harness(options = {}) {
   const calls = [];
@@ -36,6 +37,7 @@ function harness(options = {}) {
       if (options.fetch) return options.fetch(url, request);
       if (url === accountRoute) return Response.json({ success: true, result: { subdomain: 'doki981119' } });
       if (url === scriptRoute) return Response.json({ success: true, result: { enabled: true } });
+      if (url === dataRoute) return options.data ? options.data() : Response.json({ updatedAt: '2026-12-12T02:56:33Z' });
       throw new Error('Unexpected URL');
     },
     wrangler: async (args, { env: childEnv, capture }) => {
@@ -68,13 +70,16 @@ test('the read-only check binds the expected host to the explicitly selected acc
   const result = await h.invoke(['check']);
   assert.equal(result.hostname, hostname);
   assert.equal(result.accountId, account);
-  assert.deepEqual(h.calls.map(c => c.type), ['read', 'read']);
-  assert.deepEqual(h.calls.map(c => c.url), [accountRoute, scriptRoute]);
-  for (const { request } of h.calls) {
+  assert.deepEqual(h.calls.map(c => c.url), [accountRoute, scriptRoute, dataRoute]);
+  for (const { request } of h.calls.slice(0, 2)) {
     assert.equal(request.method, 'GET');
     assert.equal(request.redirect, 'error');
     assert.equal(new Headers(request.headers).get('authorization'), 'Bearer ' + token);
   }
+  const dataRequest = h.calls.at(-1).request;
+  assert.equal(dataRequest.redirect, 'error');
+  assert.equal(new Headers(dataRequest.headers).has('authorization'), false);
+  assertPublic(dataRequest);
   assertPublic([result, h.messages]);
 });
 
@@ -83,9 +88,11 @@ test('each permitted write verifies the account and passes the same identity and
     await t.test(argv.join(' '), async () => {
       const h = harness();
       const result = await h.invoke(argv);
-      assert.deepEqual(h.calls.map(c => c.type), ['read', 'read', 'write']);
-      const [first, second, write] = h.calls;
-      assert.deepEqual([first.url, second.url], [accountRoute, scriptRoute]);
+      const reads = argv[0] === 'deploy' ? [accountRoute, scriptRoute, dataRoute] : [accountRoute, scriptRoute];
+      assert.deepEqual(h.calls.slice(0, -1).map(c => c.url), reads);
+      const second = h.calls[1];
+      const write = h.calls.at(-1);
+      assert.equal(write.type, 'write');
       assert.equal(new Headers(second.request.headers).get('authorization'), 'Bearer ' + token);
       assert.equal(write.env.CLOUDFLARE_ACCOUNT_ID, account);
       assert.equal(write.env.CLOUDFLARE_API_TOKEN, token);
@@ -99,6 +106,25 @@ test('each permitted write verifies the account and passes the same identity and
       assert.equal(opt('--name'), name);
       assert.equal(path.normalize(opt('--config')), configPath);
       assertPublic([write.args, result, h.messages]);
+    });
+  }
+});
+
+test('missing or unusable published metadata stops the deployment before upload', async t => {
+  const failures = {
+    'data not published': () => new Response(diagnostic, { status: 404 }),
+    'invalid JSON': () => new Response(diagnostic),
+    'missing publication time': () => Response.json({}),
+    'bad timestamp': () => Response.json({ updatedAt: 'invalid' }),
+    'request failed': () => { throw new Error(diagnostic); },
+  };
+  for (const [label, data] of Object.entries(failures)) {
+    await t.test(label, async () => {
+      for (const action of ['check', 'deploy']) {
+        const h = harness({ data });
+        await rejectsWithoutWrite(h, [action]);
+        assert.deepEqual(h.calls.map(c => c.url), [accountRoute, scriptRoute, dataRoute]);
+      }
     });
   }
 });
@@ -157,12 +183,25 @@ test('callers cannot redirect a deploy or secret write using extra arguments', a
 test('configuration drift cannot direct the verified credential to another resource', async t => {
   for (const [label, override] of Object.entries({
     'worker name': { name: 'different-worker' },
+    'entry point': { main: 'src/other.js' },
     'mismatched account': { account_id: otherAccount },
     'disabled workers.dev': { workers_dev: false },
     'custom routes': { routes: ['unrelated.example/*'] },
     'named environment': { env: { another: { name: 'different-worker' } } },
   })) {
     await t.test(label, () => rejectsWithoutWrite(harness({ config: { ...config, ...override } }), ['deploy']));
+  }
+});
+
+test('wrong GitHub bindings fail before requesting Cloudflare credentials', async () => {
+  for (const [key, value] of Object.entries({
+    GITHUB_OWNER: 'other', GITHUB_REPO: 'another-repository', GITHUB_WORKFLOW_ID: 'other.yml',
+    GITHUB_REF: 'data', GITHUB_DATA_REF: 'main',
+  })) {
+    const vars = { ...config.vars, [key]: value };
+    const h = harness({ env: {}, config: { ...config, vars } });
+    await rejectsWithoutWrite(h, ['deploy']);
+    assert.deepEqual(h.calls, [], key);
   }
 });
 
@@ -177,8 +216,10 @@ test('local OAuth discovery checks the selected account and reuses that credenti
   const result = await h.invoke(['deploy']);
   const authReads = h.calls.filter(c => c.type === 'auth');
   assert.equal(authReads.length, 2);
-  assert.deepEqual(h.calls.filter(c => c.type === 'read').map(c => c.url), [accountRoute, scriptRoute]);
-  assert.equal(new Headers(h.calls.at(-2).request.headers).get('authorization'), 'Bearer ' + token);
+  const reads = h.calls.filter(c => c.type === 'read');
+  assert.deepEqual(reads.map(c => c.url), [accountRoute, scriptRoute, dataRoute]);
+  assert.equal(new Headers(reads[1].request.headers).get('authorization'), 'Bearer ' + token);
+  assertPublic(reads[2].request);
   assert.equal(h.calls.at(-1).type, 'write');
   assert.equal(h.calls.at(-1).env.CLOUDFLARE_ACCOUNT_ID, account);
   assert.equal(h.calls.at(-1).env.CLOUDFLARE_API_TOKEN, token);
@@ -213,17 +254,52 @@ test('local and CI writes enter through the same checked deployment command', ()
   assert.doesNotMatch(workflow, /\bwrangler\s+(?:deploy|secret\s+put)\b/);
 });
 
-test('the actual workflow shell fails for each missing required secret or incomplete optional pair', t => {
+function workflowShell(t, stepName) {
   let bash = 'bash';
   if (process.platform === 'win32') {
     const gitExec = execFileSync('git', ['--exec-path'], { encoding: 'utf8' }).trim();
     bash = path.resolve(gitExec, '../../../bin/bash.exe');
     if (!fs.existsSync(bash)) return t.skip('Git Bash is unavailable on this Windows host');
   }
-  const step = workflow.split('      - name: Validate Required Secrets\n')[1]?.split('\n      - ')[0];
-  const match = step && /\n        run: \|\n([\s\S]+)$/.exec(step);
-  assert.ok(match, 'could not find the Validate Required Secrets shell script');
+  const step = workflow.split('      - name: ' + stepName + '\n')[1]?.split('\n      - ')[0];
+  const match = step && /^        run: \|\n([\s\S]+)/m.exec(step);
+  assert.ok(match, 'could not find shell script for ' + stepName);
   const script = match[1].replace(/^ {10}/gm, '');
+  return (input, cwd) => {
+    const env = { PATH: process.env.PATH, ...input };
+    if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
+    const child = spawnSync(bash, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
+      cwd, env, encoding: 'utf8', timeout: 10000,
+    });
+    assert.ifError(child.error);
+    return child;
+  };
+}
+
+test('the workflow accepts only upstream main before checking out the dispatched commit', t => {
+  const runStep = workflowShell(t, 'Validate deployment source');
+  if (!runStep) return;
+  const checkout = workflow.split('      - name: Checkout Code\n')[1]?.split('\n      - ')[0];
+  assert.ok(workflow.indexOf('name: Validate deployment source') < workflow.indexOf('name: Checkout Code'));
+  assert.ok(checkout?.includes('ref: ${{ github.sha }}'));
+  assert.ok(checkout.includes('persist-credentials: false'));
+  const repo = 'chen-1119/football-predict';
+  for (const [repository, ref, status] of [
+    [repo, 'refs/heads/main', 0],
+    [repo, 'refs/heads/data', 1],
+    [repo, 'refs/heads/feature', 1],
+    [repo, 'refs/tags/main', 1],
+    ['other/football-predict', 'refs/heads/main', 1],
+    [repo, '', 1],
+  ]) {
+    const child = runStep({ GITHUB_REPOSITORY: repository, GITHUB_REF: ref });
+    assert.equal(child.status, status, repository + ' ' + ref);
+  }
+});
+
+test('the actual workflow shell fails for each missing required secret or incomplete optional pair', t => {
+  const runStep = workflowShell(t, 'Validate Required Secrets');
+  if (!runStep) return;
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-target-inputs-'));
   t.after(() => fs.rmSync(scratch, { recursive: true, force: true }));
   const required = ['CLOUDFLARE_API_TOKEN', 'CLOUDFLARE_ACCOUNT_ID', 'SYNC_WORKER_GITHUB_TOKEN'];
@@ -236,13 +312,9 @@ test('the actual workflow shell fails for each missing required secret or incomp
   ];
   for (const [i, scenario] of cases.entries()) {
     const receipt = 'output-' + i;
-    const env = { GITHUB_OUTPUT: receipt, PATH: process.env.PATH };
-    if (process.env.SystemRoot) env.SystemRoot = process.env.SystemRoot;
+    const env = { GITHUB_OUTPUT: receipt };
     for (const key of scenario.supplied) env[key] = token;
-    const child = spawnSync(bash, ['--noprofile', '--norc', '-eo', 'pipefail', '-c', script], {
-      cwd: scratch, env, encoding: 'utf8', timeout: 10000,
-    });
-    assert.ifError(child.error);
+    const child = runStep(env, scratch);
     assertPublic(child.stdout + child.stderr);
     if (scenario.ok) {
       assert.equal(child.status, 0, child.stderr);

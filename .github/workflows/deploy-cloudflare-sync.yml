@@ -11,8 +11,18 @@ jobs:
       run:
         shell: bash
     steps:
+      - name: Validate deployment source
+        run: |
+          if [[ "$GITHUB_REPOSITORY" != "chen-1119/football-predict" || "$GITHUB_REF" != "refs/heads/main" ]]; then
+            echo "Production deployments require the main branch of chen-1119/football-predict." >&2
+            exit 1
+          fi
+
       - name: Checkout Code
         uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Setup Node.js
         uses: actions/setup-node@v4

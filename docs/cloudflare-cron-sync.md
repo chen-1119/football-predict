@@ -52,7 +52,7 @@ Add these in GitHub repository settings before running
 
 After the first successful publication to `data`, open GitHub Actions and
 run **Deploy Cloudflare Sync Worker** on `main`. The workflow checks the
-required configuration before installing project dependencies. Both deployment
+repository and branch before checking out the triggering commit. Both deployment
 and secret uploads verify the account subdomain and the active route for
 `football-predict-sync-trigger.doki981119.workers.dev`. Deployment preserves
 existing dashboard variables that are absent from the configuration. Confirm
@@ -69,6 +69,12 @@ in the environment. If you need to sign in locally, run
 npm run cf:sync:check
 npm run cf:sync:deploy
 ```
+
+Both commands check the Worker entry point, the `main` workflow target and
+the `data` source. They read the public sync metadata directly from GitHub
+and require a valid publication time. If the read fails, inspect the latest
+sync run and retry once the metadata is available. After deployment, compare
+the live Worker's metadata with the published commit to verify the switch.
 
 To provision a Worker binding, run `npm run cf:sync:secret -- GITHUB_TOKEN`
 and enter the value at Wrangler's prompt. The command also accepts a value

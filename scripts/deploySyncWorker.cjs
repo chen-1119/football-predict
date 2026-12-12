@@ -7,6 +7,13 @@ const path = require('node:path');
 
 const WORKER_NAME = 'football-predict-sync-trigger';
 const EXPECTED_HOST = 'football-predict-sync-trigger.doki981119.workers.dev';
+const SYNC_TARGET = {
+  GITHUB_OWNER: 'chen-1119',
+  GITHUB_REPO: 'football-predict',
+  GITHUB_WORKFLOW_ID: 'sync.yml',
+  GITHUB_REF: 'main',
+  GITHUB_DATA_REF: 'data',
+};
 const API_BASE = 'https://api.cloudflare.com/client/v4';
 const CONFIG_PATH = path.resolve(__dirname, '../cloudflare/sync-trigger/wrangler.jsonc');
 const SECRET_NAMES = new Set(['GITHUB_TOKEN', 'MANUAL_TRIGGER_TOKEN', 'SPORTTERY_COLLECTOR_PRIVATE_KEY_PKCS8']);
@@ -132,11 +139,35 @@ async function checkHostname(env, fetch) {
   return hostname;
 }
 
+async function checkPublishedData(fetch) {
+  const { GITHUB_OWNER, GITHUB_REPO, GITHUB_DATA_REF } = SYNC_TARGET;
+  const url = `https://raw.githubusercontent.com/${GITHUB_OWNER}/${GITHUB_REPO}/${GITHUB_DATA_REF}/public/data/sync-meta.json`;
+  let meta;
+  try {
+    // Match the Worker's public read without passing Cloudflare credentials to GitHub.
+    const response = await fetch(url, {
+      cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(15000),
+    });
+    if (!response.ok) throw new Error();
+    meta = await response.json();
+  } catch {
+    throw new Error('Cannot read public/data/sync-meta.json from data. Check the latest sync before deploying.');
+  }
+  const times = [meta?.lastAttemptAt, meta?.updatedAt, meta?.capturedAt];
+  if (!times.some(value => typeof value === 'string' && Number.isFinite(Date.parse(value)))) {
+    throw new Error('The data branch has no valid sync publication time.');
+  }
+}
+
 async function run(argv, { env = process.env, wrangler = invokeWrangler, fetch = globalThis.fetch, config, log = console.log } = {}) {
   validateArgs(argv);
   const settings = config === undefined ? readConfig() : config;
-  if (settings?.name !== WORKER_NAME || settings.workers_dev === false || settings.env || settings.route || settings.routes) {
+  if (settings?.name !== WORKER_NAME || settings.main !== 'src/index.js' || settings.workers_dev === false ||
+      settings.env || settings.route || settings.routes) {
     throw new Error(`Sync Worker config must target only ${EXPECTED_HOST}.`);
+  }
+  for (const [key, expected] of Object.entries(SYNC_TARGET)) {
+    if (settings.vars?.[key] !== expected) throw new Error(`Sync Worker requires ${key}=${expected}.`);
   }
   if (env.CLOUDFLARE_ENV || env.WRANGLER_ENV || env.CF_ACCOUNT_ID || env.CF_API_BASE_URL ||
       (env.WRANGLER_API_ENVIRONMENT && env.WRANGLER_API_ENVIRONMENT !== 'production') ||
@@ -150,6 +181,10 @@ async function run(argv, { env = process.env, wrangler = invokeWrangler, fetch =
   }
   const hostname = await checkHostname(childEnv, fetch);
   log(`Verified Cloudflare Worker target ${hostname}.`);
+  if (argv[0] !== 'secret') {
+    await checkPublishedData(fetch);
+    log('Verified public sync metadata on data.');
+  }
   if (argv[0] !== 'check') {
     const command = argv[0] === 'deploy' ? ['deploy', '--keep-vars'] : argv;
     await wrangler([...command, '--name', WORKER_NAME, ...CONFIG_ARGS], { env: childEnv, capture: false });
