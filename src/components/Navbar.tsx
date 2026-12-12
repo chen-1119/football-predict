@@ -75,7 +75,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, openG
     matchAnalysis: { zh: '赛前资料', en: 'Pre-match data' },
     fixtures: { zh: '赛程', en: 'Fixtures' },
     arena: { zh: '策略', en: 'Strategy' },
-    review: { zh: '历史复盘', en: 'History' },
+    review: { zh: '复盘', en: 'Review' },
     more: { zh: '更多', en: 'More' },
     moreMenu: { zh: '更多功能', en: 'More options' },
     tools: { zh: '分析工具', en: 'Analysis tools' },
@@ -113,9 +113,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, openG
   };
 
   const t = (key: keyof typeof translations) => translations[key][language] || '';
-  const activeTab = currentTab === 'detail' ? 'fixtures' : currentTab === 'account' ? 'my' : currentTab;
+  const activeTab = currentTab === 'detail' ? 'fixtures' : ['account', 'auth'].includes(currentTab) ? 'my' : currentTab;
   const toolsActive = currentTab === 'tools' || currentTab === 'generator';
-  const moreActive = toolsActive || currentTab === 'predictions';
+  const moreActive = toolsActive || ['predictions', 'arena', 'leagues'].includes(currentTab);
   const publicationTransition = [
     'generation-sqlite-mismatch',
     'generation-pair-refresh',
@@ -349,8 +349,8 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, openG
                     className={currentTab === 'predictions' ? 'is-active' : undefined} onClick={() => selectFromMenu(() => setCurrentTab('predictions'))}>
                     <ListChecks size={17} /><span>{t('matchAnalysis')}</span>
                   </button>
-                  <button ref={(node) => { menuItemRefs.current[4] = node; }} type="button" role="menuitem" onClick={() => selectFromMenu(() => setCurrentTab('arena'))}><Target size={17}/><span>{t('arena')}</span></button>
-                  <button ref={(node) => { menuItemRefs.current[5] = node; }} type="button" role="menuitem" onClick={() => selectFromMenu(() => setCurrentTab('leagues'))}><Shield size={17}/><span>{t('topLeagues')}</span></button>
+                  <button ref={(node) => { menuItemRefs.current[4] = node; }} type="button" role="menuitem" className={currentTab === 'arena' ? 'is-active' : undefined} onClick={() => selectFromMenu(() => setCurrentTab('arena'))}><Target size={17}/><span>{t('arena')}</span></button>
+                  <button ref={(node) => { menuItemRefs.current[5] = node; }} type="button" role="menuitem" className={currentTab === 'leagues' ? 'is-active' : undefined} onClick={() => selectFromMenu(() => setCurrentTab('leagues'))}><Shield size={17}/><span>{t('topLeagues')}</span></button>
                   {currentUser && <button ref={(node) => { menuItemRefs.current[6] = node; }} type="button" role="menuitem" className="is-danger"
                     onClick={() => selectFromMenu(logout)}><LogOut size={17} /><span>{t('logout')}</span></button>}
                 </div>
@@ -358,7 +358,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, openG
             </div>
 
             {!currentUser && (
-              <button type="button" className="app-account-button" onClick={() => setCurrentTab('auth')}>
+              <button type="button" className="app-account-button" aria-label={t('login')} onClick={() => setCurrentTab('auth')}>
                 <UserIcon size={16} /><span>{t('login')}</span>
               </button>
             )}

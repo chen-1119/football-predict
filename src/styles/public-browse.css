@@ -641,3 +641,280 @@ a.public-matchup:hover strong {
     flex-direction: column;
   }
 }
+
+/* Keep fixture data and the current issue visible before secondary links. */
+.public-matchday {
+  gap: 14px;
+  grid-template-columns: minmax(0, 1fr);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.public-heading.public-section-title {
+  margin: 0;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+}
+
+.public-heading h1 {
+  margin: 0;
+  font-size: clamp(21px, 2.6vw, 28px);
+  line-height: 1.35;
+  letter-spacing: -.02em;
+}
+
+.public-heading small,
+.public-count,
+.public-combos summary {
+  font-size: 12px;
+  color: var(--shell-text-secondary, #52636e);
+}
+
+.public-heading button {
+  flex: none;
+  min-height: 42px;
+  padding: 7px 10px;
+}
+
+.public-mode {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: stretch;
+  padding: 4px;
+  gap: 4px;
+  background: #e4eeeb;
+  border-radius: 14px;
+}
+
+.public-mode > strong,
+.public-mode a {
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-weight: 700;
+  line-height: 1.35;
+  text-decoration: none;
+  color: var(--shell-text, #182b34);
+  border-radius: 10px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.public-mode > strong {
+  background: var(--shell-green, #087f67);
+  color: #fff;
+}
+
+.public-mode a:hover {
+  background: var(--shell-surface, white);
+}
+
+.public-mode span,
+.public-show-all {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.public-mode small {
+  color: var(--shell-text-secondary, #52636e);
+  font-weight: 500;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.public-combos summary {
+  width: fit-content;
+  cursor: pointer;
+  padding: 7px 2px 0;
+  min-height: 30px;
+}
+
+.public-combos summary:focus-visible {
+  outline: 2px solid var(--shell-green, #087f67);
+  outline-offset: 3px;
+}
+
+.public-combos .public-caption {
+  margin: 6px 0;
+}
+
+.public-matchday .public-filters {
+  gap: 10px;
+  margin: 0 0 10px;
+}
+
+.public-matchday .public-filters label {
+  min-height: 44px;
+  min-width: 0;
+  padding: 3px 10px;
+  gap: 6px;
+}
+
+.public-matchday .public-search-clear {
+  height: 36px;
+  width: 36px;
+}
+
+.public-matchday .public-filters span,
+.public-matchday .public-filters svg {
+  flex-shrink: 0;
+}
+
+.public-count {
+  margin: 0 0 8px;
+}
+
+.public-matchday .public-grid {
+  gap: 12px;
+}
+
+.public-matchday .public-grid .public-fixture {
+  padding: 12px 16px 9px;
+}
+
+.public-matchday .public-fixture-meta {
+  font-size: 12px;
+  color: var(--shell-text-secondary, #52636e);
+}
+
+.public-matchday time {
+  color: var(--shell-green, #087f67);
+  font-weight: 700;
+  flex: none;
+  font-size: 13px;
+}
+
+.public-matchday a.public-matchup {
+  min-height: 52px;
+  padding: 6px 4px;
+  margin: 0 -4px;
+  grid-template-columns: minmax(0,1fr) auto minmax(0,1fr);
+}
+
+.public-matchday a.public-matchup > span {
+  gap: 6px;
+  flex-direction: row;
+}
+
+.public-matchday .public-odds {
+  padding: 7px 4px;
+}
+
+.public-matchday .public-odds > span {
+  color: var(--shell-text-secondary, #52636e);
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.public-matchday .public-quote-note {
+  line-height: 1.5;
+  margin: 6px 0 0;
+}
+
+.public-matchday .public-fixture footer {
+  border: 0;
+  padding: 0;
+  margin-top: 3px;
+  color: var(--shell-text-secondary, #52636e);
+}
+
+.public-matchday .account-follow {
+  min-height: 40px;
+}
+
+.public-show-all {
+  width: 100%;
+  margin-top: 8px;
+  min-height: 44px;
+  text-decoration: none;
+  font-weight: 700;
+  color: var(--shell-green, #087f67);
+  background: var(--shell-green-soft, #e7f5ef);
+  border-radius: 10px;
+}
+
+.public-show-all:hover {
+  text-decoration: underline;
+}
+
+.public-access {
+  max-width: 780px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.public-matchday .public-back {
+  min-height: 42px;
+  width: fit-content;
+}
+
+.public-matchday .public-history-tracks {
+  gap: 10px;
+}
+
+.public-matchday .public-history-tracks p:first-of-type {
+  font-weight: 700;
+  color: var(--shell-text, #182b34);
+  font-size: 15px;
+}
+
+@media (max-width: 700px) {
+  .public-matchday {
+    gap: 10px;
+  }
+
+  .public-mode a {
+    flex-direction: column;
+    gap: 0;
+  }
+
+  .public-matchday .public-filters .public-search {
+    flex: 1 1 162px;
+    min-width: 0;
+  }
+
+  .public-matchday .public-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+
+  .public-matchday .public-grid .public-fixture {
+    padding: 9px 12px 7px;
+  }
+
+  .public-matchday a.public-matchup {
+    min-height: 46px;
+  }
+
+  .public-matchday a.public-matchup strong {
+    font-size: 15px;
+    line-height: 1.35;
+  }
+
+  .public-matchday .public-history-tracks article {
+    padding: 14px;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    column-gap: 7px;
+  }
+
+  .public-matchday .public-history-tracks h3,
+  .public-matchday .public-history-tracks strong {
+    margin: 0;
+  }
+
+  .public-matchday .public-history-tracks strong {
+    font-size: 22px;
+  }
+
+  .public-matchday .public-history-tracks p {
+    flex-basis: 100%;
+  }
+}

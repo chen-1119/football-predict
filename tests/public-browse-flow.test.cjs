@@ -23,6 +23,40 @@ async function harness({data=overview(),failure=false,matchId,route={pathname:'/
 }
 const cards=t=>nodes(t,n=>n.type==='article'&&n.props.className==='public-fixture');
 
+test('today previews the first four kickoffs and searches all fixtures for the issue', async () => {
+ const data = overview();
+ data.matches = [6, 2, 3, 4, 5, 1].map(n => ({
+  ...fixtures[0],
+  id: 'id' + n,
+  homeTeamName: '球队' + n,
+  kickoffTime: `2026-09-22T0${n}:00:00Z`,
+ }));
+ const user = await harness({data, route:{pathname:'/best', search:'', hash:'', state:null}});
+ const today = user.render();
+ assert.equal(cards(today).length, 4);
+ assert.match(words(cards(today)[0]), /球队1/);
+ assert.match(words(cards(today)[3]), /球队4/);
+ assert(nodes(today, n => n.type === 'a' && n.props.to === '/fixtures?date=2026-09-22').length);
+ nodes(today, n => n.type === 'input')[0].props.onChange({target:{value:'球队6'}});
+ const results = user.render();
+ assert.equal(cards(results).length, 1);
+ assert.match(words(cards(results)[0]), /球队6/);
+ const all = nodes(results, n => n.type === 'a' && n.props.to.startsWith('/fixtures?'))[0];
+ assert.equal(new URLSearchParams(all.props.to.split('?')[1]).get('q'), '球队6');
+ user.unmount();
+});
+
+test('guest detail has a static matchup and returns to the filtered fixture list', async () => {
+ const fromPath = '/fixtures?date=2026-09-22&q=Arsenal';
+ const route = {pathname:'/match/sporttery_a', search:'', hash:'', state:{fromPath}};
+ const user = await harness({matchId:'sporttery_a', route});
+ const detail = user.render();
+ assert.equal(nodes(detail, n => n.type === 'a' && n.props.to === route.pathname).length, 0);
+ assert.match(words(cards(detail)[0]), /阿森纳VS切尔西/);
+ assert.equal(nodes(detail, n => n.props?.className === 'public-back')[0].props.to, fromPath);
+ user.unmount();
+});
+
 test('public schedule preserves stopped sale state and detail has its own stale clock',async()=>{
  const data=overview();data.matches[0].saleState='closed';
  const list=await harness({data});assert.match(words(list.render()),/官方当前停售/);
