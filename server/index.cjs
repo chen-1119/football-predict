@@ -68,6 +68,7 @@ const {
   readPostgresPredictionSnapshotRows,
   readPostgresPublicReferenceEvidence,
   readPostgresPublicationIdentity,
+  readPostgresTransitionStatus,
   readPostgresTransitionMatches,
 } = require("./postgresProjectionStore.cjs");
 const {
@@ -2171,6 +2172,7 @@ const clearApiReadCaches = () => {
   sourceHealthCache = null;
   sourceHealthCacheGeneration += 1;
   publicV1HealthCache = null;
+  publicV1HealthFailure = null;
   publicV1HealthCacheGeneration += 1;
   v1ListPayloadCacheGeneration += 1;
   v1CurrentPayloadCache.clear();
@@ -4364,14 +4366,14 @@ const getCachedPostgresReadStatus = async (meta = null, publicationIdentity = nu
 // into a retryable transition. Neither path may return rows or recommendations
 // until the worker has paired the committed generation and the read model.
 let transitionStatusInflight = null;
-const rejectPublicationRead = async (error, base, meta) => {
+const rejectPublicationRead = async (error, base) => {
   const observed = error?.mismatchedPublication;
   if (!storageMode.postgresOnly || !observed || error.code !== "POSTGRES_REQUIRED_READ_UNAVAILABLE"
     || !activeProjectionIdentityComplete(base?.identity) || base !== basePublicationCache?.publication
     || sqlitePublicationMatches(observed, base.identity)) throw error;
   // Do not reuse the normal status cache: its counts may predate the commit.
   if (transitionStatusInflight?.base !== base) {
-    const pending = getPostgresReadStatus(meta, base.identity).finally(() => {
+    const pending = readPostgresTransitionStatus(postgresPool, base.identity, observed).finally(() => {
       if (transitionStatusInflight?.pending === pending) transitionStatusInflight = null;
     });
     transitionStatusInflight = { base, pending };
@@ -7580,7 +7582,7 @@ const getPublicV1HealthBase = async () => {
     readJsonFile(syncWorkerStatusPath, null),
     modelEvaluationPromise,
     readPublicationFastResultReceiptState(basePublication)
-      .catch(error => rejectPublicationRead(error, basePublication, meta)),
+      .catch(error => rejectPublicationRead(error, basePublication)),
   ]);
   const fastResultIntegrity = compactFastResultIntegrityState(fastResultIntegrityRaw);
   const syncWorkerStatus = syncWorkerRuntimeStatus(rawSyncWorkerStatus);
@@ -8763,8 +8765,8 @@ const getPublicV1Health = async () => {
   }
 
   const promise = buildPublicV1Health().then((value) => {
-    publicV1HealthFailure = null;
     if (publicV1HealthCacheGeneration === generation) {
+      publicV1HealthFailure = null;
       publicV1HealthCache = { createdAt: Date.now(), value };
     }
     return value;
@@ -11052,7 +11054,7 @@ const buildV1CurrentPayload = async (url) => {
           publicationIdentity: basePublication.identity,
           recommendationAuthorityPolicy: currentRecommendationPolicy,
         }).catch(error => {
-          if (storageMode.postgresOnly) return rejectPublicationRead(error, basePublication, meta);
+          if (storageMode.postgresOnly) return rejectPublicationRead(error, basePublication);
           if (currentRecommendationPolicy) throw error;
           return { available: false, currentRows: [], transitionRows: [] };
         })

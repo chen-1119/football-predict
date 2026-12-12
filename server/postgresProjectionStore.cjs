@@ -136,6 +136,34 @@ const readPostgresPublicationIdentity = async (pool) => {
   }
 };
 
+// A transition does not need an inventory of odds, prediction, source or
+// model archives. Read only the two visible counts in a new read-only
+// snapshot, tied to the exact generation observed by the first transaction.
+const readPostgresTransitionStatus = async (pool, baseIdentity, observed) => {
+  if (!baseIdentity || observed?.mode !== "active-generation"
+    || sqlitePublicationMatches(observed, baseIdentity)) return null;
+  const snapshot = await withReadSnapshot(pool, observed, async client => {
+    const result = await client.query(`
+      SELECT COUNT(*) FILTER (WHERE dataset = 'current')::bigint AS current_matches,
+             COUNT(*) FILTER (WHERE dataset = 'history')::bigint AS history_matches,
+             (SELECT value FROM football.projection_meta WHERE key = 'sync_meta_updated_at') AS sync_time
+      FROM football.match_snapshots
+      WHERE dataset IN ('current', 'history')
+    `);
+    return result.rows[0];
+  });
+  const row = snapshot.value;
+  if (!snapshot.available || row?.current_matches == null || row.history_matches == null) return null;
+  return {
+    available: true,
+    baseReady: false,
+    baseBlockedReason: "postgres-generation-mismatch",
+    publication: snapshot.publication,
+    syncMetaUpdatedAt: row.sync_time || null,
+    counts: { currentMatches: Number(row.current_matches), historyMatches: Number(row.history_matches) },
+  };
+};
+
 const getPostgresProjectionStatus = async (pool, options = {}) => {
   const startedAt = Date.now();
   try {
@@ -612,5 +640,6 @@ module.exports = {
   readPostgresOddsHistoryRows,
   readPostgresPredictionSnapshotRows,
   readPostgresPublicationIdentity,
+  readPostgresTransitionStatus,
   readPostgresTransitionMatches,
 };

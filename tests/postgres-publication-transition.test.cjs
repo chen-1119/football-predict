@@ -6,7 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const policy = require('../server/publicationRefreshPolicy.cjs');
 const { sqlitePublicationMatches } = require('../server/dataGenerationBundle.cjs');
-const { readPostgresFastResultReceiptState } = require('../server/postgresProjectionStore.cjs');
+const { readPostgresFastResultReceiptState, readPostgresTransitionStatus } = require('../server/postgresProjectionStore.cjs');
 const source = name => fs.readFileSync(path.join(__dirname, '../server', name + '.cjs'), 'utf8');
 const server = source('index');
 function between(start, end) {
@@ -51,24 +51,48 @@ async function receiptFailure({ queryError = false, published = next } = {}) {
   }
 }
 
+test('transition counts use the exact committed identity and do not scan unrelated archives', async () => {
+  let pg = next;
+  const commands = [];
+  const client = { query: async sql => {
+    commands.push(sql.trim().split(/\s/)[0]);
+    assert.doesNotMatch(sql, /odds_snapshots|prediction_snapshots|source_snapshots|private_model_artifacts/);
+    if (sql.includes('match_snapshots')) {
+      return { rows: [{ current_matches: '42', history_matches: '2127', sync_time: next.committedAt }] };
+    }
+    const meta = { data_publication_mode: pg.mode, data_generation_id: pg.generationId,
+      manifest_hash: pg.manifestHash, data_generation_source_cycle_id: pg.sourceCycleId, committed_at: pg.committedAt };
+    return { rows: Object.entries(meta).map(([key, value]) => ({ key, value })) };
+  }, release() { commands.push('release'); } };
+  const read = () => readPostgresTransitionStatus({ connect: async () => client }, base.identity, next);
+  const verified = policy.verifiedTransitionStatus(next, await read());
+  assert.deepEqual(verified.counts, status.counts);
+  assert.equal(verified.syncMetaUpdatedAt, next.committedAt);
+  assert.deepEqual(commands, ['BEGIN', 'SELECT', 'SELECT', 'COMMIT', 'release']);
+  pg = identity('c');
+  commands.length = 0;
+  assert.equal(await read().catch(() => null), null);
+  assert.deepEqual(commands, ['BEGIN', 'SELECT', 'ROLLBACK', 'release']);
+});
+
 function classifier(extra = {}) {
   const runtime = {
-    ...policy, sqlitePublicationMatches, storageMode: { postgresOnly: true },
+    ...policy, postgresPool: {}, sqlitePublicationMatches, storageMode: { postgresOnly: true },
     basePublicationCache: { publication: base }, basePublicationRefreshState: {},
     generationPointerToken: () => 'file-token', shuttingDown: false,
     activeProjectionIdentityComplete: x => Boolean(x?.generationId),
-    publicationPairTransitionActive: () => true, getPostgresReadStatus: async () => status,
+    publicationPairTransitionActive: () => true, readPostgresTransitionStatus: async () => status,
     ...extra,
   };
   const reject = vm.runInNewContext(between('let transitionStatusInflight', 'const postgresFreshEnough')
     + '\nrejectPublicationRead', runtime);
-  return async error => reject(error, base, {});
+  return async error => reject(error, base);
 }
 
 test('only an exact mismatch is retryable; fresh counts survive without admitting a recommendation', async () => {
   const original = await receiptFailure();
   let reads = 0, started = false;
-  const reject = classifier({ getPostgresReadStatus: async () => { reads++; return status; },
+  const reject = classifier({ readPostgresTransitionStatus: async () => { reads++; return status; },
     publicationPairTransitionActive: () => started, scheduleBasePublicationRefresh: () => { started = true; } });
   const failures = await Promise.allSettled([reject(original), reject(original)]);
   assert.equal(reads, 1);
@@ -86,7 +110,7 @@ test('only an exact mismatch is retryable; fresh counts survive without admittin
     assert.equal(health.storage.postgres.database, undefined);
   }
   assert.match(server, /readPublicationFastResultReceiptState\(basePublication\)\s*\.catch\(error => rejectPublicationRead/);
-  assert.match(server, /readPostgresCurrentTransitionSnapshot\(postgresPool,[\s\S]{0,450}return rejectPublicationRead\(error, basePublication, meta\)/);
+  assert.match(server, /readPostgresCurrentTransitionSnapshot\(postgresPool,[\s\S]{0,450}return rejectPublicationRead\(error, basePublication\)/);
 });
 
 test('SQL errors, stale status, failed validations, incomplete metadata and changing snapshots stay unavailable', async () => {
@@ -100,18 +124,18 @@ test('SQL errors, stale status, failed validations, incomplete metadata and chan
     { counts: { currentMatches: -1, historyMatches: 0 } },
     ...Object.keys(next).map(k => ({ publication: { ...next, [k]: null } })),
   ]) {
-    await assert.rejects(classifier({ getPostgresReadStatus: async () => ({ ...status, ...change }) })(error), e => e === error);
+    await assert.rejects(classifier({ readPostgresTransitionStatus: async () => ({ ...status, ...change }) })(error), e => e === error);
   }
   for (const branch of [{ shuttingDown: true }, { storageMode: { postgresOnly: false } },
     { basePublicationCache: { publication: { identity: next } } },
     { publicationPairTransitionActive: () => false, scheduleBasePublicationRefresh() {} },
     { basePublicationRefreshState: { lastFailedToken: 'file-token' } },
-    { getPostgresReadStatus: async () => { throw Error('database unavailable'); } }]) {
+    { readPostgresTransitionStatus: async () => { throw Error('database unavailable'); } }]) {
     await assert.rejects(classifier(branch)(error), e => e === error);
   }
   for (const patch of [{ sourceCycleId: '' }, { committedAt: 'bad' }, { generationId: 'g-mismatch' }]) {
     const published = { ...next, ...patch }, bad = await receiptFailure({ published });
-    await assert.rejects(classifier({ getPostgresReadStatus: async () => ({ ...status, publication: published }) })(bad), e => e === bad);
+    await assert.rejects(classifier({ readPostgresTransitionStatus: async () => ({ ...status, publication: published }) })(bad), e => e === bad);
   }
 });
 
@@ -135,6 +159,37 @@ test('a database commit wakes an idle native reader even if the raw pointer was 
   pg = next;
   await callback();
   assert.equal(scheduled, 1);
+});
+
+test('publication switch drops completed and pending health failures even inside the retry window', async () => {
+  for (const inflight of [false, true]) {
+    let reject, calls = 0;
+    const good = { ok: true };
+    const runtime = {
+      ...policy, nowIso: () => '2026-12-13T00:00:00.000Z', syncRunning: false,
+      publicV1HealthCache: null, publicV1HealthFailure: null, publicV1HealthInflight: null,
+      publicV1HealthCacheTtlMs: 60_000, publicV1HealthCacheGeneration: 0,
+      sourceHealthCacheGeneration: 0, v1ListPayloadCacheGeneration: 0,
+      v1CurrentPayloadCache: new Map(), v1HistoryPayloadCache: new Map(), v1MatchPayloadCache: new Map(),
+      buildPublicV1Health: () => ++calls === 1
+        ? new Promise((_, fail) => { reject = fail; })
+        : Promise.resolve(good),
+    };
+    const { clear, get } = vm.runInNewContext(between('const clearApiReadCaches =', 'const relayFastResultWatcher =')
+      + between('const getPublicV1Health =', 'const compactMetricSummary =')
+      + '\n({clear:clearApiReadCaches,get:getPublicV1Health})', runtime);
+    const old = get();
+    if (inflight) clear();
+    reject(new Error('previous generation unavailable'));
+    assert.equal((await old).ok, false);
+    if (!inflight) {
+      assert.equal((await get()).ok, false);
+      assert.equal(calls, 1);
+      clear();
+    }
+    assert.equal(await get(), good);
+    assert.equal(calls, 2);
+  }
 });
 
 test('native resolver pairs once, validates semantics, rechecks PostgreSQL, releases on every refusal', async () => {
