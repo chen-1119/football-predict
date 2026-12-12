@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useLayoutEffect, useState, type ReactNode } from 'react';
+import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -212,7 +212,7 @@ function MatchDetailRoute() {
           navigate(-1);
           return;
         }
-        navigate(routeState?.fromPath || '/predictions', { replace: true });
+        navigate(safeAccountReturnTo(routeState?.fromPath, '/fixtures'), { replace: true });
       }}
     />
   );
@@ -301,11 +301,53 @@ function RequireAccess({ children }: { children: ReactNode }) {
   return <>{children}</>;
 }
 
+const cardKeys = ['data-decision-id', 'data-combo-id', 'data-follow-id',
+  'data-official-schedule-event', 'data-official-event-reference', 'data-evening-combo'];
+
+function rememberListPosition(path: string) {
+  const card = document.activeElement?.closest('article');
+  const key = cardKeys.find(name => card?.hasAttribute(name));
+  return {
+    path, scrollY: window.scrollY, offset: card?.getBoundingClientRect().top ?? 0,
+    selector: key && card ? `[${key}="${CSS.escape(card.getAttribute(key)!)}"]` : ''
+  };
+}
+
+// The list and its header arrive independently. Follow the original card while
+// they settle, but stop as soon as the user starts interacting with the page.
+function restoreListPosition(saved: ReturnType<typeof rememberListPosition>) {
+  const main = document.getElementById('main-content');
+  if (!main) return;
+  const restore = () => {
+    const card = saved.selector ? main.querySelector(saved.selector) : null;
+    const target = card ? window.scrollY + card.getBoundingClientRect().top - saved.offset : saved.scrollY;
+    window.scrollTo({ top: Math.max(0, target), behavior: 'instant' });
+  };
+  const observer = new ResizeObserver(restore);
+  const events = ['wheel', 'touchstart', 'pointerdown', 'keydown'];
+  const stop = () => {
+    observer.disconnect();
+    window.clearTimeout(timeout);
+    events.forEach(name => window.removeEventListener(name, stop));
+  };
+  const timeout = window.setTimeout(stop, 8000);
+  events.forEach(name => window.addEventListener(name, stop, {passive:true}));
+  observer.observe(main);
+  restore();
+  return stop;
+}
+
 function RoutedContent() {
   const navigate = useNavigate();
   const location = useLocation();
   const { language } = useApp();
   const [isGlossaryOpen, setIsGlossaryOpen] = useState(false);
+  const returning = useRef<ReturnType<typeof rememberListPosition> | null>(null);
+  const sourcePath = location.pathname.startsWith('/match/')
+    ? safeAccountReturnTo(location.state?.fromPath, '/fixtures').split(/[?#]/)[0]
+    : location.pathname;
+  const listPath = location.pathname + location.search;
+  const rememberPosition = () => { returning.current = rememberListPosition(listPath); };
 
   const routeLabel = (() => {
     if (location.pathname.startsWith('/match/')) return language === 'zh' ? '比赛详情' : 'Match Detail';
@@ -333,11 +375,17 @@ function RoutedContent() {
   }, [routeLabel]);
 
   useLayoutEffect(() => {
-    if (!location.pathname.startsWith('/match/')) return;
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [location.pathname]);
+    if (location.pathname.startsWith('/match/')) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
+      return;
+    }
+    const saved = returning.current;
+    returning.current = null;
+    if (saved?.path === listPath) return restoreListPosition(saved);
+  }, [location.pathname, listPath]);
 
   const selectMatch = (matchId: string) => {
+    if (['/best', '/review', '/betslip'].includes(location.pathname)) rememberPosition();
     try {
       window.sessionStorage.setItem('football.detailNavigationStartedAt', String(Date.now()));
       if (location.pathname === '/predictions' || location.pathname === '/fixtures') {
@@ -371,8 +419,12 @@ function RoutedContent() {
         {routeLabel}
       </div>
       <Navbar
-        currentTab={getTabFromPath(location.pathname)}
-        setCurrentTab={(tab) => navigate(tabPaths[tab] || '/best')}
+        currentTab={getTabFromPath(sourcePath)}
+        setCurrentTab={(tab) => {
+          const next = tabPaths[tab] || '/best';
+          if (next !== listPath) navigate(next === '/auth' ? '/auth?returnTo=' + encodeURIComponent(safeAccountReturnTo(listPath)) : next);
+          window.scrollTo({ top: 0, behavior: 'instant' });
+        }}
         openGlossary={() => setIsGlossaryOpen(true)}
       />
 
@@ -429,7 +481,7 @@ function RoutedContent() {
                 path="/review"
                 element={(
                   <RequireAccess>
-                    <HitAndWin />
+                    <HitAndWin onSelectMatch={selectMatch} />
                   </RequireAccess>
                 )}
               />
@@ -449,7 +501,7 @@ function RoutedContent() {
               <Route path="/codes" element={<AccessCodeAdmin />} />
               <Route path="/account" element={<Account />} />
               <Route path="/account-admin" element={<AccountAdmin />} />
-              <Route path="/following" element={<Following />} />
+              <Route path="/following" element={<Following onOpenMatch={rememberPosition} />} />
               <Route
                 path="/match/:matchId"
                 element={(

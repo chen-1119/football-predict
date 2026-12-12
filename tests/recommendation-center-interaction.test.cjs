@@ -6,7 +6,7 @@ const {makeDecision}=require('../scripts/recommendationPlatform/decision.cjs');
 function compile(file,requireFn){const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require:id=>id.endsWith('/reviewedPresentation')?require('../scripts/lib/loadReviewTsForVerification.cjs')(ts,require.resolve('../src/services/reviewedPresentation.ts')):['./PublishedReviewCoverage','./ReviewedAnalysis','./LeagueBaselineDirections','./DailyBulletinPanel'].includes(id)?compile(require.resolve('../src/components/recommendations/'+id.slice(2)+'.tsx'),requireFn):(id==='./publishedReviewCoverage.ts'||id==='../../services/publishedReviewCoverage')?require('../src/services/publishedReviewCoverage.ts'):id.endsWith('/coherentPrimarySelection.cjs')?require('../src/services/coherentPrimarySelection.cjs'):id.endsWith('/publishedRecommendationStatus.cjs')?require('../src/services/publishedRecommendationStatus.cjs'):requireFn(id),Date,window:{setInterval:()=>0,clearInterval:()=>{},setTimeout:fn=>{fn();return 0;},clearTimeout:()=>{}}});return module.exports;}
 const publishedResults=compile(require.resolve('../src/services/publishedMatchRecommendation.ts'),require);
 function aggregate(rows){const values=rows.map(row=>row.settlement?.state||'PENDING'),count=state=>values.filter(value=>value===state).length;const won=count('WON'),lost=count('LOST'),settled=won+lost;return{published:rows.length,settled,won,lost,pending:count('PENDING'),void:count('VOID'),disputed:count('DISPUTED'),hitRate:settled?won/settled:null};}
-async function harness({missingInputEvidence=false,reviewFailure=false,withHandicap=false,mode='review'}={}){
+async function harness({missingInputEvidence=false,reviewFailure=false,withHandicap=false,mode='review',initialReview,onReviewChange}={}){
   const p=memoryPorts();if(missingInputEvidence)for(const m of p.current){const {version,generatedAt,oneXTwo}=m.probabilityModel;m.probabilityModel={version,generatedAt,oneXTwo};}
   if(withHandicap)p.current[0]={...p.current[0],handicapLine:1,handicapOdds:{odds1:1.65,oddsX:3.8,odds2:4.8},handicapOddsSource:'sporttery:HHAD',handicapOddsUpdatedAt:new Date(p.now).toISOString(),probabilityModel:{...p.current[0].probabilityModel,calculationTrace:{poisson:{lambdas:{home:1.7,away:.8}}}}};
   await createRuntime(p,{validators}).publishingCycle();
@@ -45,7 +45,7 @@ async function harness({missingInputEvidence=false,reviewFailure=false,withHandi
     if(id==='../../services/recommendationCenterView')return view;if(id==='./DualResearchV2')return {DualResearchV2:()=>null};if(id==='lucide-react')return new Proxy({},{get:()=>()=>null});if(id.endsWith('.css'))return {};throw Error(id);
   });
   const expand=node=>Array.isArray(node)?node.map(expand):node&&typeof node==='object'?(typeof node.type==='function'?expand(node.type(node.props)):{...node,props:{...node.props,children:expand(node.props?.children)}}):node;
-  return {data,render(){cursor=0;return expand(component.RecommendationCenter({language:'zh',mode,onSelectMatch:()=>{}}));},renderSettled(){this.render();return this.render();}};
+  return {data,render(){cursor=0;return expand(component.RecommendationCenter({language:'zh',mode,onSelectMatch:()=>{},initialReview,onReviewChange}));},renderSettled(){this.render();return this.render();}};
 }
 function nodes(node,predicate){if(!node||typeof node!=='object')return [];if(Array.isArray(node))return node.flatMap(n=>nodes(n,predicate));return [...(predicate(node)?[node]:[]),...nodes(node.props?.children,predicate)];}
 function words(node){if(node==null||typeof node==='boolean')return '';if(Array.isArray(node))return node.map(words).join('');return typeof node==='object'?words(node.props?.children):String(node);}
@@ -112,6 +112,20 @@ test('current center leaves a missing HHAD primary unresolved beside the recorde
   const card=byClass(ui.render(),'rc-pick')[0],result=nodes(card,node=>node.props?.['data-result-market']==='HHAD')[0];
   assert.match(words(result),/^让球 · 主方向：.*待核$/);assert.doesNotMatch(result.props.className,/rc-state--LOST|rc-state--WON/);
   assert.equal(words(nodes(card,node=>node.props?.['data-companion-result-market']==='HAD')[0]),'胜平负 · 条件分支：未命中');
+});
+
+test('review return loads the selected page and cohort on its first request',async()=>{
+  const initialReview = {kind:'single',historyDay:'2026-10-03',date:'',q:'客队',page:3,
+    state:'WON',market:'ALL',version:'a'.repeat(64)};
+  let latest;
+  const ui = await harness({initialReview,onReviewChange:value=>{latest=value;}});
+  const page = ui.render();
+  assert.match(words(page),/第 3 \/ 3 页/);
+  assert.equal(byClass(page,'rc-pick')[0].props['data-decision-id'],'ui-48');
+  assert.deepEqual({...latest},initialReview);
+  button(page,'上一页').props.onClick();
+  ui.render();
+  assert.deepEqual({...latest},{...initialReview,page:2});
 });
 
 test('review reads real pages of twelve out of sixty-nine without changing aggregate statistics',async()=>{

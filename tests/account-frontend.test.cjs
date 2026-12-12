@@ -92,6 +92,29 @@ test('following reads result tab and search from URL and preserves both through 
  const rows=[{id:'a',matchId:'a',homeTeamName:'目标球队',awayTeamName:'客队',kickoffTime:'2026-09-20T00:00:00Z',decision:null,result:{state:'FINISHED',score:'1-0'}},{id:'b',matchId:'b',homeTeamName:'另一队',awayTeamName:'客队',kickoffTime:'2099-01-01T00:00:00Z',decision:null,result:null}];const route={pathname:'/following',search:'?tab=settled&q=%E7%9B%AE%E6%A0%87',hash:'',state:null};const a={...guest(),user:{id:'u'},following:rows};const u=ui('../src/pages/Following.tsx','Following',a,route);let t=u.render();assert.match(words(t),/目标球队/);assert.doesNotMatch(words(t),/另一队/);assert.equal(nodes(t,n=>n.type==='button'&&n.props['aria-pressed']===true)[0].props.children[0],'已结算');nodes(t,n=>n.type==='input'&&n.props.type==='search')[0].props.onChange({target:{value:'客队'}});assert.match(route.search,/tab=settled/);assert.match(route.search,/q=/);
  const anonymous=ui('../src/pages/Following.tsx','Following',guest(),route);const login=nodes(anonymous.render(),n=>n.type==='a')[0];assert.equal(new URLSearchParams(login.props.to.split('?')[1]).get('returnTo'),'/following'+route.search);
 });
+test('following restores expanded results and both links retain the same filtered origin',()=>{
+  const following = Array.from({length:14},(_,i)=>({
+    id:'r'+i,matchId:'m'+i,homeTeamName:'Club '+i,awayTeamName:'Away',kickoffTime:'2026-09-20T00:00:00Z',
+    decision:null,result:{state:'FINISHED',score:'1-0'}
+  }));
+  const account = {...guest(),user:{id:'u'},following};
+  const route = {pathname:'/following',search:'?tab=settled&q=Club'};
+  const mount = () => ui('../src/pages/Following.tsx','Following',account,route).render();
+  const first = mount();
+  assert.equal(nodes(first,n=>n.type==='article').length,12);
+  button(first,'再显示 12 场').props.onClick();
+  const restored = mount();
+  assert.equal(nodes(restored,n=>n.type==='article').length,14);
+  const links = nodes(restored,n=>n.type==='a' && n.props.to.startsWith('/match/m13'));
+  assert.deepEqual(links.map(n=>n.props.to),['/match/m13','/match/m13?tab=history']);
+  for (const link of links) {
+    assert.equal(link.props.state.fromPath,'/following?tab=settled&q=Club&limit=24');
+    assert.equal(link.props.state.openedFromList,true);
+  }
+  nodes(restored,n=>n.type==='input'&&n.props.type==='search')[0].props.onChange({target:{value:'Away'}});
+  assert.equal(new URLSearchParams(route.search).has('limit'),false);
+});
+
 test('failed password login keeps anonymous CSRF and password form available for another attempt',async()=>{
  const h=hooks(),requests=[],profile={ok:true,user:null,access:{active:false,kind:null,expiresAt:null,trialAvailable:false},authMethods:{password:true,sms:false},csrfToken:'anon-csrf'};const api=service({fetch:async(url,options)=>{requests.push({url,options});return url.endsWith('/login')?{ok:false,status:401,json:async()=>({ok:false,error:'invalid_credentials'})}:{ok:true,status:200,json:async()=>profile};}});const mod=compile('../src/context/AccountContext.tsx',id=>id==='react'?h.react:id==='react/jsx-runtime'?jsx:id.endsWith('/accountApi')?api:require(id));const render=()=>{h.reset();return mod.AccountProvider({children:null}).props.value;};let c=render();await c.refresh();c=render();await assert.rejects(c.login('person','wrong password'),/账号或密码不正确/);c=render();assert.equal(c.authMethods.password,true);await assert.rejects(c.login('person','another wrong password'));assert.equal(requests.filter(x=>x.url.endsWith('/me')).length,1);assert.equal(requests.at(-1).options.headers['x-csrf-token'],'anon-csrf');
 });
