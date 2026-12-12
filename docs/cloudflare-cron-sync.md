@@ -9,11 +9,10 @@ Flow:
 1. Cloudflare Worker runs every minute for the guarded GitHub scheduler.
 2. Worker checks recent GitHub workflow runs to avoid duplicate dispatches.
 3. Worker calls GitHub `workflow_dispatch` for `.github/workflows/sync.yml`.
-4. GitHub Actions runs `scripts/syncData.cjs`, validates data, commits changed
-   JSON files, and deploys GitHub Pages.
-5. GitHub Pages publishes only the lightweight React shell and allowed runtime
-   metadata. Protected C-end match, odds, history, and model data must be served
-   by the Node `/api/v1/*` service.
+4. GitHub Actions runs the sync code on `main`, validates the results and
+   publishes the generated files to the `data` branch. The Worker reads
+   `public/data/sync-meta.json` from `data`.
+5. The Node `/api/v1/*` service serves protected match, odds, history and model data.
 
 The Worker may expose `/api/sync-meta` for freshness checks and `/api/health`
 for operations. Requests for match lists, history, odds, prediction snapshots,
@@ -23,7 +22,7 @@ or model detail return `410` with a replacement Node API path.
 
 ### Cloudflare Worker secrets
 
-Set these with Wrangler or through the GitHub deployment workflow.
+Set these through the GitHub deployment workflow or the local commands below.
 
 - `GITHUB_TOKEN`: GitHub token used by the Worker to dispatch the sync workflow.
 - `MANUAL_TRIGGER_TOKEN`: bearer token for `/trigger` and the authenticated
@@ -45,44 +44,39 @@ Add these in GitHub repository settings before running
 - `SYNC_WORKER_GITHUB_TOKEN`
 - `SYNC_WORKER_MANUAL_TOKEN` and
   `SYNC_WORKER_SPORTTERY_COLLECTOR_PRIVATE_KEY_PKCS8` must be configured as a
-  pair to enable the independent collector. A partial pair fails deployment;
-  an absent pair leaves scheduling active but truthfully reports the collector
-  as disabled.
+  pair to provision the independent collector. A partial pair fails the
+  preflight. When both are absent, CI skips those two uploads and leaves any
+  existing Worker bindings in place.
 
 ## Deploy From GitHub
 
-Open GitHub Actions and run:
-
-```text
-Deploy Cloudflare Sync Worker
-```
-
-That workflow uploads Worker secrets and deploys:
-
-```text
-cloudflare/sync-trigger/wrangler.jsonc
-```
+After the first successful publication to `data`, open GitHub Actions and
+run **Deploy Cloudflare Sync Worker** on `main`. The workflow checks the
+required configuration before installing project dependencies. Both deployment
+and secret uploads verify the account subdomain and the active route for
+`football-predict-sync-trigger.doki981119.workers.dev`. Deployment preserves
+existing dashboard variables that are absent from the configuration. Confirm
+the deploy and upload steps both succeed.
 
 ## Deploy Locally
 
+Use Node 22.12 or later. Use your existing Wrangler login for the production
+account, or supply its `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN`
+in the environment. If you need to sign in locally, run
+`npx wrangler@4.172.1 login`. From the repository root:
+
 ```bash
-npx wrangler login
-npm run cf:sync:deploy
-npx wrangler secret put GITHUB_TOKEN --config cloudflare/sync-trigger/wrangler.jsonc
-npx wrangler secret put MANUAL_TRIGGER_TOKEN --config cloudflare/sync-trigger/wrangler.jsonc
-npx wrangler secret put SPORTTERY_COLLECTOR_PRIVATE_KEY_PKCS8 --config cloudflare/sync-trigger/wrangler.jsonc
+npm run cf:sync:check
 npm run cf:sync:deploy
 ```
 
-On Windows PowerShell, use `npx.cmd` if `npx.ps1` is blocked by the execution
-policy:
-
-```powershell
-npx.cmd wrangler login
-npx.cmd wrangler secret put GITHUB_TOKEN --config cloudflare/sync-trigger/wrangler.jsonc
-npx.cmd wrangler secret put MANUAL_TRIGGER_TOKEN --config cloudflare/sync-trigger/wrangler.jsonc
-npx.cmd wrangler secret put SPORTTERY_COLLECTOR_PRIVATE_KEY_PKCS8 --config cloudflare/sync-trigger/wrangler.jsonc
-```
+To provision a Worker binding, run `npm run cf:sync:secret -- GITHUB_TOKEN`
+and enter the value at Wrangler's prompt. The command also accepts a value
+on standard input for unattended use. Use the same command with
+`MANUAL_TRIGGER_TOKEN` and `SPORTTERY_COLLECTOR_PRIVATE_KEY_PKCS8` when
+provisioning the collector pair. On Windows PowerShell use `npm.cmd` if
+`npm.ps1` is blocked by execution policy. These commands use the same target
+check as the GitHub workflow.
 
 The production source-health API must still prove a fresh Ed25519 signature
 from this key and a distinct independence domain before the UI or model audit
