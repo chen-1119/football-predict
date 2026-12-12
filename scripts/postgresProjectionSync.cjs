@@ -685,6 +685,8 @@ const reviewFromMatch = (match, recommendation, observation) => {
     settled_at: iso(review?.settlement?.settledAt || review.generatedAt),
     payload: JSON.stringify(review),
     _result_only_identity: resultOnlyIdentity,
+    _source_id: match.sourceMatchId,
+    _source_kickoff: iso(match.kickoffTime),
     _source_home_id: match.homeTeamId,
     _source_away_id: match.awayTeamId,
   };
@@ -855,6 +857,7 @@ const verifiedOfficialAliasRefresh = async (client, oldRow, nextRow, before, aft
   const result = /^(0|[1-9]\d?):(0|[1-9]\d?)\|sporttery:official-api$/.exec(resultIdentity);
   if (!result || !/^[1-9]\d{0,15}$/.test(id)
       || oldRow.match_id !== `fivehundred_${id}` || nextRow.match_id !== `sporttery_${id}`
+      || nextRow._source_id !== id || nextRow._source_kickoff !== eventVersion
       || before.observedAt !== before.settledAt || after.observedAt !== after.settledAt
       || !(Date.parse(eventVersion) < Date.parse(before.observedAt)
         && Date.parse(before.observedAt) < Date.parse(after.observedAt))) return false;
