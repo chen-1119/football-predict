@@ -39,7 +39,7 @@ function runLiveWorkerPreflight() {
     }
   }
   assert(typeof source === 'string' && source.trim() && !source.includes('\0')
-    && Buffer.byteLength(source, 'utf8') <= 512 * 1024, 'invalid or oversized worker probe');
+    && encodeURIComponent(source).replace(/%[0-9A-F]{2}/g, 'x').length <= 512 * 1024, 'invalid or oversized worker probe');
   const child = spawnSync('ssh', args, { input: source, encoding: 'utf8',
     windowsHide: true, timeout: 20000, maxBuffer: 1024 * 1024 });
   assert.ok(!child.error && !child.signal && [0, 1].includes(child.status), 'read-only worker transport unavailable');
