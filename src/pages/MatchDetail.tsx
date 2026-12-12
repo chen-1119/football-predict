@@ -27,7 +27,7 @@ import {
   getSportteryPoolRows,
   isPredictionOfficialResultPoolAvailable
 } from '../services/bettingDisplay';
-import { getCountryById, getLeagueById, getTeamById } from '../services/entities';
+import { getLeagueById, getTeamById } from '../services/entities';
 import { getMatchSignal } from '../services/matchSignal';
 import { buildMatchInsight } from '../services/predictionInsight';
 import { getVisiblePrediction, getVisiblePredictions } from '../services/predictionVisibility';
@@ -63,11 +63,13 @@ import { LegacyArchiveGap } from '../components/LegacyArchiveGap';
 import { getProvisionalArchivedOutcome } from '../services/provisionalResultPresentation';
 import { liveRecommendationCutoffIso } from '../services/liveRecommendationEligibility';
 import '../styles/match-detail.css';
+import '../styles/match-task-tabs.css';
 
 interface MatchDetailProps {
   matchId: string;
   onBack: () => void;
   initialTab?: DetailTab;
+  backLabel?: string;
   capturedData?: SavedMatchCapture;
 }
 
@@ -237,10 +239,10 @@ const normalizeProbabilityModel = (
 };
 
 type Language = 'zh' | 'en';
-type DetailTab = 'overview' | 'probability' | 'evidence' | 'history';
+type DetailTab = 'overview' | 'probability' | 'evidence' | 'history' | 'form';
 type PostReviewRow = NonNullable<Match['postMatchReview']>['predictionReview']['rows'][number];
 
-const detailTabOrder: readonly DetailTab[] = ['overview', 'probability', 'evidence', 'history'];
+const detailTabOrder: readonly DetailTab[] = ['overview', 'probability', 'evidence', 'form', 'history'];
 const detailTabId = (tab: DetailTab) => `match-detail-tab-${tab}`;
 const detailPanelId = 'match-detail-panel';
 
@@ -1215,11 +1217,26 @@ const selectFreshestMatch = (
   return contextFreshness > detailFreshness ? resolvedContext : resolvedDetail;
 };
 
-const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, initialTab = 'overview', capturedData }) => {
+const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, backLabel, initialTab = 'overview', capturedData }) => {
   const { language, matches, dataSync } = useApp();
   const published = useRecommendationCenter();
   const displayText = (value: string | null | undefined, fallback = '') => formatSourceNeutralText(value, language, fallback);
   const [activeTab, setActiveTab] = useState<DetailTab>(initialTab);
+  useEffect(() => setActiveTab(initialTab), [matchId, initialTab]);
+
+  // Restore the new section's start only after scrolling past it. Preserve the
+  // visible matchup when switching tabs from the top of the page.
+  const activateTab = (next: DetailTab, focusTab = false) => {
+    if (next === activeTab) return;
+    const panel = document.getElementById(detailPanelId);
+    const nav = document.getElementById(detailTabId(activeTab))?.parentElement;
+    const scrolled = panel && nav && panel.getBoundingClientRect().top < nav.getBoundingClientRect().bottom;
+    setActiveTab(next);
+    if (scrolled || focusTab) window.requestAnimationFrame(() => {
+      if (focusTab) document.getElementById(detailTabId(next))?.focus({ preventScroll: true });
+      panel?.scrollIntoView({ block: 'start', behavior: 'instant' });
+    });
+  };
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [fullMatch, setFullMatch] = useState<DetailMatch | null>(null);
   const [detailRequestState, setDetailRequestState] = useState<{
@@ -1472,7 +1489,7 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
       <div className="card" style={{ padding: '3rem', textAlign: 'center' }}>
         <p>{!dataSync.currentLoaded ? (language === 'zh' ? '正在加载比赛详情...' : 'Loading match detail...') : (language === 'zh' ? '比赛不存在' : 'Match not found')}</p>
         <button onClick={onBack} className="btn btn-secondary" style={{ marginTop: '1rem' }}>
-          <ArrowLeft size={16} /> {language === 'zh' ? '返回列表' : 'Back'}
+          <ArrowLeft size={16} /> {backLabel || (language === 'zh' ? '返回列表' : 'Back')}
         </button>
       </div>
     );
@@ -1498,7 +1515,7 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
         <div className="detail-topbar">
           <span>{displayText(match.leagueName || match.leagueShortName, language === 'zh' ? '赛事详情' : 'Fixture detail')}</span>
           <button onClick={onBack} className="btn btn-secondary" type="button">
-            <ArrowLeft size={16} /> {language === 'zh' ? '返回列表' : 'Back'}
+            <ArrowLeft size={16} /> {backLabel || (language === 'zh' ? '返回列表' : 'Back')}
           </button>
         </div>
         <header className="card captured-only-detail__summary">
@@ -1531,7 +1548,7 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
         <div className="detail-topbar">
           <span>{match.leagueShortName || match.leagueName || (language === 'zh' ? '赛事详情' : 'Fixture detail')}</span>
           <button onClick={onBack} className="btn btn-secondary" type="button">
-            <ArrowLeft size={16} /> {language === 'zh' ? '返回列表' : 'Back'}
+            <ArrowLeft size={16} /> {backLabel || (language === 'zh' ? '返回列表' : 'Back')}
           </button>
         </div>
         <div className="card match-detail-fast-shell" aria-busy="true">
@@ -1549,7 +1566,6 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
   const homeTeam = getDisplayTeam(match, 'home');
   const awayTeam = getDisplayTeam(match, 'away');
   const league = getDisplayLeague(match);
-  const country = getCountryById(match.countryId);
   
   const isFinished = match.status === 'FINISHED';
   const isLive = match.status === 'LIVE';
@@ -1587,10 +1603,11 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
 
   const translations = {
     backBtn: { zh: '返回列表', en: 'Back' },
-    overviewTab: { zh: '概览', en: 'Overview' },
-    probabilityTab: { zh: '概率与赔率', en: 'Probability & Odds' },
-    evidenceTab: { zh: '数据与分析', en: 'Data & Analysis' },
-    historyTab: { zh: '历史与复盘', en: 'History & Review' },
+    overviewTab: { zh: '分析', en: 'Analysis' },
+    probabilityTab: { zh: '赔率', en: 'Odds' },
+    evidenceTab: { zh: '阵容', en: 'Squads' },
+    formTab: { zh: '历史', en: 'Form' },
+    historyTab: { zh: '复盘', en: 'Review' },
     market: { zh: '分析市场', en: 'Market' },
     tip: { zh: '分析方向', en: 'Direction' },
     odds: { zh: '赔率', en: 'Odds' },
@@ -1609,6 +1626,7 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
     { key: 'overview', label: t('overviewTab') },
     { key: 'probability', label: t('probabilityTab') },
     { key: 'evidence', label: t('evidenceTab') },
+    { key: 'form', label: t('formTab') },
     { key: 'history', label: t('historyTab') }
   ];
   const storedHhadPrediction = (match.predictions || []).find((prediction) => prediction.oddsPoolCode === 'HHAD');
@@ -2582,7 +2600,7 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
       title: language === 'zh' ? '原发布官方报价' : 'Official price at publication',
       value: `${reviewedRecord.market}${reviewedRecord.market === 'HHAD' ? ` (${Number(reviewedRecord.handicap) > 0 ? '+' : ''}${reviewedRecord.handicap})` : ''} · SP ${reviewedRecord.sp}`,
       tone: 'neutral',
-      body: language === 'zh' ? `冻结报价观察于 ${new Date(reviewedRecord.quoteObservedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}；对应上方原发布方向，不作为当前报价或赔率走势。` : `Frozen quote observed ${reviewedRecord.quoteObservedAt}; bound to the original pick above, not a current quote or a price trend.`,
+      body: language === 'zh' ? `冻结报价观察于 ${new Date(reviewedRecord.quoteObservedAt).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })}；对应原发布方向，不作为当前报价或赔率走势。` : `Frozen quote observed ${reviewedRecord.quoteObservedAt}; tied to the original pick and excluded from current price trends.`,
       tags: [language === 'zh' ? '原发布记录' : 'Original publication']
     }] : []),
     {
@@ -2940,19 +2958,14 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
         {homeTeam.name[language]} {language === 'zh' ? '对阵' : 'versus'} {awayTeam.name[language]}
       </h1>
       
-      {/* 1. 面包屑与返回 */}
-      <div className="detail-topbar match-detail-v4__topbar">
-        <FollowButton matchId={match.id} decisionId={unifiedRow?.decision.decisionId} />
-        <div className="match-detail-v4__breadcrumb">
-          {language === 'zh' ? '首页' : 'Home'} / {country.name[language]} / {league.name[language]} / {homeTeam.shortName[language]} vs {awayTeam.shortName[language]}
-        </div>
-        <button onClick={onBack} className="btn btn-secondary match-detail-v4__back">
-          <ArrowLeft size={16} />
-          <span>{t('backBtn')}</span>
+      <div className="match-detail-v4__topbar">
+        <button type="button" onClick={onBack} className="btn btn-secondary match-detail-v4__back">
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>{backLabel || t('backBtn')}</span>
         </button>
+        <FollowButton matchId={match.id} decisionId={unifiedRow?.decision.decisionId} />
       </div>
 
-      {/* 2. 比赛详情头部看板 */}
       <div className="card match-hero-card match-detail-v4__hero">
         
         {/* 联赛与时间 */}
@@ -3074,8 +3087,40 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
 
       </div>
 
-      {/* 3. 首屏决策驾驶舱：结论先于赔率与证据。兼容短视频导出脚本的既有类名。 */}
-      <section className="prediction-view-stack match-detail-v4__cockpit" data-view="summary" data-recommendation-track={useUnified ? 'published-reference' : isPredictionArchiveOnly || isArchivedPrimaryDirection || isArchivedLiveRecommendation ? 'archive' : isFormalPrimaryRecommendation ? 'formal' : isLivePrimaryRecommendation ? 'live' : isAnalysisReferenceDirection || isFiveHundredReferenceDirection ? 'reference' : 'watch'} aria-labelledby="match-detail-decision-heading">
+      <div className="match-task-tabs" role="tablist" aria-label={language === 'zh' ? '详情导航' : 'Detail sections'}>
+        {detailTabItems.map((item) => (
+          <button
+            key={item.key}
+            id={detailTabId(item.key)}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === item.key}
+            aria-controls={detailPanelId}
+            tabIndex={activeTab === item.key ? 0 : -1}
+            onClick={() => activateTab(item.key)}
+            onKeyDown={(event) => handleRovingTabKeyDown(
+              event,
+              detailTabOrder,
+              item.key,
+              activateTab,
+              detailTabId
+            )}
+          >
+            {item.label}
+          </button>
+        ))}
+      </div>
+
+      {/* 仅渲染选中的分区。 */}
+      <div
+        id={detailPanelId}
+        className="detail-tab-panel match-detail-v4__panel"
+        role="tabpanel"
+        aria-labelledby={detailTabId(activeTab)}
+        tabIndex={0}
+      >
+        {activeTab === 'overview' && <>
+          <section className="prediction-view-stack match-detail-v4__cockpit" data-view="summary" data-recommendation-track={useUnified ? 'published-reference' : isPredictionArchiveOnly || isArchivedPrimaryDirection || isArchivedLiveRecommendation ? 'archive' : isFormalPrimaryRecommendation ? 'formal' : isLivePrimaryRecommendation ? 'live' : isAnalysisReferenceDirection || isFiveHundredReferenceDirection ? 'reference' : 'watch'} aria-labelledby="match-detail-decision-heading">
             <h2 id="match-detail-decision-heading" className="sr-only">
               {language === 'zh' ? '本场决策结论' : 'Match decision'}
             </h2>
@@ -3357,44 +3402,11 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
             </div>}
 
             </details>}
-      </section>
+          </section>
 
-      {dualStudy && <details className="published-match-pick__basis"><summary>{language === 'zh' ? '查看双选研究依据' : 'View dual-choice study evidence'}</summary><DualResearchV2 row={dualStudy} language={language} /></details>}
+          {dualStudy && <details className="published-match-pick__basis"><summary>{language === 'zh' ? '查看双选研究依据' : 'View dual-choice study evidence'}</summary><DualResearchV2 row={dualStudy} language={language} /></details>}
 
-      {/* 4. 单层详情导航 */}
-      <div className="tabs-container detail-tabs-nav match-detail-v4__tabs" role="tablist" aria-label={language === 'zh' ? '详情导航' : 'Detail sections'}>
-        {detailTabItems.map((item) => (
-          <button
-            key={item.key}
-            id={detailTabId(item.key)}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === item.key}
-            aria-controls={detailPanelId}
-            tabIndex={activeTab === item.key ? 0 : -1}
-            className={`tab-btn ${activeTab === item.key ? 'active' : ''}`}
-            onClick={() => setActiveTab(item.key)}
-            onKeyDown={(event) => handleRovingTabKeyDown(
-              event,
-              detailTabOrder,
-              item.key,
-              setActiveTab,
-              detailTabId
-            )}
-          >
-            {item.label}
-          </button>
-        ))}
-      </div>
-
-      {/* 5. 当前分区；未激活内容不进入 DOM。 */}
-      <div
-        id={detailPanelId}
-        className="detail-tab-panel match-detail-v4__panel"
-        role="tabpanel"
-        aria-labelledby={detailTabId(activeTab)}
-        tabIndex={0}
-      >
+        </>}
 
         {activeTab === 'overview' && (
           <div className="match-detail-v4__section-stack" data-section="overview">
@@ -3473,6 +3485,8 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
 
         {activeTab === 'evidence' && (
           <div className="match-detail-v4__section-stack" data-section="evidence">
+            <PrematchCollectionPanel matchId={match.id} language={language} homeName={homeTeam.name[language]} awayName={awayTeam.name[language]} kickoffTime={match.kickoffTime} />
+            {match.businessDate && /^sporttery_\d+$/.test(match.id) && <NeutralSportsData eventId={match.id.slice(10)} businessDate={match.businessDate} kickoff={match.kickoffTime} names={[homeTeam.name.zh,awayTeam.name.zh]}/>}
             {matchesSavedCaptureIdentity(capturedData, match)
               && <CapturedMatchData capture={capturedData} language={language} />}
 
@@ -3482,7 +3496,7 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
                   <span className="review-kicker">{language === 'zh' ? '数据与分析' : 'Data & analysis'}</span>
                   <h3 id="match-detail-data-analysis-heading">{useUnified ? (language === 'zh' ? '统一发布记录与补充资料' : 'Published record and supporting data') : (language === 'zh' ? '推荐生成时的数据与依据' : 'Evidence at the recommendation decision')}</h3>
                 </div>
-                <span>{useUnified ? (language === 'zh' ? '已发布方向与SP以上方统一记录为准' : 'Published direction and SP follow the record above') : (language === 'zh' ? '保留决策时点，最新补采资料见上方' : 'Decision-time record; latest collected data is shown above')}</span>
+                <span>{useUnified ? (language === 'zh' ? '发布方向与原始 SP 见「分析」' : 'See Analysis for the original pick and SP') : (language === 'zh' ? '保留决策时点，最新补采资料见上方' : 'Decision-time record; latest collected data is shown above')}</span>
               </div>
               {detailPublication ? <DetailPublicationEvidence data={detailPublication} language={language}/> : <RecommendationEvidenceFacts
                 match={match}
@@ -3587,7 +3601,20 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
 
         {activeTab === 'history' && (
           <div className="match-detail-v4__section-stack" data-section="history">
-            {useUnified && <div className="card review-card"><h3>{language === 'zh' ? '已发布推荐复盘' : 'Published recommendation review'}</h3>{((reviewedRecord || trainedRecord || (published.data?.strategySwitch && ['SCHEDULED','LIVE'].includes(String(match.status)))) ? <TrainedMatchPick record={trainedRecord} reviewed={reviewedRecord} now={nowMs} language={language}/> : <PublishedMatchPick row={unifiedRow} language={language} loading={published.loading} failed={published.failed} now={nowMs} />)}</div>}
+            {(isVoid || !isFinished || (!useUnified && !hasReviewPredictions)) && (
+              <div className="card match-detail-v4__notice" role="status">
+                {isVoid
+                  ? (language === 'zh' ? '本场已取消，不计入命中率。' : 'This match was voided and is excluded from hit rates.')
+                  : isLive
+                    ? (language === 'zh' ? '比赛进行中，官方赛果确认后再查看结算。' : 'In play. Settlement awaits official confirmation.')
+                    : isPendingResult || isPastScheduled
+                      ? (language === 'zh' ? '官方赛果待确认，暂不判断命中。' : 'The official result awaits confirmation.')
+                      : !isFinished
+                        ? (language === 'zh' ? '比赛尚未开始，赛后可在此查看复盘。' : 'Review will be available here after the match.')
+                        : (language === 'zh' ? '暂未取得可供复盘的结算记录。' : 'No settled records available for review.')}
+              </div>
+            )}
+            {useUnified && isResultPhase && <div className="card review-card"><h3>{language === 'zh' ? '已发布推荐复盘' : 'Published recommendation review'}</h3>{((reviewedRecord || trainedRecord || (published.data?.strategySwitch && ['SCHEDULED','LIVE'].includes(String(match.status)))) ? <TrainedMatchPick record={trainedRecord} reviewed={reviewedRecord} now={nowMs} language={language}/> : <PublishedMatchPick row={unifiedRow} language={language} loading={published.loading} failed={published.failed} now={nowMs} />)}</div>}
             {!useUnified && isResultPhase && hasReviewPredictions && (
               <div className="card review-card">
                 <div className="review-head">
@@ -3711,10 +3738,10 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
               <div className="card match-detail-v4__review-bridge">
                 <div>
                   <span className="review-kicker">{language === 'zh' ? '赛后复盘' : 'Post-match Review'}</span>
-                  <strong>{language === 'zh' ? '赛前结论已锁定，完整结算与历史样本集中在复盘区。' : 'The pre-match conclusion is locked; settlement and historical samples are grouped in the review section.'}</strong>
+                  <strong>{language === 'zh' ? '赛前结论已锁定，可查看原记录与结算状态。' : 'The original pick is locked. See the record and settlement status.'}</strong>
                 </div>
-                <button type="button" className="btn btn-secondary" onClick={() => setActiveTab('history')}>
-                  {language === 'zh' ? '查看历史与复盘' : 'Open history & review'}
+                <button type="button" className="btn btn-secondary" onClick={() => activateTab('history', true)}>
+                  {language === 'zh' ? '查看本场复盘' : 'Review match'}
                 </button>
               </div>
             )}
@@ -3779,12 +3806,10 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
         {activeTab === 'probability' && (
           <div className="match-detail-v4__section-stack" data-section="probability">
 
-            {useUnified && <div className="card">{detailPublication ? <DetailPublicationEvidence data={detailPublication} language={language}/> : <RecommendationEvidenceFacts match={match} publishedDecision={unifiedRow?.decision || null} language={language} supplementaryModel={false} />}</div>}
-
             <section className="card match-detail-v4__odds-card" aria-labelledby="match-detail-odds-heading">
               <div className="match-detail-v4__section-head">
                 <div>
-                  <span className="review-kicker">{language === 'zh' ? '官方市场' : 'Official market'}</span>
+                  <span className="review-kicker">{language === 'zh' ? '官方市场 · 赛程快照' : 'Official market · fixture snapshot'}</span>
                   <h3 id="match-detail-odds-heading">{language === 'zh' ? '胜平负与让球赔率' : '1X2 and handicap odds'}</h3>
                 </div>
                 <span>{language === 'zh' ? '去水概率是市场估计，基础模型可将其作为输入' : 'De-vig probabilities are market estimates and can be base-model inputs'}</span>
@@ -3823,7 +3848,20 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
                     </div>
                   ))}
                   <div className="odds-source detail-odds-source">
-                    {language === 'zh' ? '竞彩 SP · HAD / HHAD' : 'Jingcai SP · HAD / HHAD'}
+                    {poolRows.some(row => row.odds) && (
+                      <div className="match-detail-v4__price-times">
+                        {poolRows.filter(row => row.odds).map(row => (
+                          <span key={row.poolCode}>
+                            {row.label} · {parsePolicyTimestamp(row.updatedAt) !== null
+                              ? formatPolicyTimestamp(row.updatedAt, language)
+                              : (language === 'zh' ? '时间未记录' : 'Time unavailable')}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {language === 'zh'
+                      ? '竞彩 SP · 北京时间。推荐记录保留发布时的 SP。'
+                      : 'Jingcai SP · Beijing time. Published records retain their original prices.'}
                   </div>
                   {match.oddsTrend && (
                     <div className={`sp-trend-box is-${match.oddsTrend.direction}`}>
@@ -3838,6 +3876,8 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
                 </div>
               )}
             </section>
+
+            {useUnified && <div className="card">{detailPublication ? <DetailPublicationEvidence data={detailPublication} language={language}/> : <RecommendationEvidenceFacts match={match} publishedDecision={unifiedRow?.decision || null} language={language} supplementaryModel={false} />}</div>}
 
             {showInternalDiagnostics && gptParsed && (
               <div className="card probability-model-card">
@@ -4185,7 +4225,7 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
                   </div>
                 ))}
               </div>
-              {factorCards.every(item => !item.available) && <p>{language === 'zh' ? '当前模型快照未记录这些输入。原发布报价与人工分析见上方；球队历史赛果见“历史与复盘”。' : 'These inputs are absent from this model snapshot. See the original price and editorial analysis above, and match history in History & review.'}</p>}
+              {factorCards.every(item => !item.available) && <p>{language === 'zh' ? '当前模型快照未记录这些输入。原发布报价与人工分析见「分析」，球队历史赛果见「历史」。' : 'These inputs are absent from this model snapshot. See Analysis for the original price and editorial notes, and Form for past results.'}</p>}
             </details>
 
             {!useUnified && <div className={`card insight-card is-${matchInsight.tone}`}>
@@ -4386,72 +4426,13 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
             </div>
         )}
 
-        {/* 历史与复盘：赛前模型估计 */}
-        {activeTab === 'history' && modelEstimateRows.length > 0 && (
-          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
-              <div>
-                <h3 style={{ fontSize: '1.1rem', fontWeight: '700', fontFamily: 'var(--font-title)' }}>
-                  {language === 'zh' ? '赛前模型估计' : 'Pre-match Model Estimates'}
-                </h3>
-                <p style={{ marginTop: '0.3rem', color: 'hsl(var(--text-muted))', fontSize: '0.78rem' }}>
-                  {language === 'zh'
-                    ? `生成时间 ${modelEstimateAsOf} · 每项均标注模型来源`
-                    : `Generated ${modelEstimateAsOf} · every value includes model provenance`}
-                </p>
-              </div>
-              <span style={{ padding: '0.25rem 0.55rem', borderRadius: '999px', background: 'hsl(var(--accent) / 0.1)', color: 'hsl(var(--accent))', fontSize: '0.72rem', fontWeight: 800 }}>
-                {language === 'zh' ? '非真实比赛统计' : 'Not observed match stats'}
-              </span>
-            </div>
-
-            <div style={{ padding: '0.85rem', borderRadius: '8px', border: '1px solid hsl(var(--accent) / 0.28)', background: 'hsl(var(--accent) / 0.06)', color: 'hsl(var(--text-secondary))', fontSize: '0.82rem', lineHeight: 1.55 }}>
-              {language === 'zh'
-                ? '模型进球期望用于描述赛前预测。两队已经发生的比赛表现，请查看下方带样本数量的历史赛果统计。'
-                : 'Expected goals here describe a pre-match prediction. See the historical result statistics below for past performance and sample counts.'}
-            </div>
-
-            {modelEstimateRows.length > 0 ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                {modelEstimateRows.map((stat) => {
-                  const total = Math.max(0, stat.home) + Math.max(0, stat.away);
-                  const homePct = total === 0 ? 50 : Math.round((Math.max(0, stat.home) / total) * 100);
-                  const awayPct = 100 - homePct;
-
-                  return (
-                    <div key={stat.key} style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
-                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(64px, 1fr) minmax(150px, 2fr) minmax(64px, 1fr)', alignItems: 'center', gap: '0.6rem', fontSize: '0.85rem', fontWeight: 650 }}>
-                        <span>{formatDecimal(stat.home)}{stat.unit}</span>
-                        <span style={{ color: 'hsl(var(--text-secondary))', fontSize: '0.8rem', textAlign: 'center' }}>{displayText(stat.label)}</span>
-                        <span style={{ textAlign: 'right' }}>{formatDecimal(stat.away)}{stat.unit}</span>
-                      </div>
-                      <div style={{ display: 'flex', width: '100%', height: '8px', backgroundColor: 'hsl(var(--border))', borderRadius: '4px', overflow: 'hidden' }}>
-                        <div style={{ width: `${homePct}%`, backgroundColor: homeTeam.color }} />
-                        <div style={{ width: `${awayPct}%`, backgroundColor: awayTeam.color }} />
-                      </div>
-                      <small style={{ color: 'hsl(var(--text-muted))', fontSize: '0.68rem', lineHeight: 1.4 }}>
-                        {language === 'zh'
-                          ? `类型：模型估计 · 质量：${displayText(stat.quality)}`
-                          : `Type: model estimate · Quality: ${displayText(stat.quality)}`}
-                      </small>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="data-quality-note">
-                {language === 'zh'
-                  ? '当前没有带明确来源的赛前模型估计，因此不展示数值。'
-                  : 'No pre-match estimate with explicit provenance is available, so no value is shown.'}
-              </div>
-            )}
-
-
+        {activeTab === 'form' && !homeHistory.rows.length && !awayHistory.rows.length && (
+          <div className="card match-detail-v4__notice" role="status">
+            {language === 'zh' ? '近一年未匹配到两队可核验的赛果，暂无近期战绩统计。' : 'No verified team results matched the last-year window.'}
           </div>
         )}
 
-        {/* 历史与复盘：近期战绩 */}
-        {activeTab === 'history' && (homeHistory.rows.length > 0 || awayHistory.rows.length > 0) && (
+        {activeTab === 'form' && (homeHistory.rows.length > 0 || awayHistory.rows.length > 0) && (
           <div className="form-history-stack" id="historical-score-statistics">
             <div className="form-summary-grid">
               {homeHistory.sampleSize > 0 && renderFormSummaryCard(homeTeam.shortName[language], homeTeam.color, homeHistory)}
@@ -4477,8 +4458,8 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
           </div>
         )}
 
-        {/* 历史与复盘：交锋历史 */}
-        {activeTab === 'history' && headToHead.rows.length > 0 && (
+        {/* 历史：交锋历史 */}
+        {activeTab === 'form' && headToHead.rows.length > 0 && (
           <div className="card h2h-card">
             <div className="history-card-head">
               <div>
@@ -4524,8 +4505,8 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
           </div>
         )}
 
-        {/* 历史与复盘：积分榜 */}
-        {activeTab === 'history' && (
+        {/* 历史：积分榜 */}
+        {activeTab === 'form' && (
           match.standings && match.standings.length > 0 ? (
             <div className="card" style={{ padding: '0', overflow: 'hidden' }}>
               <div style={{ padding: '1rem', backgroundColor: 'hsl(var(--bg-card-hover))', borderBottom: '1px solid hsl(var(--border))', fontWeight: '700' }}>
@@ -4591,19 +4572,79 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
           ) : null
         )}
 
-        {(activeTab === 'overview' || activeTab === 'evidence') && (
-          <>{match.businessDate && /^sporttery_\d+$/.test(match.id) && <NeutralSportsData eventId={match.id.slice(10)} businessDate={match.businessDate} kickoff={match.kickoffTime} names={[homeTeam.name.zh,awayTeam.name.zh]}/>}
-          <PrematchCollectionPanel matchId={match.id} language={language} homeName={homeTeam.name[language]} awayName={awayTeam.name[language]} kickoffTime={match.kickoffTime} /></>
+        {/* 独立标明赛前估计，避免与历史赛果混淆。 */}
+        {activeTab === 'form' && modelEstimateRows.length > 0 && (
+          <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'flex-start', flexWrap: 'wrap' }}>
+              <div>
+                <h3 style={{ fontSize: '1.1rem', fontWeight: '700', fontFamily: 'var(--font-title)' }}>
+                  {language === 'zh' ? '赛前模型估计' : 'Pre-match Model Estimates'}
+                </h3>
+                <p style={{ marginTop: '0.3rem', color: 'hsl(var(--text-muted))', fontSize: '0.78rem' }}>
+                  {language === 'zh'
+                    ? `生成时间 ${modelEstimateAsOf} · 每项均标注模型来源`
+                    : `Generated ${modelEstimateAsOf} · every value includes model provenance`}
+                </p>
+              </div>
+              <span style={{ padding: '0.25rem 0.55rem', borderRadius: '999px', background: 'hsl(var(--accent) / 0.1)', color: 'hsl(var(--accent))', fontSize: '0.72rem', fontWeight: 800 }}>
+                {language === 'zh' ? '非真实比赛统计' : 'Not observed match stats'}
+              </span>
+            </div>
+
+            <div style={{ padding: '0.85rem', borderRadius: '8px', border: '1px solid hsl(var(--accent) / 0.28)', background: 'hsl(var(--accent) / 0.06)', color: 'hsl(var(--text-secondary))', fontSize: '0.82rem', lineHeight: 1.55 }}>
+              {language === 'zh'
+                ? '模型进球期望用于描述赛前预测。两队已经发生的比赛表现，请查看带样本数量的历史赛果统计。'
+                : 'Expected goals here describe a pre-match prediction. See the historical result statistics for past performance and sample counts.'}
+            </div>
+
+            {modelEstimateRows.length > 0 ? (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+                {modelEstimateRows.map((stat) => {
+                  const total = Math.max(0, stat.home) + Math.max(0, stat.away);
+                  const homePct = total === 0 ? 50 : Math.round((Math.max(0, stat.home) / total) * 100);
+                  const awayPct = 100 - homePct;
+
+                  return (
+                    <div key={stat.key} style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr)', alignItems: 'center', gap: '0.6rem', fontSize: '0.85rem', fontWeight: 650 }}>
+                        <span>{formatDecimal(stat.home)}{stat.unit}</span>
+                        <span style={{ color: 'hsl(var(--text-secondary))', fontSize: '0.8rem', textAlign: 'center' }}>{displayText(stat.label)}</span>
+                        <span style={{ textAlign: 'right' }}>{formatDecimal(stat.away)}{stat.unit}</span>
+                      </div>
+                      <div style={{ display: 'flex', width: '100%', height: '8px', backgroundColor: 'hsl(var(--border))', borderRadius: '4px', overflow: 'hidden' }}>
+                        <div style={{ width: `${homePct}%`, backgroundColor: homeTeam.color }} />
+                        <div style={{ width: `${awayPct}%`, backgroundColor: awayTeam.color }} />
+                      </div>
+                      <small style={{ color: 'hsl(var(--text-muted))', fontSize: '0.68rem', lineHeight: 1.4 }}>
+                        {language === 'zh'
+                          ? `类型：模型估计 · 质量：${displayText(stat.quality)}`
+                          : `Type: model estimate · Quality: ${displayText(stat.quality)}`}
+                      </small>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="data-quality-note">
+                {language === 'zh'
+                  ? '当前没有带明确来源的赛前模型估计，因此不展示数值。'
+                  : 'No pre-match estimate with explicit provenance is available, so no value is shown.'}
+              </div>
+            )}
+
+
+          </div>
         )}
+
         <details className="card detail-missing-notes" data-testid="detail-missing-notes">
           <summary>{language === 'zh' ? '资料缺项说明' : 'Missing-data notes'}</summary>
           {publicPreMatchFactCards.filter(item => !item.available).map(item => <p key={item.title}><strong>{item.title}：</strong>{item.body}</p>)}
           {factorCards.some(item => !item.available) && <p>{language === 'zh' ? '模型快照未记录：' : 'Missing from the model snapshot: '}{factorCards.filter(item => !item.available).map(item => item.title).join('、')}{language === 'zh' ? '。不代表其他来源没有资料；补采内容需另行核验。' : '. Other sources may hold data; later evidence requires separate verification.'}</p>}
           <p>{language === 'zh' ? '页面优先展示已有记录；以下项目尚无可核验内容，不以 0 或模拟值填充。' : 'Available records appear above. The following gaps are not filled with zero or simulated values.'}</p>
           {!hasScoreDistribution && <p>{reviewedRecord
-            ? (language === 'zh' ? '人工参考比分已列在上方原推荐中，不附加未经验证的模型概率。' : 'Editorial scores are in the original pick above, without an unverified model probability.')
+            ? (language === 'zh' ? '人工参考比分见「分析」中的原推荐，不附加未经验证的模型概率。' : 'See Analysis for the original editorial scores. No unverified model probabilities are added.')
             : (language === 'zh' ? '模型比分分布：暂无可核验的分布。' : 'No verified model score distribution.')}</p>}
-          {activeTab === 'history' && <>
+          {activeTab === 'form' && <>
             {!homeHistory.rows.length && <p>{homeTeam.name[language]} · {language === 'zh' ? '近一年赛果尚未匹配到有效记录。' : 'No verified results matched in the last-year window.'}</p>}
             {!awayHistory.rows.length && <p>{awayTeam.name[language]} · {language === 'zh' ? '近一年赛果尚未匹配到有效记录。' : 'No verified results matched in the last-year window.'}</p>}
             {!headToHead.rows.length && <p>{language === 'zh' ? '直接交锋：近一年窗口暂未匹配到记录，不代表双方从未交手。' : 'Head-to-head: no records matched in the last-year window; this does not mean the teams never met.'}</p>}
@@ -4611,11 +4652,11 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
             {!modelEstimateRows.length && <p>{language === 'zh' ? '赛前模型估计：没有带明确来源的数值。' : 'No model estimate with explicit provenance.'}</p>}
             <section className="match-stat-availability" data-testid="match-stat-availability" data-state={isVoid ? 'void' : observedStatsNotStarted ? 'not-started' : 'not-collected'} aria-labelledby="match-stat-availability-heading">
               <header><h4 id="match-stat-availability-heading">{language === 'zh' ? '本场实况统计' : 'Statistics from this match'}</h4><span>{isVoid ? (language === 'zh' ? '赛事已取消' : 'Match cancelled') : observedStatsNotStarted ? (language === 'zh' ? '未开赛 · 尚未产生' : 'Not started · not yet generated') : (language === 'zh' ? '数据通道尚未接入' : 'Statistics feed not connected')}</span></header>
-              <p>{isVoid ? (language === 'zh' ? '本场已取消，不等待产生实况统计。可继续查看两队过往比赛记录。' : 'This fixture is cancelled. Historical team records remain available below.') : observedStatsNotStarted
-                ? (language === 'zh' ? '这场比赛尚未开始，控球、射门、角球和牌数等本场统计尚未产生，不属于数据丢失。赛前请参考下方两队已完场比赛的统计。' : 'This match has not started, so possession, shots, corners and cards have not been generated. Use the historical team statistics below for pre-match analysis.')
+              <p>{isVoid ? (language === 'zh' ? '本场已取消，不等待产生实况统计。可继续查看两队过往比赛记录。' : 'This fixture is cancelled. You can still view historical team records.') : observedStatsNotStarted
+                ? (language === 'zh' ? '这场比赛尚未开始，控球、射门、角球和牌数等本场统计尚未产生，不属于数据丢失。赛前可参考两队已完场比赛的统计。' : 'This match has not started, so possession, shots, corners and cards have not been generated. Use the historical team statistics below for pre-match analysis.')
                 : (language === 'zh' ? '当前采集通道提供赛程、赔率、赛果及部分赛前资料，尚未接入本场主客队实况统计。这里没有可核验数值，不能按 0 解读。' : 'The current feeds provide fixtures, odds, results and some pre-match data. No verified home/away statistics from this match have been connected; absence does not mean zero.')}</p>
               <div className="match-stat-availability__fields" aria-label={language === 'zh' ? '本场统计字段范围' : 'Match statistics fields'}>{verifiedTeamStatLabels.map(stat => <span key={stat}>{stat}</span>)}</div>
-              <a href="#historical-score-statistics">{language === 'zh' ? '查看已有历史赛果统计 ↓' : 'View available historical statistics ↓'}</a>
+              {(homeHistory.rows.length > 0 || awayHistory.rows.length > 0) && <a href="#historical-score-statistics">{language === 'zh' ? '查看历史赛果统计' : 'View historical statistics'}</a>}
             </section>
             {dataGapSignal && (
               <div style={{ padding: '0.85rem', borderRadius: '8px', border: '1px solid hsl(var(--border))', background: 'hsl(var(--border) / 0.22)', color: 'hsl(var(--text-secondary))', fontSize: '0.82rem', lineHeight: 1.55 }}>
@@ -4638,8 +4679,8 @@ const CanonicalMatchDetail: React.FC<MatchDetailProps> = ({ matchId, onBack, ini
   );
 };
 export const MatchDetail: React.FC<MatchDetailProps> = (props) => props.matchId.startsWith('schedule_')
-  ? <OfficialScheduleDetail referenceId={props.matchId} onBack={props.onBack}/>
+  ? <OfficialScheduleDetail referenceId={props.matchId} onBack={props.onBack} initialTab={props.initialTab} backLabel={props.backLabel}/>
   : props.matchId.startsWith('official_')
-  ? <OfficialEditorialReferenceDetail referenceId={props.matchId} onBack={props.onBack}/>
+  ? <OfficialEditorialReferenceDetail referenceId={props.matchId} onBack={props.onBack} initialTab={props.initialTab} backLabel={props.backLabel}/>
   : <CanonicalMatchDetail {...props}/>;
 import { FollowButton } from '../components/FollowButton';

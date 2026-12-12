@@ -17,6 +17,7 @@ async function harness({data=overview(),failure=false,matchId,route={pathname:'/
  if(id==='react')return{useState:initial=>{const n=cursor++;if(!(n in cells))cells[n]=typeof initial==='function'?initial():initial;return[cells[n],v=>{cells[n]=typeof v==='function'?v(cells[n]):v;}];},useRef:initial=>{const n=cursor++;if(!(n in cells))cells[n]={current:initial};return cells[n];},useEffect:(fn,deps)=>{const n=cursor++,old=cells[n];if(!old||deps.some((value,i)=>value!==old.deps[i])){cells[n]={deps,cleanup:old?.cleanup};effects.push(()=>{cells[n].cleanup?.();cells[n].cleanup=fn();});}}};
  if(id==='react/jsx-runtime')return{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'fragment'};
  if(id==='react-router-dom')return{Link:'a',useLocation:()=>({...route,search}),useParams:()=>({matchId:requestedId}),useSearchParams:()=>[new URLSearchParams(search),(next)=>{search='?'+next.toString();}]};
+ if(id.endsWith('/MatchTaskTabs'))return compile('../src/components/MatchTaskTabs.tsx',name=>name.endsWith('.css')?{}:require(name),{document});
  if(id==='lucide-react')return new Proxy({},{get:()=>()=>null});if(id.endsWith('/AccountContext'))return{useAccount:()=>({user,access})};if(id.endsWith('/AppContextCore'))return{useApp:()=>({language:'zh'})};if(id.endsWith('/FollowButton'))return{FollowButton:'follow'};if(id.endsWith('/TeamBadge'))return{TeamBadge:'badge'};if(id.endsWith('/runtimeUrls'))return{buildApiUrl:p=>p};if(id.endsWith('/accountApi'))return accountApi;if(id.endsWith('/pollingController'))return polling;if(id.endsWith('.css'))return{};throw Error(id);
  },{document,window,setTimeout:setTimer,clearTimeout:clearTimer,fetch:async(url,options)=>{fetches.push(url);requests.push({url,...options});if(responder)return responder(url,options);if(failure)return{ok:false,status:503};return{ok:true,json:async()=>url.includes('/matches/')?{match:data.matches[0]}:data};}});
  const render=()=>{cursor=0;const tree=mod.PublicBrowse();while(effects.length)effects.shift()();return tree;};let tree=render();assert.match(words(tree),/正在读取/);await flush();return{render,fetches,requests,document,window,timers,flush,setResponder:fn=>{responder=fn;},route:next=>{requestedId=next;route.pathname='/match/'+next;return render();},async advance(ms){const end=now+ms;for(;;){const due=[...timers].filter(([,job])=>job.at<=end).sort((a,b)=>a[1].at-b[1].at||a[0]-b[0])[0];if(!due)break;now=due[1].at;timers.delete(due[0]);due[1].fn();await flush();}now=end;await flush();},unmount(){for(const cell of cells)cell?.cleanup?.();},get search(){return search;}};
@@ -210,4 +211,29 @@ test('unavailable fixture and public overview cannot present a verified empty hi
  const u=await harness({data});assert.match(words(u.render()),/未取得赛程数据/);
  assert.doesNotMatch(words(u.render()),/这个竞彩日暂无比赛|正在展示最近一次快照/);u.unmount();
  const fail=await harness({failure:true});assert.doesNotMatch(words(fail.render()),/暂时没有可核验的已结算样例|暂无比赛/);fail.unmount();
+});
+
+test('guest tabs stay on the match, retain the access target and link to each club’s own results',async()=>{
+ const u=await harness({matchId:'sporttery_a',route:{pathname:'/match/sporttery_a',search:'',hash:'',state:null}});
+ const tabs=()=>nodes(u.render(),n=>n.props?.prefix==='guest')[0];
+ assert.equal(tabs().props.active,'odds');
+ assert.match(words(u.render()),/主胜1.80平局3.20客胜—/);
+ const list=tabs().type(tabs().props);
+ assert.equal(list.props.role,'tablist');
+ assert.deepEqual(Array.from(list.props.children,b=>b.props.tabIndex),[0,-1,-1]);
+ const clicked=[];
+ const buttons=Array.from(list.props.children,(_,i)=>({focus:()=>clicked.push(i)}));
+ u.document.getElementById=()=>null;
+ list.props.children[0].props.onKeyDown({key:'ArrowLeft',preventDefault(){},currentTarget:{parentElement:{querySelectorAll:()=>buttons}}});
+ assert.deepEqual(clicked,[2]);
+ assert.equal(tabs().props.active,'history');
+ const paths=nodes(u.render(),n=>n.type==='a'&&n.props.to.startsWith('/fixtures/history?q=')).map(n=>decodeURIComponent(n.props.to));
+ assert.deepEqual(paths,['/fixtures/history?q=阿森纳','/fixtures/history?q=切尔西']);
+ tabs().props.onChange('access');
+ assert.match(words(u.render()),/完整分析、伤停和确认首发/);
+ assert.doesNotMatch(words(u.render()),/主胜1.80/);
+ assert.equal(nodes(u.render(),n=>n.props?.className==='public-cta')[0].props.to,'/auth?returnTo=%2Fmatch%2Fsporttery_a');
+ await u.advance(30000);assert.equal(tabs().props.active,'access');
+ u.route('sporttery_b');await u.flush();assert.equal(tabs().props.active,'odds');
+ u.unmount();
 });

@@ -1,3 +1,4 @@
+import { OfficialMatchTasks } from './OfficialMatchTasks';
 import { useEffect, useState } from 'react';
 import { NeutralSportsData, NeutralIdentityFallback } from '../NeutralSportsData';
 import './OfficialSchedule.css';
@@ -6,7 +7,6 @@ import { useOfficialSchedule } from '../../hooks/useOfficialSchedule';
 import { useOfficialEditorialReferences } from '../../hooks/useOfficialEditorialReferences';
 import { parseOfficialReferenceRoute } from '../../services/officialEditorialReferences';
 import { reviewedLatestRecord } from '../../services/publishedMatchRecommendation';
-import { ReviewedMatchPick } from './ReviewedAnalysis';
 import type { Match } from '../../services/mockData';
 import { getMatchDisplayTeam } from '../../services/displayRecommendation';
 import type { ReviewedAnalysisRecord } from '../../services/recommendationCenterView';
@@ -43,7 +43,7 @@ export function OfficialScheduleCard({event,view,onSelect,now,analysisState='unk
   <footer><span>{analysisState==='unpublished'?'暂无已发布推荐与参考比分':'推荐与参考比分以核验后的发布记录为准'}</span><button type="button" className="official-schedule-link" onClick={()=>onSelect(officialScheduleRoute(event))}>查看比赛详情 <span aria-hidden="true">→</span></button></footer>
  </article>;
 }
-export function OfficialScheduleDetail({referenceId,onBack}:{referenceId:string;onBack:()=>void}){
+export function OfficialScheduleDetail({referenceId,onBack,backLabel,initialTab}:{referenceId:string;onBack:()=>void;backLabel?:string;initialTab?:string}){
  const [now,setNow]=useState(()=>Date.now());useEffect(()=>{const id=window.setInterval(()=>setNow(Date.now()),15000);return()=>window.clearInterval(id);},[]);
  const identity=parseOfficialReferenceRoute(referenceId.replace(/^schedule_/,'official_'));
  const state=useOfficialSchedule(identity?.businessDate??'invalid'),references=useOfficialEditorialReferences(identity?.businessDate??'invalid');
@@ -52,13 +52,17 @@ export function OfficialScheduleDetail({referenceId,onBack}:{referenceId:string;
  const first=event&&references.data?.records.find(r=>scheduleMatchesReference(event,r));
  const record=first?reviewedLatestRecord(first,references.data?.revisions):null;
  return <section className="match-detail-shell official-schedule-detail" data-official-schedule-detail={identity?.eventId??'invalid'}>
-  <button type="button" className="btn btn-secondary" onClick={onBack}>返回列表</button>
-  {event&&view?<><header className="card" style={{padding:'1.25rem'}}><h1>{event.homeTeamName} — {event.awayTeamName}</h1><p>{event.businessDate} 竞彩日</p>
-   <OfficialScheduleFacts event={event} view={view} now={now}/></header>
-   <NeutralSportsData eventId={event.eventId} businessDate={event.businessDate} kickoff={event.kickoff} names={[event.homeTeamName,event.awayTeamName]}/>
-   <section className="card" style={{padding:'1.25rem'}}><h2>赛前分析</h2>
-    {record?<ReviewedMatchPick record={record} now={now}/>:<p>{references.failed?'已发布分析暂时无法核验。':references.loading?'正在读取已发布分析…':'本场尚未发布赛前推荐及参考比分。'}</p>}
-    {!record&&<p>赛前分析的完整证据核验尚未完成；已采集的球队资料见上方。</p>}
-   </section></>:<><p role="status">{state.loading?'正在读取官方赛程…':'官方赛程暂时无法核验，请稍后重试。'}</p>{!state.loading&&identity&&<NeutralIdentityFallback eventId={identity.eventId} businessDate={identity.businessDate}/>}</>}
+  <button type="button" className="btn btn-secondary" onClick={onBack}>{backLabel || '返回列表'}</button>
+  {event&&view?<><header className="card official-task-head">
+   <h1>{event.homeTeamName} — {event.awayTeamName}</h1>
+   <p>{event.matchNum} · {event.leagueName} · {clock(event.kickoff)} 北京时间开球</p>
+   <p>{event.businessDate} 竞彩日 · 赛程更新 {clock(view.sourceReceivedAt)}</p>
+  </header>
+  <OfficialMatchTasks key={referenceId} record={record} now={now} initialTab={initialTab}
+    quotes={<OfficialScheduleFacts event={event} view={view} now={now}/>}
+    unavailable={<><p role="status">{references.failed?'已发布分析暂时无法核验。':references.loading?'正在读取已发布分析…':'本场尚未发布赛前推荐及参考比分。'}</p>
+     <p>赛前分析的完整证据核验尚未完成。可切换到阵容或历史查看球队资料。</p></>}
+    sports={section=><NeutralSportsData eventId={event.eventId} businessDate={event.businessDate} kickoff={event.kickoff} names={[event.homeTeamName,event.awayTeamName]} section={section}/>} />
+  </>:<><p role="status">{state.loading?'正在读取官方赛程…':'官方赛程暂时无法核验，请稍后重试。'}</p>{!state.loading&&identity&&<NeutralIdentityFallback eventId={identity.eventId} businessDate={identity.businessDate}/>}</>}
  </section>;
 }

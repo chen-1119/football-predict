@@ -3,6 +3,7 @@ import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { ArrowRight, Bookmark, LockKeyhole, RefreshCw, Search } from 'lucide-react';
 import { useAccount } from '../context/AccountContext';
 import { useApp } from '../context/AppContextCore';
+import { MatchTaskTabs } from '../components/MatchTaskTabs';
 import { FollowButton } from '../components/FollowButton';
 import { TeamBadge } from '../components/TeamBadge';
 import { buildApiUrl } from '../services/runtimeUrls';
@@ -157,9 +158,14 @@ export function PublicBrowse(){
    {sides}
   </Link>;
  };
- const card=(m:Fixture)=>m.archiveResult?<article className="public-fixture" key={m.id}><p className="public-fixture-meta">{m.businessDate} · {m.matchNo} · {m.leagueName}</p><div className="public-matchup"><span><strong>{m.homeTeamName}</strong></span><b>{m.status==='FINISHED'?m.scoreHome+' : '+m.scoreAway:'—'}</b><span><strong>{m.awayTeamName}</strong></span></div><p className="public-caption">{m.status==='FINISHED'?(zh?'全场比分':'Full time'):m.status==='VOID'?(zh?'官方作废':'Voided'):m.status==='CONFLICT'?(zh?'归档记录冲突，比分待核':'Conflicting records'):(zh?'终场比分待核':'Final score unverified')} · {time(m.kickoffTime)} {zh?'北京时间':'Beijing'}</p></article>:<article className="public-fixture" key={m.id}>
-  <div className="public-fixture-meta"><span>{m.matchNo||(zh?'赛事':'Fixture')} · {m.leagueName||(zh?'联赛待更新':'League pending')}</span><time>{time(m.kickoffTime)}</time></div>
-  {matchup(m)}
+ const [section, setSection]=useState<{id:string;key:'odds'|'access'|'history'}|null>(null);
+ const selectedTask=section?.id===requestedId ? section.key : params.get('tab')==='history' ? 'history' : 'odds';
+ const tasks=[
+  {key:'odds',label:zh?'赔率快照':'Odds'},
+  {key:'access',label:zh?'分析与阵容':'Analysis'},
+  {key:'history',label:zh?'历史与复盘':'Results'}
+ ] as const;
+ const prices=(m:Fixture)=><>
   <div className="public-odds">{(['home','draw','away'] as const).map((key,i)=><span key={key}>{(zh?['主胜','平局','客胜']:['Home','Draw','Away'])[i]}<strong>{typeof m.odds?.[key]==='number'&&Number.isFinite(m.odds[key])&&m.odds[key]!>1?m.odds[key]?.toFixed(2):'—'}</strong></span>)}</div>
   <p className="public-caption public-quote-note" role="status">{m.quoteStatus==='missing'
     ?(zh?'胜平负 SP 有缺项；缺失项不补算。':'Some 1X2 prices are missing; missing values are not inferred.')
@@ -169,10 +175,40 @@ export function PublicBrowse(){
     {m.quoteStatus==='expired'?(zh?' · 报价已超过15分钟':' · Quote older than 15 minutes'):''}
     {m.quoteStatus==='archived'?(zh?' · 已过赛前截止':' · Pre-match cutoff passed'):''}
     {m.sourceUpdatedAt?` · ${zh?'报价记录':'Recorded'} ${time(m.sourceUpdatedAt)}`:''}</p>
+ </>;
+ const details=(m:Fixture)=><div className="public-match-tasks">
+   <MatchTaskTabs prefix="guest" label={zh?'比赛资料':'Match information'} active={selectedTask} tabs={tasks}
+    onChange={key=>setSection({id:requestedId,key})}/>
+   <section role="tabpanel" tabIndex={0} id="guest-panel" aria-labelledby={'guest-tab-'+selectedTask}>
+    {selectedTask==='odds'?<>
+     <h3>{zh?'胜平负 · 赛程快照':'1X2 · Fixture snapshot'}</h3>
+     {prices(m)}
+    </>:selectedTask==='access'?<>
+     <h3>{zh?'赛前分析与球队资料':'Analysis and team news'}</h3>
+     <p>{zh?'完整分析、伤停和确认首发需有内容权益才能查看。可用资料以本场实际采集和发布记录为准。':'Analysis, absences and confirmed lineups require access and verified records for this fixture.'}</p>
+     <p>{accessLabel}</p>
+    </>:<>
+     <h3>{zh?'按球队查历史赛果':'Find past results by team'}</h3>
+     <p>{zh?'进入赛果页后可切换竞彩日。':'Change the match day on the results page.'}</p>
+     <div className="public-team-history">
+       {(['home','away'] as const).map(side=><Link key={side} to={'/fixtures/history?q='+encodeURIComponent(side==='home'?m.homeTeamName:m.awayTeamName)}>
+        {team(m,side).name[zh?'zh':'en']} <ArrowRight size={15} aria-hidden="true"/>
+       </Link>)}
+     </div>
+     <Link to="/review">{zh?'查看历史推荐与命中率':'Review past picks'} <ArrowRight size={15} aria-hidden="true"/></Link>
+    </>}
+   </section>
+   <Link className="public-cta" to={cta}>{accessAction}<ArrowRight size={17} aria-hidden="true"/></Link>
+  </div>;
+ const card=(m:Fixture)=>m.archiveResult?<article className="public-fixture" key={m.id}><p className="public-fixture-meta">{m.businessDate} · {m.matchNo} · {m.leagueName}</p><div className="public-matchup"><span><strong>{m.homeTeamName}</strong></span><b>{m.status==='FINISHED'?m.scoreHome+' : '+m.scoreAway:'—'}</b><span><strong>{m.awayTeamName}</strong></span></div><p className="public-caption">{m.status==='FINISHED'?(zh?'全场比分':'Full time'):m.status==='VOID'?(zh?'官方作废':'Voided'):m.status==='CONFLICT'?(zh?'归档记录冲突，比分待核':'Conflicting records'):(zh?'终场比分待核':'Final score unverified')} · {time(m.kickoffTime)} {zh?'北京时间':'Beijing'}</p></article>:<article className="public-fixture" key={m.id}>
+  <div className="public-fixture-meta"><span>{m.matchNo||(zh?'赛事':'Fixture')} · {m.leagueName||(zh?'联赛待更新':'League pending')}</span><time>{time(m.kickoffTime)}</time></div>
+  {matchup(m)}
+  {!matchId&&prices(m)}
   <footer>
    <span>{({SCHEDULED:zh?'未开赛':'Upcoming',LIVE:zh?'进行中':'Live',FINISHED:zh?'已结束':'Finished',PENDING_RESULT:zh?'待核实赛果':'Result pending',CANCELLED:zh?'已取消':'Cancelled'} as Record<string,string>)[m.effectiveStatus||m.status]|| (zh?'赛程记录':'Fixture')}{m.saleState&&<> · {({open:zh?'官方当前在售 · 赛程展示不代表推荐已发布':'Currently on sale · Fixture only',closed:zh?'官方当前停售':'Official sales closed',awaiting:zh?'待开售':'Sales not open yet',unknown:zh?'售卖状态待核实':'Sale status unverified'})[m.saleState]}</>}</span>
    <FollowButton matchId={m.id}/>
   </footer>
+  {matchId&&details(m)}
  </article>;
  return <section className="public-browse public-matchday">
   {matchId&&<Link className="public-back" to={backPath} replace onClick={event=>{
@@ -211,10 +247,7 @@ export function PublicBrowse(){
   {data?.stale&&data.scheduleAvailable!==false&&<p className="public-notice" role="status">{zh?'赛程更新滞后，当前展示最近一次快照。':'Fixture updates are delayed; showing the latest available snapshot.'}</p>}
   {!data?(loading?<div className="public-empty" role="status">{zh?'正在读取赛程与复盘…':'Loading fixtures and review…'}</div>:null):<>
    {matchId?<>{activeDetail?card(activeDetail):!loading&&!error&&<p className="public-empty">{zh?'暂时没有这场比赛的资料。':'Match information is unavailable.'}</p>}
-    {!activeDetail?.archiveResult&&<div className="public-access">
-     <p className="public-caption">{zh?'这里展示公开赛程与赔率快照。完整赛前分析可在“我的”领取体验后查看。':'This preview contains fixtures and odds snapshots. Claim a trial in My account to view full analysis.'}</p>
-     <Link className="public-cta" to={cta}>{account.user?(zh?'我的账号与体验':'My account & trial'):(zh?'登录 / 注册':'Sign in / Register')}<ArrowRight size={17}/></Link>
-    </div>}</>:
+   </>:
    !review&&data.scheduleAvailable===false?<p className="public-notice" role="status">{zh?'本次未取得赛程数据，请稍后刷新。':'The fixture feed is unavailable. Refresh to try again.'}</p>:!review&&<section aria-label={zh?'竞彩日赛程':'Match-day fixtures'}>
     <div className="public-filters">
      {(!recommendations||date)&&<label><span>{zh?'竞彩日':'Match day'}</span>

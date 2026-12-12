@@ -138,3 +138,65 @@ test('combo login and expired account session retain the selected tab through ac
  const expired=ui('../src/pages/Account.tsx','Account',guest(),{pathname:'/account',search:'?returnTo=%2Fbest%3Ftab%3Dthree'}),link=nodes(expired.render(),n=>n.type==='a'&&n.props.className==='account-primary')[0];
  const accountReturn=new URLSearchParams(link.props.to.split('?')[1]).get('returnTo');assert.equal(accountReturn,'/account?returnTo=%2Fbest%3Ftab%3Dthree');
 });
+
+test('following scopes saved picks to Beijing kickoff day and preserves the review origin',()=>{
+  const row={id:'r1',matchId:'m1',homeTeamName:'Club',awayTeamName:'Away',sourceMatchId:'310',kickoffTime:'2026-01-02T16:00:00Z',
+    decision:{decisionId:'frozen-1',market:'HHAD',handicapLine:-1,tipCode:'X',odds:2.45,publishedAt:'2026-01-02T12:00:00Z'},result:{state:'WON',score:'2-1'}};
+  const a={...guest(),user:{id:'u'},following:[row,{...row,id:'r2',decision:null},{...row,id:'r3',kickoffTime:'2026-01-02T15:59:00Z'}]};
+  const route={pathname:'/following',search:'?tab=settled&q=310&limit=24'};
+  const view=ui('../src/pages/Following.tsx','Following',a,route);
+  nodes(view.render(),n=>n.type==='select')[0].props.onChange({target:{value:'2026-01-03'}});
+  assert.equal(nodes(view.render(),n=>n.type==='article').length,2);
+  nodes(view.render(),n=>n.type==='input'&&n.props.type==='checkbox')[0].props.onChange({target:{checked:true}});
+  const tree=view.render(), cards=nodes(tree,n=>n.type==='article');
+  assert.equal(cards.length,1);
+  assert.match(words(cards[0]),/主队 -1 · 让平发布时 SP 2.45/);
+  const link=nodes(tree,n=>n.type==='a'&&n.props.to==='/match/m1?tab=history')[0];
+  assert.equal(link.props.state.fromPath,'/following?tab=settled&q=310&date=2026-01-03&saved=1');
+  button(tree,'清除筛选').props.onClick();
+  assert.equal(nodes(view.render(),n=>n.type==='article').length,3);
+});
+
+test('following orders upcoming kickoffs, keeps disputes pending and hides unconfirmed scores',()=>{
+  const row={id:'r1',matchId:'m1',homeTeamName:'甲',awayTeamName:'乙',kickoffTime:'2099-01-02T00:00:00Z',decision:null,result:null};
+  const a={...guest(),user:{id:'u'},following:[row,{...row,id:'r2',kickoffTime:'2099-01-01T00:00:00Z'},
+    {...row,id:'r3',kickoffTime:'2025-01-01T00:00:00Z',result:{state:'DISPUTED',score:'9-9'}}]};
+  const route={pathname:'/following',search:'?tab=upcoming'};
+  const view=ui('../src/pages/Following.tsx','Following',a,route);
+  assert.deepEqual(nodes(view.render(),n=>n.type==='article').map(n=>n.props['data-follow-id']),['r2','r1']);
+  route.search='?tab=pending';
+  const tree=view.render();
+  assert.match(words(tree),/赛果待核/);
+  assert.doesNotMatch(words(tree),/9-9|进行中/);
+  assert.equal(nodes(tree,n=>n.type==='article').length,1);
+});
+
+test('removal requires confirmation and re-follow requests only the original decision, scoped to the same user',async()=>{
+  const row={id:'r',matchId:'m',homeTeamName:'甲',awayTeamName:'乙',kickoffTime:'2099-01-01T01:00:00Z',
+    decision:{decisionId:'original',tipCode:'1',odds:1.8},result:null};
+  const calls=[],a={...guest(),user:{id:'u'},following:[row],
+    unfollowMatch:async id=>{calls.push(id);a.following=[];}, followMatch:async (...args)=>{calls.push(args);throw new Error('原记录不可用');}};
+  const view=ui('../src/pages/Following.tsx','Following',a);
+  button(view.render(),'取消关注').props.onClick();
+  button(view.render(),'保留').props.onClick();
+  assert.deepEqual(calls,[]);
+  button(view.render(),'取消关注').props.onClick();
+  await button(view.render(),'确认取消').props.onClick();
+  await button(view.render(),'重新关注').props.onClick();
+  assert.deepEqual(calls,['r',['m','original']]);
+  assert.equal(nodes(view.render(),n=>n.props?.role==='alert').length,1);
+  assert.ok(button(view.render(),'重新关注'));
+  a.user={id:'another'};
+  assert.equal(nodes(view.render(),n=>n.props?.role==='alert').length,0);
+  assert.doesNotMatch(words(view.render()),/重新关注/);
+});
+
+test('unavailable follow list offers retry and does not claim a user has no follows',async()=>{
+  let calls=0;
+  const a={...guest(),user:{id:'u'},followingError:'服务暂不可用',refreshFollowing:async()=>{calls++;}};
+  const tree=ui('../src/pages/Following.tsx','Following',a).render();
+  assert.match(words(tree),/关注列表暂时无法读取/);
+  assert.doesNotMatch(words(tree),/还没有关注比赛|去看今日赛程/);
+  await button(tree,'重新读取').props.onClick();
+  assert.equal(calls,1);
+});

@@ -54,6 +54,14 @@ test('real list card renders manual direction, frozen SP and both compatible sco
  const html=render(React.createElement(ui.OfficialReferenceCard,{record:state.data.records[1],onSelect(){},now:f.NOW+3000}));
  a.match(html,/data-official-event-reference/);a.match(html,/让负\(-1\)/);a.match(html,/1\.92/);a.match(html,/1-1 \/ 1-2/);a.match(html,/发布报价观察/);a.doesNotMatch(html,/信心|暂无推荐|模型已验证/);
  const detail=render(React.createElement(ui.OfficialEditorialReferenceDetail,{referenceId:front.officialReferenceRoute(state.data.records[1]),onBack(){}}));
+ const tab = initialTab => render(React.createElement(ui.OfficialEditorialReferenceDetail,{referenceId:front.officialReferenceRoute(state.data.records[1]),initialTab,onBack(){}}));
+ const odds=tab('probability');
+ a.match(odds,/aria-labelledby="official-tab-probability"/);
+ a.match(odds,/发布时官方 SP · 非即时价/);a.doesNotMatch(odds,/赛程报价/);
+ const review=tab('history');
+ a.match(review,/本场复盘/);a.match(review,/结果待核|待赛果/);
+ a.match(tab('form'),/aria-labelledby="official-tab-form"/);
+ a.match(tab('invalid'),/aria-labelledby="official-tab-overview"/);
  a.match(detail,/人工审核参考/);a.match(detail,/让负\(-1\)/);a.match(detail,/1\.92/);a.match(detail,/Synthetic actual reviewed evidence/);a.match(detail,/首发/);
 });
 test('detail fails closed when the verified DTO is missing or access/readback fails',()=>{

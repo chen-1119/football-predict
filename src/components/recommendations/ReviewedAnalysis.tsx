@@ -1,4 +1,4 @@
-import type { ReviewedAnalysis as Data, ReviewedAnalysisRecord, ReviewedRevisions } from '../../services/recommendationCenterView';
+import type { ReviewedAnalysis as Data, ReviewedAnalysisCombo, ReviewedAnalysisRecord, ReviewedRevisions } from '../../services/recommendationCenterView';
 import { reviewedLatestRecord, settlementResultLabel } from '../../services/publishedMatchRecommendation';
 import { reviewedLabel } from '../../services/reviewedPresentation';
 import type { PublishedReviewCoverage } from '../../services/publishedReviewCoverage';
@@ -19,6 +19,47 @@ export function ReviewedMatchPick({record,now}:{record:ReviewedAnalysisRecord;no
    {record.marketBaseline&&<p>该选项同市场去水报价占比 q：{(record.marketBaseline.probabilities[record.selection]*100).toFixed(1)}%。这是市场报价描述，不是模型命中概率；未报告模型 EV。</p>}
    <a href={record.analysisUrl} target="_blank" rel="noopener noreferrer">赛前分析来源</a><p>发布报价观察：{new Date(record.quoteObservedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})}；原分析SP {reviewedSp(record.originalSp)}。比分为方向相容的人工选择，非模型概率前二。</p>
    {record.review&&<p>首版保留：{reviewedLabel(record.review.original)} · SP {reviewedSp(record.review.original.sp)} · 比分 {record.review.original.scores.map(s=>s.join('-')).join(' / ')}。复核版单独结算：{settlementResultLabel(record.review.settlement,'zh')}；不增加独立比赛样本。</p>}</details></div>;
+}
+// A separately revised single is not evidence for a frozen combo. Open only
+// the decision bound to this edition, without leaving the card or refetching.
+export function ReviewedComboLegs({combo,records,businessDate,edition}:{
+ combo:ReviewedAnalysisCombo;
+ records:ReviewedAnalysisRecord[];
+ businessDate:string;
+ edition:string;
+}) {
+ return <div className="rc-combo-legs">
+  {combo.legs.map((leg,index)=>{
+   const record=records.find(r=>r.businessDate===businessDate && r.eventId===leg.eventId
+    && r.matchNum===leg.matchNum && r.market===leg.market && r.handicap===leg.handicap
+    && r.selection===leg.selection && r.sp===leg.sp);
+   if(!record)return <p key={leg.eventId} role="status">{leg.matchNum} · 本版单场依据暂时无法核验</p>;
+   return <details key={`${businessDate}/${leg.eventId}/${record.quoteObservedAt}/${edition}`} className="rc-leg-analysis" data-combo-leg={leg.eventId}
+    onToggle={event=>{
+     // Populate only the empty plain-text slot when the reader requests
+     // this edition. Never rewrite the original commentary or insert HTML.
+     const panel=event.currentTarget;
+     const original=panel.querySelector<HTMLElement>('[data-leg-original]');
+     if(original)original.textContent=panel.open?record.reason:'';
+    }}>
+    <summary>
+     <span className="rc-leg-number">{index+1}</span>
+     <span className="rc-leg-analysis__match">
+      <strong>{record.homeTeamName} <span>vs</span> {record.awayTeamName}</strong>
+      <span>{leg.matchNum} · {reviewedLabel(leg)} · SP {reviewedSp(leg.sp)}</span>
+     </span>
+     <span className="rc-leg-analysis__action"><span>单场分析</span><span>收起分析</span></span>
+    </summary>
+    <div className="rc-leg-analysis__body">
+     <small>{edition} · 报价观察 {new Date(record.quoteObservedAt).toLocaleString('zh-CN',{timeZone:'Asia/Shanghai'})} 北京时间</small>
+     <p>分析原文 · <span data-leg-original=""/></p>
+     <p>比分参考 {record.scores.map(score=>score.join('–')).join(' / ')}</p>
+     {record.limitations.length>0&&<p>注意事项 · {record.limitations.join('；')}</p>}
+     <a href={record.analysisUrl} target="_blank" rel="noopener noreferrer">赛前分析来源（新窗口）</a>
+    </div>
+   </details>;
+  })}
+ </div>;
 }
 interface HistoryPanelProps {
  selectedDay:string; onSelectDay:(day:string)=>void; coverage?:PublishedReviewCoverage;
@@ -66,16 +107,20 @@ export function ReviewedAnalysisPanel({data,revisions,tab,now,failed}:{data?:Dat
   {tab==='single'?<div className="rc-paper__records">{data.records.map(r=><article className="rc-paper__record" key={r.eventId}><strong>{r.matchNum} {r.homeTeamName} vs {r.awayTeamName}</strong><ReviewedMatchPick record={reviewedLatestRecord(r,revisions)} now={now}/>
    {revisions?.singles.some(v=>v.eventId===r.eventId)&&<details><summary>复核历史</summary>{revisions.singles.filter(v=>v.eventId===r.eventId).map(v=><p key={v.key}>复核版 {v.revision}：{reviewedLabel(v.decision)} · SP {reviewedSp(v.decision.sp)} · {v.decision.scores.map(s=>s.join('-')).join(' / ')} · {settlementResultLabel(v.settlement,'zh')}</p>)}</details>}</article>)}</div>:<div data-reviewed-combo-size={size}>
    <p>按已发布的单场方向组合；使用发布时官方 SP，非即时价。没有模型命中概率或收益验证。</p>
-   {saved.map(c=><article key={c.band} className="rc-paper__record" data-reviewed-combo-band={c.band} data-reviewed-combo-state={historical?'historical':closed(c)?'closed':'open'}>
+   {saved.map(c=><article key={`${data.businessDate}/${size}/${c.band}/${comboView.publicationHash}`}
+    className="rc-paper__record rc-combo-record" data-combo-id={`reviewed/${data.businessDate}/${size}/${c.band}`}
+    data-reviewed-combo-band={c.band} data-reviewed-combo-state={historical?'historical':closed(c)?'closed':'open'}>
     <strong>≥{c.band} 档</strong>
     <p>{c.legs.map(l=>`${l.matchNum} ${reviewedLabel(l)} ${reviewedSp(l.sp)}`).join(' × ')} = {firstVersion&&c.product!==null?c.product.toFixed(4):c.product}{c.confidence==='低'||c.band>=10?' · 高波动':''}</p>
     {(historical||closed(c))&&<p>{closed(c)?'有场次已开赛或已停售 · 整组冻结。 ':''}历史组合，保留原方向与发布报价，不作为当前推荐。</p>}
+    <ReviewedComboLegs combo={c} records={comboView.records} businessDate={data.businessDate} edition={firstVersion&&size===2?'首版组合存档':'原发布组合'}/>
    </article>)}
    {!saved.length&&<p data-reviewed-combo-empty={size}>{historical?`未找到该竞彩日已保存的原${size}串1组合；不追溯生成新组合。`:`暂无已保存的${size}串1组合；不会改选方向凑赔率。`}</p>}
    {saved.length>0&&combos.filter(c=>!c.legs.length).map(c=><p key={c.band}>≥{c.band} 档：无合适组合。</p>)}
-   {revisions?.state==='verified'&&revisions.combos.filter(v=>v.decisions.length===size).map(v=><article key={v.key} className="rc-paper__record" data-reviewed-combo-revision={v.revision}>
+   {revisions?.state==='verified'&&revisions.combos.filter(v=>v.decisions.length===size).map(v=><article key={v.key} className="rc-paper__record rc-combo-record" data-combo-id={v.key} data-reviewed-combo-revision={v.revision}>
     <strong>≥{v.combo.band} 档 · 复核版 {v.revision}</strong><p>{v.combo.legs.map(l=>`${l.matchNum} ${reviewedLabel(l)} ${reviewedSp(l.sp)}`).join(' × ')} = {v.combo.product}</p>
     <p>{v.frozen||v.decisions.some(d=>now>=Date.parse(d.eventVersion))?'已有场次开赛或停售 · 整组冻结，保留本版方向与SP。':'本版已单独封存；全组未开赛且在售时可追加复核版。'} {settlementResultLabel(v.settlement,'zh')}</p>
+    <ReviewedComboLegs combo={v.combo} records={v.decisions} businessDate={data.businessDate} edition={`复核版 ${v.revision}`}/>
    </article>)}
    <p>含相同场次的组合风险集中；组合赔率不等于命中概率。</p>
   </div>}

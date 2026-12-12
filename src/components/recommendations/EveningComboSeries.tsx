@@ -29,14 +29,18 @@ export function EveningComboSeries({businessDate,size,now,onSelect}:{businessDat
     const closed=now>=Date.parse(g.cutoffAt)||g.eventIds.some(id=>now>=Date.parse(s.records.find(d=>d.eventId===id)!.eventVersion));
     const fresh=state.data&&now-Date.parse(state.data.updatedAt)<30000;
     const open=!closed&&fresh&&g.eventIds.every(id=>s.openEventIds.includes(id)&&now<Date.parse(s.saleValidUntil[id]));
-    return <article key={g.size+'/'+g.band} className="card" style={{padding:'1.25rem',marginBottom:'1rem'}} data-evening-combo={g.size+'/'+g.band}>
+    return <article key={g.size+'/'+g.band} className="card" style={{padding:'1.25rem',marginBottom:'1rem'}}
+     data-combo-id={`${s.key}/${g.size}/${g.band}`} data-evening-combo={g.size+'/'+g.band}>
      <h3>{g.size}串1 · {g.band}档 · 组合 SP {g.product}</h3>
      <p>{closed?'已截止，原组合已冻结':open?'当前核验仍在售、未开赛':'当前售期未核实，暂停使用；原记录保留'} · 最早截止 {clock(g.cutoffAt)} 北京时间</p>
      <ol>{g.legs.map(l=>{const d=s.records.find(d=>d.eventId===l.eventId)!;const direction=l.market==='HAD'?{h:'主胜',d:'平局',a:'客胜'}[l.selection]:{h:'让胜',d:'让平',a:'让负'}[l.selection]+'('+(l.handicap!>0?'+':'')+l.handicap+')';
       return <li key={l.eventId} style={{marginBottom:'.75rem'}}><strong>{d.matchNum} {d.homeTeamName} — {d.awayTeamName}</strong><p>{direction} · 冻结 SP {l.sp.toFixed(2)} · 比分 {d.scores.map(s=>s.join(':')).join(' / ')}</p>
-       <button type="button" className="btn btn-secondary" onClick={()=>onSelect(officialReferenceRoute({businessDate,eventId:l.eventId}))}>查看单场分析</button></li>;
+       <button type="button" className="btn btn-secondary rc-leg-link"
+        aria-label={`查看单场分析 · ${d.homeTeamName} vs ${d.awayTeamName}`}
+        onClick={()=>onSelect(officialReferenceRoute({businessDate,eventId:l.eventId}))}>查看单场分析</button></li>;
      })}</ol>
      <p>组合价格冻结于 {clock(s.records[0].quoteObservedAt)}，并非即时价；单场首版与旧串关均保留。</p>
+     <p>单场分析可能含后续复核，本组方向与 SP 以卡片中的冻结记录为准。</p>
     </article>;
    })}
   </section>)}
