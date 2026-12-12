@@ -14,7 +14,7 @@ if (!accessCodeSecret?.trim()) throw new Error("ACCESS_CODE_SECRET is required")
 const storageMode = readStorageMode();
 const { TRAINED_ONLY_POLICY, isTrustedPolicy, isRetiredCurrentProjection, isTrustedCurrentAuthorityProjection } = require('./recommendationAuthority.cjs');
 const currentRecommendationPolicy = storageMode.postgresOnly ? TRAINED_ONLY_POLICY : null;
-const { publicationRefreshBlocked, nativePublicationReadError, publicationTransitionHealth, currentPublicationAgeSeconds } = require("./publicationRefreshPolicy.cjs");
+const { publicationRefreshBlocked, nativePublicationReadError, verifiedTransitionStatus, publicationTransitionHealth, currentPublicationAgeSeconds } = require("./publicationRefreshPolicy.cjs");
 const { sendStaticFileResponse } = require("./staticFileResponse.cjs");
 const { readRequestJson } = require("./readRequestJson.cjs");
 const { readFrontendReleaseIdentity } = require("./frontendReleaseIdentity.cjs");
@@ -68,6 +68,7 @@ const {
   readPostgresPredictionSnapshotRows,
   readPostgresPublicReferenceEvidence,
   readPostgresPublicationIdentity,
+  readPostgresTransitionStatus,
   readPostgresTransitionMatches,
 } = require("./postgresProjectionStore.cjs");
 const {
@@ -458,6 +459,15 @@ const postgresPublicationRecheckRequired = () => Boolean(
     || basePublicationCache.token !== generationPointerToken()
   )
 );
+// During cold start the file pointer can already be ahead of PostgreSQL.
+// A later database commit then changes no pointer bytes. Probe only the
+// four identity fields on the existing cadence, never payloads or counts.
+const committedPublicationMoved = async (cache) => {
+  if (!storageMode.postgresOnly || !cache?.publication?.identity) return false;
+  const current = await readPostgresPublicationIdentity(postgresPool);
+  return current?.available === true && activeProjectionIdentityComplete(current.publication)
+    && !sqlitePublicationMatches(current.publication, cache.publication.identity);
+};
 const armPostgresPublicationRecheck = (delayMs = 5_000) => {
   if (
     basePublicationRecheckTimer
@@ -465,12 +475,14 @@ const armPostgresPublicationRecheck = (delayMs = 5_000) => {
     || !shouldPreferPostgresRead()
     || !basePublicationCache?.publication
   ) return;
-  basePublicationRecheckTimer = setTimeout(() => {
+  basePublicationRecheckTimer = setTimeout(async () => {
     basePublicationRecheckTimer = null;
-    // Keep a lightweight pointer/SQLite-identity watch even when currently
-    // paired. Otherwise an idle server never notices a later commit until a
-    // user request, possibly after another writer has already taken the lock.
-    if (!postgresPublicationRecheckRequired()) {
+    const cache = basePublicationCache;
+    if (shuttingDown || basePublicationRefresh) return;
+    const moved = postgresPublicationRecheckRequired()
+      || await committedPublicationMoved(cache).catch(() => false);
+    if (shuttingDown || basePublicationRefresh) return;
+    if (!moved || cache !== basePublicationCache) {
       armPostgresPublicationRecheck();
       return;
     }
@@ -2160,6 +2172,7 @@ const clearApiReadCaches = () => {
   sourceHealthCache = null;
   sourceHealthCacheGeneration += 1;
   publicV1HealthCache = null;
+  publicV1HealthFailure = null;
   publicV1HealthCacheGeneration += 1;
   v1ListPayloadCacheGeneration += 1;
   v1CurrentPayloadCache.clear();
@@ -4347,6 +4360,30 @@ const getCachedPostgresReadStatus = async (meta = null, publicationIdentity = nu
   });
   postgresReadStatusInflight = { metaKey, promise };
   return promise;
+};
+
+// Only the public health and current-list paths translate an exact mismatch
+// into a retryable transition. Neither path may return rows or recommendations
+// until the worker has paired the committed generation and the read model.
+let transitionStatusInflight = null;
+const rejectPublicationRead = async (error, base) => {
+  const observed = error?.mismatchedPublication;
+  if (!storageMode.postgresOnly || !observed || error.code !== "POSTGRES_REQUIRED_READ_UNAVAILABLE"
+    || !activeProjectionIdentityComplete(base?.identity) || base !== basePublicationCache?.publication
+    || sqlitePublicationMatches(observed, base.identity)) throw error;
+  // Do not reuse the normal status cache: its counts may predate the commit.
+  if (transitionStatusInflight?.base !== base) {
+    const pending = readPostgresTransitionStatus(postgresPool, base.identity, observed).finally(() => {
+      if (transitionStatusInflight?.pending === pending) transitionStatusInflight = null;
+    });
+    transitionStatusInflight = { base, pending };
+  }
+  const status = verifiedTransitionStatus(observed, await transitionStatusInflight.pending.catch(() => null));
+  if (!status || base !== basePublicationCache?.publication || shuttingDown
+    || basePublicationRefreshState.lastFailedToken === generationPointerToken()) throw error;
+  if (!publicationPairTransitionActive(base)) scheduleBasePublicationRefresh(generationPointerToken());
+  if (!publicationPairTransitionActive(base)) throw error;
+  throw nativePublicationReadError(status, true);
 };
 
 const postgresFreshEnough = (status, countKey = "currentMatches", requiredCount = 1) => {
@@ -7544,7 +7581,8 @@ const getPublicV1HealthBase = async () => {
     getCachedPostgresReadStatus(meta, basePublication.identity || null),
     readJsonFile(syncWorkerStatusPath, null),
     modelEvaluationPromise,
-    readPublicationFastResultReceiptState(basePublication),
+    readPublicationFastResultReceiptState(basePublication)
+      .catch(error => rejectPublicationRead(error, basePublication)),
   ]);
   const fastResultIntegrity = compactFastResultIntegrityState(fastResultIntegrityRaw);
   const syncWorkerStatus = syncWorkerRuntimeStatus(rawSyncWorkerStatus);
@@ -8727,8 +8765,8 @@ const getPublicV1Health = async () => {
   }
 
   const promise = buildPublicV1Health().then((value) => {
-    publicV1HealthFailure = null;
     if (publicV1HealthCacheGeneration === generation) {
+      publicV1HealthFailure = null;
       publicV1HealthCache = { createdAt: Date.now(), value };
     }
     return value;
@@ -8817,6 +8855,7 @@ const getPublicV1Health = async () => {
         refreshFailed: true
       }
     }, error);
+    if (generation !== publicV1HealthCacheGeneration) return value;
     publicV1HealthFailure = {
       retryAfter: Date.now() + publicV1HealthCacheTtlMs,
       value
@@ -11015,6 +11054,7 @@ const buildV1CurrentPayload = async (url) => {
           publicationIdentity: basePublication.identity,
           recommendationAuthorityPolicy: currentRecommendationPolicy,
         }).catch(error => {
+          if (storageMode.postgresOnly) return rejectPublicationRead(error, basePublication);
           if (currentRecommendationPolicy) throw error;
           return { available: false, currentRows: [], transitionRows: [] };
         })

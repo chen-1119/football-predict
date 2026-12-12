@@ -78,13 +78,17 @@ const selectMeta = async (client, keys = STATUS_META_KEYS) => {
 const withReadSnapshot = async (pool, publicationIdentity, callback) => {
   const required = String(process.env.FOOTBALL_STORAGE_MODE || "").trim().toLowerCase() === "postgres-only";
   let client;
+  let mismatchedPublication = null;
   try {
     client = await pool.connect();
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const meta = await selectMeta(client, PUBLICATION_META_KEYS);
     const publication = publicationIdentityFromMeta(meta, { strictGenerationSource: true });
     if (!sqlitePublicationMatches(publication, publicationIdentity)) {
-      if (required) throw new Error("postgres-generation-mismatch");
+      if (required) {
+        mismatchedPublication = publication;
+        throw new Error("postgres-generation-mismatch");
+      }
       await client.query("ROLLBACK");
       return { available: false, reason: "postgres-generation-mismatch", publication, value: null };
     }
@@ -97,6 +101,11 @@ const withReadSnapshot = async (pool, publicationIdentity, callback) => {
       const failure = new Error("PostgreSQL publication is unavailable; refusing legacy data fallback");
       failure.code = "POSTGRES_REQUIRED_READ_UNAVAILABLE";
       failure.statusCode = 503;
+      // Only an identity mismatch from this snapshot qualifies. Do not classify
+      // connection, SQL or receipt failures by matching error message text.
+      if (mismatchedPublication) {
+        Object.defineProperty(failure, "mismatchedPublication", { value: mismatchedPublication });
+      }
       throw failure;
     }
     return {
@@ -125,6 +134,34 @@ const readPostgresPublicationIdentity = async (pool) => {
       publication: null,
     };
   }
+};
+
+// A transition does not need an inventory of odds, prediction, source or
+// model archives. Read only the two visible counts in a new read-only
+// snapshot, tied to the exact generation observed by the first transaction.
+const readPostgresTransitionStatus = async (pool, baseIdentity, observed) => {
+  if (!baseIdentity || observed?.mode !== "active-generation"
+    || sqlitePublicationMatches(observed, baseIdentity)) return null;
+  const snapshot = await withReadSnapshot(pool, observed, async client => {
+    const result = await client.query(`
+      SELECT COUNT(*) FILTER (WHERE dataset = 'current')::bigint AS current_matches,
+             COUNT(*) FILTER (WHERE dataset = 'history')::bigint AS history_matches,
+             (SELECT value FROM football.projection_meta WHERE key = 'sync_meta_updated_at') AS sync_time
+      FROM football.match_snapshots
+      WHERE dataset IN ('current', 'history')
+    `);
+    return result.rows[0];
+  });
+  const row = snapshot.value;
+  if (!snapshot.available || row?.current_matches == null || row.history_matches == null) return null;
+  return {
+    available: true,
+    baseReady: false,
+    baseBlockedReason: "postgres-generation-mismatch",
+    publication: snapshot.publication,
+    syncMetaUpdatedAt: row.sync_time || null,
+    counts: { currentMatches: Number(row.current_matches), historyMatches: Number(row.history_matches) },
+  };
 };
 
 const getPostgresProjectionStatus = async (pool, options = {}) => {
@@ -603,5 +640,6 @@ module.exports = {
   readPostgresOddsHistoryRows,
   readPostgresPredictionSnapshotRows,
   readPostgresPublicationIdentity,
+  readPostgresTransitionStatus,
   readPostgresTransitionMatches,
 };

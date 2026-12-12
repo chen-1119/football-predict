@@ -117,7 +117,16 @@ test('resolver polls only identity before commit, then validates the advanced ge
   const message=await new Promise((resolve,reject)=>{
    vm.runInNewContext(code,{require(name){
     if(name==='node:worker_threads')return {parentPort:{postMessage:resolve},workerData:{requirePostgresPair:true,cachedPostgresIdentity:cached,ownerPid:1}};
-    if(name==='./dataGenerationBundle.cjs')return {sqlitePublicationMatches:(a,b)=>a.generationId===b.generationId&&a.manifestHash===b.manifestHash,resolveCommittedPostgresPublication:()=>{validations++;return {identity:current,context:{generationId:current.generationId}};},acquireGenerationReadLease:()=>{leases++;return {path:'temporary-test-lease'};}};
+    if(name==='./dataGenerationBundle.cjs')return {
+      sqlitePublicationMatches:(a,b)=>a.generationId===b.generationId&&a.manifestHash===b.manifestHash,
+      acquireCommittedPostgresPublicationReadLease:({postgresIdentity})=>{
+        leases++;
+        assert.equal(postgresIdentity,current);
+        return {publication:{identity:current,context:{generationId:current.generationId}},
+          lease:{generationId:current.generationId,expiresAt:'2099-01-01T00:00:00.000Z',path:'temporary-test-lease'}};
+      },
+      validateGenerationBundle:context=>{assert.equal(context.generationId,current.generationId);validations++;},
+    };
     if(name==='./sqliteStore.cjs')return {};
     if(name==='./postgresStore.cjs')return {postgresEnabled:()=>true,createPostgresPool:()=>({end:async()=>{}})};
     if(name==='./postgresProjectionStore.cjs')return {readPostgresPublicationIdentity:async()=>({available:true,publication:current})};

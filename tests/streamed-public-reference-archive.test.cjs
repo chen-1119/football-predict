@@ -82,6 +82,23 @@ test("invalid trailing input/binding/missing evidence, bounded scratch, and dupl
   assert.throws(() => build(c, { tempDir: root }), { code: "FILE_JSON_INVALID" }); assert.deepEqual(fs.readdirSync(root), before);
   assert.throws(() => build(context('{"publicReferenceEvidence":[],"publicReferenceEvidence":null}'), { tempDir: root }), { code: "FILE_JSON_INVALID" });
 });
+test("per-source lookups retain input order, duplicates and only live ring slots", () => {
+  const rows = [{ id: "stale" }, { id: "sporttery_7", n: 1 }, { sourceMatchId: "8" },
+    { sourceMatchId: " 7 ", n: 2 }, { id: "sporttery_7", n: 1 }, { id: "sporttery_7", n: 3 }];
+  const stored = context({ rows });
+  for (const [limit, complete] of [[6, true], [5, false], [3, false], [1, false]]) {
+    const spool = spoolGenerationRows(stored, "prediction-snapshots.json", limit, root, complete);
+    try {
+      const retained = rows.slice(-limit);
+      for (const key of ["7", "8", "stale", "missing", "7"]) {
+        const expected = retained.filter(row => (row.sourceMatchId || row.id.replace(/^sporttery_/, "")).trim() === key);
+        assert.deepEqual([...spool.rowsForSource(key)], expected);
+      }
+      assert.deepEqual([...spool.rows()], retained);
+      spool.assertSourceUnchanged();
+    } finally { spool.close(); }
+  }
+});
 test("absent legacy reference arrays stay absent; row spooling retains the original tail without retaining reference objects", () => {
   const c = context({ rows: [{ id: "old" }, { id: "middle", unicode: "球队⚽" }, { id: "last" }], publicReferenceEvidence: [{ ignored: true }] });
   assert.equal(build(c, { tempDir: root }), null);

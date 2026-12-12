@@ -50,6 +50,15 @@ on:
       - 'scripts/workerFastResultPublisher.cjs'
       - 'scripts/verifyWorkerFastPublisherIsolation.cjs'
       - 'tests/worker-fast-result-publisher.test.cjs'
+      - 'server/relayFastResultWatcher.cjs'
+      - 'tests/relay-fast-result-retries.test.cjs'
+      - 'server/dataGenerationBundle.cjs'
+      - 'server/postgresProjectionStore.cjs'
+      - 'server/publicationResolverWorker.cjs'
+      - 'server/publicationRefreshPolicy.cjs'
+      - 'tests/publication-refresh-policy.test.cjs'
+      - 'tests/postgres-publication-transition.test.cjs'
+      - 'tests/generation-staging-reuse.test.cjs'
       - 'server/publicProduct.cjs'
       - 'server/publicFixtureHistory.cjs'
       - 'server/publicSignedFixtureArchive.cjs'
@@ -497,6 +506,10 @@ jobs:
         run: node --test tests/bounded-prediction-snapshots.test.cjs
       - name: Original companion custody survives killed writers and bounded complete archive import
         run: node --test tests/public-reference-companion-store.test.cjs
+      - name: Verified PostgreSQL publication transitions and staging integrity
+        run: node --test tests/publication-refresh-policy.test.cjs tests/postgres-publication-transition.test.cjs tests/generation-staging-reuse.test.cjs
+      - name: Relay result retries and in-flight changes
+        run: node --test tests/relay-fast-result-retries.test.cjs
       - name: Fixed worker fast publisher owns actual close and preserves native receipts
         run: node --test tests/worker-fast-result-publisher.test.cjs && node --max-old-space-size=128 scripts/verifyWorkerFastPublisherIsolation.cjs
         env:

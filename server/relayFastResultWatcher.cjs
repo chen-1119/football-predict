@@ -658,7 +658,9 @@ const createRelayFastResultWatcher = ({
     lastDeferredAt: null,
     lastDeferredReason: null,
     retryNotBefore: 0,
+    consecutiveTimeouts: 0,
   };
+  const retryDelayMs = Math.min(5000, Math.max(500, safePollMs * 2));
   let activePromise = null;
   let activeAbortController = null;
 
@@ -706,13 +708,16 @@ const createRelayFastResultWatcher = ({
     try {
       if (typeof acquireRunPermit === "function") {
         runPermit = await acquireRunPermit({ fingerprint: token, signal: abortController.signal });
+        if (state.stopped) return null;
         if (!runPermit?.acquired) {
           state.pending = true;
-          state.queuedFingerprint = token;
+          // A newer fingerprint can arrive while the permit is pending.
+          // Keep it queued, but always respect the permit retry delay.
+          state.consecutiveTimeouts = 0;
           state.deferred += 1;
           state.lastDeferredAt = isoNow();
           state.lastDeferredReason = String(runPermit?.reason || "run permit unavailable");
-          state.retryNotBefore = Date.now() + Math.min(5000, Math.max(500, safePollMs * 2));
+          state.retryNotBefore = Date.now() + retryDelayMs;
           return null;
         }
       }
@@ -729,7 +734,11 @@ const createRelayFastResultWatcher = ({
         error.code = "PUBLISHER_RETRYABLE_SKIP";
         throw error;
       }
+      state.consecutiveTimeouts = 0;
       state.completedFingerprint = token;
+      // A → B → A can restore the previously completed input while B is
+      // still running. B has just superseded it, so A must be checked again.
+      if (!state.stopped && state.queuedFingerprint !== token) state.pending = true;
       state.lastSuccessAt = isoNow();
       state.lastLatencyMs = Math.max(0, Date.now() - startedMs);
       state.lastError = null;
@@ -759,7 +768,12 @@ const createRelayFastResultWatcher = ({
       } else {
         state.pending = true;
         state.queuedFingerprint = token;
-        state.retryNotBefore = Date.now() + Math.min(5000, Math.max(500, safePollMs * 2));
+        // Avoid repeatedly starting an expensive validation for identical
+        // input. Keep the first retry unchanged and never mark it successful.
+        state.consecutiveTimeouts = error?.code === "PUBLISHER_TIMEOUT"
+          ? Math.min(7, state.consecutiveTimeouts + 1) : 0;
+        const multiplier = 2 ** Math.max(0, state.consecutiveTimeouts - 1);
+        state.retryNotBefore = Date.now() + Math.min(30_000, retryDelayMs * multiplier);
       }
       if (!state.stopped) logger.warn?.("[football-server] relay fast result watcher failed", state.lastError);
       return null;
@@ -795,9 +809,15 @@ const createRelayFastResultWatcher = ({
       state.lastError = compactError(error);
       return null;
     }
-    if (!fingerprint) return null;
+    if (state.stopped || !fingerprint) return null;
     const changed = fingerprint !== state.observedFingerprint;
     if (changed || force) {
+      // A timeout belongs to the old input. Do not delay a new result, or
+      // let a forced check of the same input bypass its retry deadline.
+      if (changed && state.consecutiveTimeouts) {
+        state.consecutiveTimeouts = 0;
+        state.retryNotBefore = 0;
+      }
       if (state.running && state.pending && state.queuedFingerprint !== fingerprint) state.coalesced += 1;
       state.observedFingerprint = fingerprint;
       state.queuedFingerprint = fingerprint;
