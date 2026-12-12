@@ -1138,12 +1138,12 @@ export function parseRecommendationCenter(response:unknown):RecommendationCenter
   return result;
 }
 export function visiblePreview(c:Combo,now:number):boolean {
-  return c.legs.every((leg,i)=>{
-    const observedAt=Date.parse(c.selections?.[i].quoteObservedAt??leg.quoteObservedAt);
-    const kickoff=Date.parse(leg.kickoffTime);
-    return now<Math.min(Date.parse(leg.cutoffTime),kickoff) && now>=observedAt && now-observedAt<=15*60000
-      && modelIsFresh(Date.parse(leg.modelGeneratedAt),kickoff,now)
-      && !c.legs.slice(0,i).some(other=>overlapsComboEvent(leg,other));
+  return c.legs.every((l,i)=>{
+    const observedAt=Date.parse(c.selections?.[i].quoteObservedAt??l.quoteObservedAt);
+    const kickoff=Date.parse(l.kickoffTime);
+    const quoteFresh=now<Date.parse(l.cutoffTime)&&now>=observedAt&&now-observedAt<=15*60000;
+    return quoteFresh && now<kickoff && modelIsFresh(Date.parse(l.modelGeneratedAt),kickoff,now)
+      && !c.legs.slice(0,i).some(other=>overlapsComboEvent(l,other));
   });
 }
 
