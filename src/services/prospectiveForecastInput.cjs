@@ -82,7 +82,8 @@ function attachProspectiveForecastInputs(matches, freshMatches, now, v3Options =
   });
 }
 function forecastInputFor(match) {
-  if (!match || !Object.hasOwn(match, 'prospectiveForecastInput')) return match;
+  // Legacy rows can explicitly carry undefined. The current-cycle rejection marker is null.
+  if (match?.prospectiveForecastInput === undefined) return match;
   const input = match.prospectiveForecastInput;
   if (!input) return null;
   if (identity(input) !== identity(match) || input.id !== match.id || input.status !== match.status
