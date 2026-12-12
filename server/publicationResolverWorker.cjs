@@ -3,6 +3,8 @@
 const { parentPort, workerData } = require("node:worker_threads");
 const {
   acquireGenerationReadLease,
+  acquireCommittedPostgresPublicationReadLease,
+  validateGenerationBundle,
   resolveServingPublication,
   resolveCommittedPostgresPublication,
   resolveServingPublicationForSqliteIdentity,
@@ -41,6 +43,28 @@ const resolvePrimaryPairedPublication = async () => {
       if (workerData.cachedPostgresIdentity
         && sqlitePublicationMatches(postgres.publication, workerData.cachedPostgresIdentity)) {
         return null;
+      }
+      if (workerData.cachedPostgresIdentity) {
+        // The native path validates the exact committed files and acquires
+        // their lease in one critical section, instead of hashing the entire
+        // directory again for a separate lease. Keep expensive semantic reads
+        // outside the pointer lock. No message is sent before both checks.
+        const paired = acquireCommittedPostgresPublicationReadLease({
+          storeDir: workerData.storeDir,
+          publicDataDir: workerData.publicDataDir,
+          postgresIdentity: postgres.publication,
+          owner: `football-server:${workerData.ownerPid}:publication-worker`,
+          validatePayloadSemantics: false,
+        });
+        lease = paired.lease;
+        validateGenerationBundle(paired.publication.context);
+        const confirmed = await readPostgresPublicationIdentity(pool);
+        if (!confirmed?.available || !sqlitePublicationMatches(confirmed.publication, paired.publication.identity)) {
+          const error = new Error("Committed publication changed during validation");
+          error.code = "POSTGRES_PUBLICATION_MOVED";
+          throw error;
+        }
+        return paired.publication;
       }
       // Read only the generation named by the committed primary projection,
       // even if more than two raw file generations have since been published.
@@ -82,14 +106,20 @@ const main = async () => {
     parentPort.postMessage({ ok: true, unchangedPostgresIdentity: true });
     return;
   }
-  lease = publication.context
-    ? acquireGenerationReadLease({
-        storeDir: workerData.storeDir,
-        generationId: publication.context.generationId,
-        context: publication.context,
-        owner: `football-server:${workerData.ownerPid}:publication-worker`,
-      })
-    : null;
+  if (lease) {
+    if (lease.generationId !== publication.identity.generationId || !(Date.parse(lease.expiresAt) > Date.now())) {
+      const error = new Error("Validated publication lease is no longer usable");
+      error.code = "POSTGRES_PUBLICATION_LEASE_INVALID";
+      throw error;
+    }
+  } else if (publication.context) {
+    lease = acquireGenerationReadLease({
+      storeDir: workerData.storeDir,
+      generationId: publication.context.generationId,
+      context: publication.context,
+      owner: `football-server:${workerData.ownerPid}:publication-worker`,
+    });
+  }
   parentPort.postMessage({
     ok: true,
     publication,

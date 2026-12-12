@@ -859,16 +859,56 @@ const compareActiveCoreSemantics = (sourceFiles, activeContext) => {
   return uncertain ? "unknown" : "equal";
 };
 
-const validateProvenEqualActiveBundle = (activeContext, loaded) => {
-  const reader = generationPayloadReader(activeContext);
-  const entries = new Map(activeContext.manifest.files.map((entry) => [entry.path, entry]));
-  validateBundleReader({
+// Preserve the staged reader's byte and identity checks even when the same
+// commit has already parsed this exact input. The store also verifies the
+// entire generation on both sides of the validator and after publication.
+const verifyStagedCopy = (context, entry) => {
+  const file = path.join(context.generationDir, entry.path);
+  const before = fs.lstatSync(file);
+  if (!before.isFile() || before.isSymbolicLink()) fail("GENERATION_FILE_UNSAFE", entry.path);
+  if (before.size !== entry.bytes) fail("FILE_SIZE_MISMATCH", entry.path);
+  const unchanged = (stat) => stat.isFile() && stat.dev === before.dev && stat.ino === before.ino
+    && stat.size === before.size && stat.mtimeMs === before.mtimeMs && stat.ctimeMs === before.ctimeMs;
+  const fd = fs.openSync(file, fs.constants.O_RDONLY | (fs.constants.O_NOFOLLOW || 0));
+  try {
+    if (!unchanged(fs.fstatSync(fd))) fail("GENERATION_FILE_CHANGED", entry.path);
+    const hash = crypto.createHash("sha256");
+    const buffer = Buffer.allocUnsafe(256 * 1024);
+    let bytes = 0, n;
+    while ((n = fs.readSync(fd, buffer, 0, buffer.length, null)) > 0) {
+      bytes += n;
+      if (bytes > entry.bytes) fail("GENERATION_FILE_CHANGED", entry.path);
+      hash.update(buffer.subarray(0, n));
+    }
+    if (bytes !== entry.bytes || !unchanged(fs.fstatSync(fd)) || !unchanged(fs.lstatSync(file))) {
+      fail("GENERATION_FILE_CHANGED", entry.path);
+    }
+    if (hash.digest("hex") !== entry.sha256) fail("FILE_HASH_MISMATCH", entry.path);
+  } finally {
+    fs.closeSync(fd);
+  }
+};
+
+const validateWithSourceInspections = (context, loaded, { staged = false } = {}) => {
+  const reader = generationPayloadReader(context);
+  const entries = new Map(context.manifest.files.map((entry) => [entry.path, entry]));
+  const matching = (relativePath) => {
+    // The source pass checks all history IDs and parses every odds row.
+    // Prediction metadata has a stricter 512 KiB limit during staging.
+    if (staged && relativePath !== "matches-history.json" && relativePath !== "odds-history.json") return null;
+    const entry = entries.get(relativePath);
+    const inspection = loaded.matchingInspection(relativePath, entry);
+    if (staged && inspection) {
+      if (inspection.rows !== entry.rows) return null;
+      verifyStagedCopy(context, entry);
+    }
+    return inspection;
+  };
+  return validateBundleReader({
     ...reader,
-    sourceCycleId: activeContext.sourceCycleId,
-    inspectRowsObject: (relativePath) => loaded.matchingInspection(relativePath, entries.get(relativePath))
-      || reader.inspectRowsObject(relativePath),
-    inspectMatchArray: (relativePath) => loaded.matchingInspection(relativePath, entries.get(relativePath))
-      || reader.inspectMatchArray(relativePath),
+    sourceCycleId: context.sourceCycleId,
+    inspectRowsObject: (relativePath) => matching(relativePath) || reader.inspectRowsObject(relativePath),
+    inspectMatchArray: (relativePath) => matching(relativePath) || reader.inspectMatchArray(relativePath),
   });
 };
 
@@ -922,7 +962,7 @@ const commitCurrentDataGeneration = ({
         const comparison = compareActiveCoreSemantics(sourceFiles, activeContext);
         let activeSemanticHash = null;
         if (comparison === "equal") {
-          validateProvenEqualActiveBundle(activeContext, loaded);
+          validateWithSourceInspections(activeContext, loaded);
           resolveGeneration({ storeDir, generationId: activeContext.generationId,
             manifestHash: activeContext.manifestHash, sourceCycleId: activeContext.sourceCycleId });
           activeSemanticHash = semanticHash;
@@ -962,7 +1002,7 @@ const commitCurrentDataGeneration = ({
       coreFiles: CORE_FILES,
       committedAt,
       faultInjector,
-      validate: validateGenerationBundle,
+      validate: (context) => validateWithSourceInspections(context, loaded, { staged: true }),
       pointerLockHandle: pointerLock,
     });
     return Object.freeze({

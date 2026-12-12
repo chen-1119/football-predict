@@ -78,13 +78,17 @@ const selectMeta = async (client, keys = STATUS_META_KEYS) => {
 const withReadSnapshot = async (pool, publicationIdentity, callback) => {
   const required = String(process.env.FOOTBALL_STORAGE_MODE || "").trim().toLowerCase() === "postgres-only";
   let client;
+  let mismatchedPublication = null;
   try {
     client = await pool.connect();
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const meta = await selectMeta(client, PUBLICATION_META_KEYS);
     const publication = publicationIdentityFromMeta(meta, { strictGenerationSource: true });
     if (!sqlitePublicationMatches(publication, publicationIdentity)) {
-      if (required) throw new Error("postgres-generation-mismatch");
+      if (required) {
+        mismatchedPublication = publication;
+        throw new Error("postgres-generation-mismatch");
+      }
       await client.query("ROLLBACK");
       return { available: false, reason: "postgres-generation-mismatch", publication, value: null };
     }
@@ -97,6 +101,11 @@ const withReadSnapshot = async (pool, publicationIdentity, callback) => {
       const failure = new Error("PostgreSQL publication is unavailable; refusing legacy data fallback");
       failure.code = "POSTGRES_REQUIRED_READ_UNAVAILABLE";
       failure.statusCode = 503;
+      // Only an identity mismatch from this snapshot qualifies. Do not classify
+      // connection, SQL or receipt failures by matching error message text.
+      if (mismatchedPublication) {
+        Object.defineProperty(failure, "mismatchedPublication", { value: mismatchedPublication });
+      }
       throw failure;
     }
     return {

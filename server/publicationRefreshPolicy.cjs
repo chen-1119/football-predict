@@ -20,6 +20,30 @@ const nativePublicationReadError = (status, transitionActive) => {
   return error;
 };
 
+// Status must independently describe exactly the committed publication seen
+// by the failed transaction. A stale status cache or a third generation cannot
+// supply counts for this transition.
+const verifiedTransitionStatus = (observed, status) => {
+  if (observed?.mode !== "active-generation"
+    || !/^[a-f0-9]{64}$/.test(observed.manifestHash)
+    || observed.generationId !== `g-${observed.manifestHash}`
+    || typeof observed.sourceCycleId !== "string" || !observed.sourceCycleId.trim()
+    || observed.sourceCycleId.length > 2048
+    || typeof observed.committedAt !== "string" || !Number.isFinite(Date.parse(observed.committedAt))
+    || new Date(observed.committedAt).toISOString() !== observed.committedAt
+    || status?.available !== true || status.baseReady !== false
+    || status.baseBlockedReason !== "postgres-generation-mismatch"
+    || !["mode", "generationId", "manifestHash", "sourceCycleId", "committedAt"]
+      .every(key => status.publication?.[key] === observed[key])) return null;
+  const { currentMatches, historyMatches } = status.counts || {};
+  if (![currentMatches, historyMatches].every(n => Number.isSafeInteger(n) && n >= 0)) return null;
+  return {
+    available: true, baseReady: false, baseBlockedReason: status.baseBlockedReason,
+    publication: observed, syncMetaUpdatedAt: status.syncMetaUpdatedAt,
+    counts: { currentMatches, historyMatches },
+  };
+};
+
 const publicationTransitionHealth = (fallback, error) => {
   const pg = error?.postgresStatus;
   if (error?.code !== "POSTGRES_PUBLICATION_TRANSITION" || pg?.available !== true
@@ -52,4 +76,4 @@ const currentPublicationAgeSeconds = (meta, nowMs) => {
   return (nowMs - Math.min(...times)) / 1000;
 };
 
-module.exports = { publicationRefreshBlocked, nativePublicationReadError, publicationTransitionHealth, currentPublicationAgeSeconds };
+module.exports = { publicationRefreshBlocked, nativePublicationReadError, verifiedTransitionStatus, publicationTransitionHealth, currentPublicationAgeSeconds };
