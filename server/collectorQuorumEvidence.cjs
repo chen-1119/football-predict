@@ -10,6 +10,7 @@ const {
   verifyCollectorAttestation,
 } = require("../src/services/collectorAttestation.cjs");
 const {
+  summarizeTrustedMarketCollectorEvidence,
   expectedCollectorCommitment,
   officialFastEndpointUrl,
   relayPage,
@@ -272,7 +273,8 @@ const sourceHealthEvidenceExpiryMs = (now, store, ...collectors) => Math.min(
 
 // Only the verified physical lane pair participates in source health. The
 // recent evidence index is diagnostic and remains available to per-event audits.
-const independentMarketDomains = (collectors, trustRegistry) => {
+const independentMarketCollectors = (collectors, trustRegistry) => {
+  const accepted = [];
   const fingerprints = new Set();
   const domains = new Set();
   for (const collector of collectors) {
@@ -289,9 +291,51 @@ const independentMarketDomains = (collectors, trustRegistry) => {
     if (fingerprint !== key.fingerprint?.toLowerCase() || fingerprints.has(fingerprint)) continue;
     fingerprints.add(fingerprint);
     domains.add(domain);
+    accepted.push(collector);
   }
-  return [...domains].sort();
+  return accepted;
 };
+
+const independentMarketDomains = (collectors, trustRegistry) => independentMarketCollectors(collectors, trustRegistry)
+  .map(collector => collector.independenceDomain).sort();
+
+// Both physical market pairs are checked independently. The selected lane
+// still owns display freshness. A receipt in the diagnostic store cannot
+// stand in for either file or extend its validity.
+const relayMarketAttestation = (fastFile, fullFile, options) => {
+  const { trustRegistry } = options;
+  const files = [fastFile, fullFile];
+  const verified = files.map(file => file ? verifiedRelayMarketCollector(file, options) : null);
+  const accepted = independentMarketCollectors(verified, trustRegistry);
+  const keyIds = [];
+  const independenceDomains = [];
+  let trustedEndpoints = 0;
+  for (const collector of accepted) {
+    const { snapshot } = files[verified.indexOf(collector)];
+    const audit = summarizeTrustedMarketCollectorEvidence(snapshot, { trustRegistry });
+    if (!audit.trustRegistryAvailable || audit.eligibleEndpoints !== 2 || audit.trustedEndpoints !== 2
+      || audit.trustedKeyCount !== 1 || audit.keyIds[0] !== collector.keyId
+      || audit.trustedCollectorCount !== 1 || audit.independenceDomains[0] !== collector.independenceDomain
+      || audit.unassignedKeyIds.length || Object.keys(audit.blockerCounts).length) return null;
+    trustedEndpoints += audit.trustedEndpoints;
+    keyIds.push(collector.keyId);
+    independenceDomains.push(collector.independenceDomain);
+  }
+  return {
+    version: "trusted-market-collector-evidence-v1",
+    scope: "current-market-lane",
+    trustRegistryAvailable: Boolean(trustRegistry),
+    eligibleEndpoints: trustedEndpoints,
+    trustedEndpoints,
+    trustedKeyCount: keyIds.length,
+    trustedCollectorCount: independenceDomains.length,
+    keyIds: keyIds.sort(),
+    independenceDomains: independenceDomains.sort(),
+    unassignedKeyIds: [],
+    blockerCounts: {},
+  };
+};
+
 
 const sourceHealthEvidenceCurrent = (health, nowMs) => {
   const until = instantMs(health?.officialSourceRedundancy?.validUntil);
@@ -587,6 +631,7 @@ module.exports = {
   evidenceRowFromEndpoint,
   indexCollectorEvidenceStore,
   independentMarketDomains,
+  relayMarketAttestation,
   sourceHealthEvidenceExpiryMs,
   sourceHealthEvidenceCurrent,
   unavailableSourceHealth,
