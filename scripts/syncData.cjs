@@ -6263,8 +6263,10 @@ function hardCoolingBucket(bucket, minSettled = 5, maxHitRate = 0.42) {
 }
 
 function predictionRowsFromMatches(existingMatches, publicationIndex = null) {
-  const rows = [];
-  for (const match of dedupeAnalysisMatches(existingMatches || [])) {
+  const selectedMatches = new Set(dedupeAnalysisMatches(existingMatches || []));
+  const rowsByPublication = new Map();
+  const outcomes = new Map();
+  for (const match of existingMatches || []) {
     if (!isTrustedFinishedForSettlement(match)) continue;
     if (!Number.isFinite(match.scoreHome) || !Number.isFinite(match.scoreAway)) continue;
     const actual = match.scoreHome > match.scoreAway ? "1" : match.scoreHome < match.scoreAway ? "2" : "X";
@@ -6277,6 +6279,17 @@ function predictionRowsFromMatches(existingMatches, publicationIndex = null) {
       if (!prediction || prediction.tipCode === "WATCH") continue;
       if (!isFormalMainPredictionForMetrics(match, prediction, publicationIndex)) continue;
       if (prediction.resultStatus !== "WON" && prediction.resultStatus !== "LOST") continue;
+      // Only verified copies can conflict. A lower-quality match copy may veto
+      // a contradictory settlement but cannot contribute its own sample.
+      const publicationId = normText(prediction.publicationId);
+      const outcome = [prediction.resultStatus, match.scoreHome, match.scoreAway].join("|");
+      if (outcomes.has(publicationId) && outcomes.get(publicationId) !== outcome) {
+        outcomes.set(publicationId, null);
+        rowsByPublication.delete(publicationId);
+        continue;
+      }
+      outcomes.set(publicationId, outcome);
+      if (!selectedMatches.has(match) || rowsByPublication.has(publicationId)) continue;
       const marketType = predictionGameplayMarket(prediction);
       const isOneXTwo = marketType === "1X2";
       const probability = isOneXTwo && finalProbabilities
@@ -6288,7 +6301,7 @@ function predictionRowsFromMatches(existingMatches, publicationIndex = null) {
               ? finalProbabilities.away
               : null
         : null;
-      rows.push({
+      rowsByPublication.set(publicationId, {
         sourceMatchId: normText(match.sourceMatchId || String(match.id || "").replace(/^sporttery_/, "")),
         marketType,
         roleMarketType: normText(prediction.marketType).toUpperCase(),
@@ -6309,7 +6322,7 @@ function predictionRowsFromMatches(existingMatches, publicationIndex = null) {
       });
     }
   }
-  return rows;
+  return [...rowsByPublication.values()];
 }
 
 function summarizeCalibrationRows(rows) {

@@ -668,6 +668,7 @@ function completeOfficialBoard(match, prediction) {
 
 function predictionRows(matches, snapshots = [], options = {}) {
   const rowsByKey = new Map();
+  const outcomes = new Map();
   const requireVerifiedPublication = options.requireVerifiedPublication !== false;
   const publicationIndex = options.publicationIndex || null;
   const addRow = (match, prediction, options = {}) => {
@@ -684,7 +685,17 @@ function predictionRows(matches, snapshots = [], options = {}) {
     const publicationRecord = resolvePublishedRecommendation(match, prediction, publicationIndex);
     if (requireVerifiedPublication && !publicationRecord) return;
     const sourceMatchId = matchKey(match);
-    const key = [
+    const publicationId = publicationRecord?.publicationId;
+    if (publicationId) {
+      // Once a verified publication conflicts, no later copy can restore it.
+      const outcome = [prediction.resultStatus, match.scoreHome, match.scoreAway].join("|");
+      if (outcomes.has(publicationId)) {
+        if (outcomes.get(publicationId) !== outcome) rowsByKey.delete(publicationId);
+        return;
+      }
+      outcomes.set(publicationId, outcome);
+    }
+    const key = publicationId || [
       sourceMatchId || matchIdentity(match),
       market,
       prediction.oddsPoolCode || options.oddsPoolCode || "",
@@ -1179,6 +1190,12 @@ function promotionGateFromEvaluation(
       : (bestCandidateUsesModelSignal ? "model-signal" : "market-calibration-only"),
     checkedAt: options.checkedAt || new Date().toISOString(),
     sourceEvaluationVersion: evaluation?.version || null,
+    // A reusable shadow strategy has no authority. An eligible decision must
+    // identify precisely which evaluation and evidence it approved.
+    ...(!reasons.length ? {
+      sourceEvaluationGeneratedAt: evaluation?.generatedAt || null,
+      sourceEvidenceHash: promotionEvidenceState.manifestHash
+    } : {}),
     thresholds: {
       configValid: thresholdConfigReady,
       configInvalidNames: thresholdConfigInvalidNames,

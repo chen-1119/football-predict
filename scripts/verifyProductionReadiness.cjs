@@ -2373,21 +2373,23 @@ const run = async () => {
     const healthDataFresh = health.body?.status?.dataFresh === true;
     const healthModelEvaluationFresh = health.body?.status?.modelEvaluationFresh === true;
     const healthModelRiskStable = health.body?.status?.modelRiskStable === true;
-    const minRecommendationRows = Math.max(1, Number(process.env.MODEL_RELIABILITY_MIN_ROWS || 30));
-    const minPromotionBaselineRows = Math.max(1, Number(process.env.MODEL_PROMOTION_MIN_BASELINE_ROWS || 500));
-    const minPromotionRollingPassRate = Math.max(0, Number(process.env.MODEL_PROMOTION_MIN_ROLLING_PASS_RATE || 0.6));
-    const calibrationReady = Number(health.body?.model?.calibrationRecommendationSample || 0) >= minRecommendationRows;
-    const modelSignalPromotionReady = promotionGateOnline
-      && health.body?.model?.promotionEligibleScope === "model-signal"
-      && health.body?.model?.promotionModelSignalReady === true
-      && Number(health.body?.model?.marketBaselineRows || 0) >= minPromotionBaselineRows
-      && (
-        !Number.isFinite(Number(health.body?.model?.rollingPassRate))
-        || Number(health.body?.model?.rollingPassRate) >= minPromotionRollingPassRate
-      );
+    const healthModel = health.body?.model;
+    const diagnostics = healthModel?.reliabilityDiagnostics;
+    const calibrationReady = diagnostics?.calibrationReady === true && diagnostics.ledgerOk === true
+      && Number.isSafeInteger(healthModel.calibrationRecommendationSample)
+      && healthModel.calibrationRecommendationSample >= Math.max(30, Number(process.env.MODEL_RELIABILITY_MIN_ROWS || 30))
+      && healthModel.calibrationRecommendationSample <= diagnostics.formalLedgerRows;
+    const modelSignalPromotionReady = promotionGateOnline && diagnostics?.promotionReady === true
+      && diagnostics.promotionMatched === true
+      && healthModel.promotionEligibleScope === "model-signal" && healthModel.promotionModelSignalReady === true
+      && Number.isSafeInteger(healthModel.marketBaselineRows)
+      && healthModel.marketBaselineRows >= Math.max(500, Number(process.env.MODEL_PROMOTION_MIN_BASELINE_ROWS || 500))
+      && Number.isFinite(healthModel.rollingPassRate) && healthModel.rollingPassRate <= 1
+      && healthModel.rollingPassRate >= Math.max(0.6, Number(process.env.MODEL_PROMOTION_MIN_ROLLING_PASS_RATE || 0.6));
     const expectedRecommendationReliable = healthDataFresh
-      && healthModelEvaluationFresh
-      && healthModelRiskStable
+      && healthModelEvaluationFresh && healthModelRiskStable && diagnostics?.inputGenerationOk === true
+      && healthStatus.signedTrainingAssetOk === true && healthStatus.recommendationCoverageOk === true
+      && healthStatus.recommendationProjectionParityOk === true
       && (calibrationReady || modelSignalPromotionReady);
     pushCheck(checks, "health recommendation reliability follows model risk and promotion scope", health.body?.status?.recommendationReliable === expectedRecommendationReliable, {
       promotionGateOnline,

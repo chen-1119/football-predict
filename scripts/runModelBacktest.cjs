@@ -411,32 +411,10 @@ const normalizePercent = (value) => {
   return normalized >= 0 && normalized <= 1 ? normalized : null;
 };
 
-const probabilityTripletFromFinal = (final) => {
-  if (!final) return null;
-  const home = normalizePercent(final.home ?? final["1"]);
-  const draw = normalizePercent(final.draw ?? final.X);
-  const away = normalizePercent(final.away ?? final["2"]);
-  if (![home, draw, away].every((value) => value !== null && value >= 0 && value <= 1)) return null;
-  const total = home + draw + away;
-  if (!Number.isFinite(total) || total <= 0) return null;
-  return {
-    "1": home / total,
-    X: draw / total,
-    "2": away / total
-  };
-};
-
-const probabilityTripletFromSignature = (signature) => {
-  const parts = String(signature || "").split("|");
-  const tail = parts[parts.length - 1] || "";
-  const match = tail.match(/^(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)\/(\d+(?:\.\d+)?)$/);
-  if (!match) return null;
-  return probabilityTripletFromFinal({
-    home: Number(match[1]),
-    draw: Number(match[2]),
-    away: Number(match[3])
-  });
-};
+const {
+  probabilityTripletFromFinal,
+  probabilityTripletFromSignature,
+} = require("../src/services/probabilityVector.cjs");
 
 const probabilityTripletFor = (match) => {
   return probabilityTripletFromFinal(match?.probabilityModel?.oneXTwo?.final)
@@ -1999,6 +1977,7 @@ const describePromotionBlockers = (blockers = []) => {
 };
 
 const summarizeModelRiskTiers = ({
+  generatedAt,
   sample,
   probabilityMetrics,
   inputAudit,
@@ -2193,7 +2172,7 @@ const summarizeModelRiskTiers = ({
 
   return {
     version: "model-risk-tier-v1",
-    generatedAt: new Date().toISOString(),
+    generatedAt,
     overall: {
       tier: overallTier,
       label: formatRiskTierLabel(overallTier),
@@ -2442,13 +2421,33 @@ const keyVariantsFor = (row) => {
   return Array.from(keys).filter(Boolean);
 };
 
+// Index keys are lookup hints only. Check both the envelope and immutable
+// decision before deduplication or ranking. Do not filter by clock eligibility
+// here: a newer same-event failure must never rescue an older audited pick.
+const matchesBacktestEvent = (match, row) => {
+  const kickoff = match?.kickoffTime || match?.matchDate;
+  const compatible = (candidate) => {
+    if (!candidate) return true;
+    if (kickoff && candidate.kickoffTime && (candidate.matchId || candidate.sourceMatchId)) {
+      return exactDecisionEventMatch(candidate, match);
+    }
+    // Older diagnostics sometimes lack a kickoff or a nested ID. Reject
+    // explicit conflicts without inferring any missing decision clocks.
+    if (kickoff && candidate.kickoffTime && Date.parse(kickoff) !== Date.parse(candidate.kickoffTime)) return false;
+    if (match?.eventVersion && candidate.eventVersion
+        && Date.parse(match.eventVersion) !== Date.parse(candidate.eventVersion)) return false;
+    return !match?.sourceMatchId || !candidate.sourceMatchId
+      || String(match.sourceMatchId).trim() === String(candidate.sourceMatchId).trim();
+  };
+  return compatible(row) && compatible(row?.decisionSnapshot);
+};
+
 const snapshotTimeMs = (snapshot, kickoffMs) => {
   if (snapshot?.phase === "review") return NaN;
-  const captured = Date.parse(snapshot?.capturedAt || "");
-  if (Number.isFinite(captured) && captured <= kickoffMs) return captured;
-  const firstSeen = Date.parse(snapshot?.firstSeenAt || "");
-  if (Number.isFinite(firstSeen) && firstSeen <= kickoffMs) return firstSeen;
-  return NaN;
+  const captured = Date.parse(snapshot?.capturedAt || snapshot?.firstSeenAt || "");
+  const decisionAt = snapshot?.decisionSnapshot?.capturedAt;
+  if (decisionAt && !(Date.parse(decisionAt) <= captured)) return NaN;
+  return Number.isFinite(captured) && captured <= kickoffMs ? captured : NaN;
 };
 
 const buildSnapshotIndex = (snapshots) => {
@@ -2539,7 +2538,7 @@ const findLatestOddsBefore = (match, oddsIndex, cutoffMs) => {
   const seen = new Set();
   for (const key of keyVariantsFor(match)) {
     for (const entry of oddsIndex.get(key) || []) {
-      if (entry.capturedMs > cutoffMs) continue;
+      if (entry.capturedMs > cutoffMs || !matchesBacktestEvent(match, entry.row)) continue;
       const seenKey = `${entry.row.sourceMatchId || ""}:${entry.row.matchId || ""}:${entry.capturedMs}:${entry.row.stateSignature || entry.row.signature || ""}:${entry.row.oddsSource || ""}`;
       if (seen.has(seenKey)) continue;
       seen.add(seenKey);
@@ -2713,6 +2712,7 @@ const findPreMatchSnapshotFor = (match, snapshotIndex) => {
   const seen = new Set();
   for (const key of keyVariantsFor(match)) {
     for (const snapshot of snapshotIndex.get(key) || []) {
+      if (!matchesBacktestEvent(match, snapshot)) continue;
       const rowKey = `${snapshot.matchId || ""}:${snapshot.sourceMatchId || ""}:${snapshot.phase || ""}:${snapshot.capturedAt || snapshot.firstSeenAt || ""}:${snapshot.signature || ""}`;
       if (seen.has(rowKey)) continue;
       seen.add(rowKey);
@@ -2913,7 +2913,7 @@ const findPreMatchDecisionSnapshotFor = (match, decisionSnapshotIndex) => {
   for (const key of keyVariantsFor(match)) {
     for (const snapshot of decisionSnapshotIndex.get(key) || []) {
       const decisionSnapshot = snapshot?.decisionSnapshot;
-      if (!isDecisionSnapshotVersion(decisionSnapshot?.version)) continue;
+      if (!isDecisionSnapshotVersion(decisionSnapshot?.version) || !matchesBacktestEvent(match, snapshot)) continue;
       const rowKey = [
         snapshot.matchId || "",
         snapshot.sourceMatchId || "",
@@ -4155,7 +4155,9 @@ const shadowRecommendationMetrics = {
   byProfile: groupSummary(shadowDecisionRows, (row) => row.profile),
   byOddsBucket: groupSummary(shadowDecisionRows, (row) => row.oddsBucket)
 };
+const generatedAt = new Date().toISOString();
 const riskTiers = summarizeModelRiskTiers({
+  generatedAt,
   sample: {
     probabilityRows: probabilityRows.length,
     marketBaselineRows: marketBaselineRows.length
@@ -4170,7 +4172,6 @@ const riskTiers = summarizeModelRiskTiers({
   recommendationMetrics,
   shadowRecommendationMetrics
 });
-const generatedAt = new Date().toISOString();
 const promotionEvidenceAudit = buildPromotionEvidenceAudit({
   matches,
   snapshots: snapshotRows,
