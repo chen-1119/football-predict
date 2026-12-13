@@ -88,6 +88,7 @@ const {
 const {
   appendCollectorEvidenceUpload,
   independentMarketDomains,
+  relayMarketAttestation,
   sourceHealthEvidenceExpiryMs,
   sourceHealthEvidenceCurrent,
   unavailableSourceHealth,
@@ -6907,6 +6908,14 @@ const buildSourceHealth = async (generation) => {
     },
     collectorEvidenceStore: collectorEvidenceStoreSummary,
   };
+  // This summary represents both files. Preserve the selected lane's
+  // original audit separately, including diagnostics with no valid pair.
+  if (relaySnapshotSummary && collectorIndependenceDomains.length > 0) {
+    relaySnapshotSummary.selectedCollectorAttestation = relaySnapshotSummary.collectorAttestation;
+    relaySnapshotSummary.collectorAttestation = relayMarketAttestation(
+      relayFastLaneFileStatus, relaySnapshotFileStatus, collectorOptions,
+    );
+  }
   const relayHistoryKnown = Boolean(relayFullSnapshotSummary);
   const relayHistoryFresh = Boolean(
     Number(relayHistoryLane?.usableEndpoints || 0) > 0

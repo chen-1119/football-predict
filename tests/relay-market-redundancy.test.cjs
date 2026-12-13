@@ -10,7 +10,7 @@ const {
 } = require("../scripts/sportteryEndpointContract.cjs");
 const {
   independentMarketDomains, sourceHealthEvidenceExpiryMs, summarizeRecentCollectorEvidenceStore,
-  verifiedPagedRelayRestored, verifiedRelayMarketCollector,
+  verifiedPagedRelayRestored, verifiedRelayMarketCollector, relayMarketAttestation,
 } = require("../server/collectorQuorumEvidence.cjs");
 
 const now = "2026-12-13T10:30:00.000Z";
@@ -65,6 +65,46 @@ const status = (signer, endpoints = [endpoint("current", signer), endpoint("calc
   },
 });
 const proof = (signer) => verifiedRelayMarketCollector(status(signer), options);
+
+test("public evidence covers both signed files when the recent store only saw fast", () => {
+  const quick = status(fast), archive = status(full);
+  const before = JSON.stringify([quick, archive]);
+  const summary = relayMarketAttestation(quick, archive, options);
+  assert.equal(summary.version, "trusted-market-collector-evidence-v1");
+  assert.equal(summary.trustedEndpoints, 4);
+  assert.equal(summary.trustedCollectorCount, 2);
+  assert.deepEqual(summary.independenceDomains, ["runtime-a", "runtime-b"]);
+  assert.deepEqual(summary.keyIds, [fast.keyId, full.keyId].sort());
+  assert.deepEqual(summary.unassignedKeyIds, []);
+  assert.deepEqual(Object.keys(summary).sort(), [
+    "version", "scope", "trustRegistryAvailable", "eligibleEndpoints", "trustedEndpoints",
+    "trustedKeyCount", "trustedCollectorCount", "keyIds", "independenceDomains",
+    "unassignedKeyIds", "blockerCounts",
+  ].sort());
+  assert.equal(JSON.stringify([quick, archive]), before);
+  // Same domain union as the signed remote readiness check.
+  const fromStore = ["runtime-b"];
+  assert.deepEqual([...new Set([...summary.independenceDomains, ...fromStore])].sort(),
+    independentMarketDomains([proof(fast), proof(full)], trustRegistry));
+});
+
+test("combined public evidence excludes stale, unsigned, partial and repeated runtimes", () => {
+  const stale = status(full);
+  stale.validation.currentLane.stale = true;
+  const bad = status(full);
+  bad.snapshot.endpoints[1].collectorAttestation.signature = "invalid";
+  for (const other of [stale, bad, status(full, [endpoint("calculator", full)]),
+    status(rotated), status(alias), status(fast), {}]) {
+    const result = relayMarketAttestation(status(fast), other, options);
+    assert.deepEqual(result.independenceDomains, ["runtime-b"]);
+    assert.equal(result.trustedEndpoints, 2);
+    assert.deepEqual(result.keyIds, [fast.keyId]);
+  }
+  assert.equal(relayMarketAttestation(stale, bad, options).trustedCollectorCount, 0);
+  assert.equal(relayMarketAttestation(status(fast, [endpoint("current", fast)]),
+    status(full, [endpoint("calculator", full)]), options).trustedCollectorCount, 0);
+});
+
 
 test("full and fast files are independent even when the selected current lane is fast", () => {
   const a = proof(full);
