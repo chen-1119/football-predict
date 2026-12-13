@@ -158,6 +158,9 @@ on:
       - 'tests/postgres-external-generation-row.test.cjs'
       - 'scripts/postgresReceiptBarrier.cjs'
       - 'scripts/postgresRuntimeReadSession.cjs'
+      - 'scripts/postgresWorkerObservation.cjs'
+      - 'tests/postgres-worker-readiness.test.cjs'
+      - 'tests/trained-current-history-heading.test.cjs'
       - 'scripts/verifyReceiptBarrierPostgres.cjs'
       - 'tests/postgres-receipt-barrier.test.cjs'
       - 'scripts/postgresProjectionSync.cjs'
@@ -482,6 +485,10 @@ jobs:
         run: node --test tests/postgres-worker-read-process.test.cjs && node scripts/verifySyncWorkerCadence.cjs && node --max-old-space-size=128 scripts/verifyPostgresWorkerReadIsolation.cjs
         env:
           WORKER_READ_TEST_DATABASE_URL: postgresql://recommendation_test:local_test_only@127.0.0.1:5432/recommendation_test
+      - name: Today's model alongside archived reviewed picks
+        run: node --test tests/trained-current-history-heading.test.cjs
+      - name: Final read-only readiness after pointer contention
+        run: node --test tests/postgres-worker-readiness.test.cjs
       - name: Bounded PostgreSQL source assembly with real 512 MiB original bytes
         run: node --max-old-space-size=256 tests/postgres-source-memory.integration.cjs
         env:

@@ -6,13 +6,14 @@ const jsx={jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props})};
 function compile(file,req,globals={}){const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(require.resolve(file),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require:id=>id.endsWith('/reviewedPresentation')?require('../scripts/lib/loadReviewTsForVerification.cjs')(ts,require.resolve('../src/services/reviewedPresentation.ts')):['./PublishedReviewCoverage','./ReviewedAnalysis','./LeagueBaselineDirections','./DailyBulletinPanel'].includes(id)?compile(require.resolve('../src/components/recommendations/'+id.slice(2)+'.tsx'),req,globals):(id==='./publishedReviewCoverage.ts'||id==='../../services/publishedReviewCoverage')?require('../src/services/publishedReviewCoverage.ts'):id.endsWith('/coherentPrimarySelection.cjs')?require('../src/services/coherentPrimarySelection.cjs'):id.endsWith('/publishedRecommendationStatus.cjs')?require('../src/services/publishedRecommendationStatus.cjs'):req(id),Date,URLSearchParams,...globals});return module.exports;}
 const nodes=(n,p)=>n&&typeof n==='object'?(Array.isArray(n)?n.flatMap(v=>nodes(v,p)):[...(p(n)?[n]:[]),...nodes(n.props?.children,p)]):[];
 const words=n=>n==null||typeof n==='boolean'?'':Array.isArray(n)?n.map(words).join(''):typeof n==='object'?words(n.props?.children):String(n);
-test('BestTips honors login return tab, keeps query state through tab changes and browser navigation',()=>{
- let search='?tab=two&q=kept';
+function bestPage(){
+ let search='?tab=two&q=kept',schedule=null,now=Date.parse('2026-10-23T15:59:59Z'),savedTick;
+ class Clock extends Date{static now(){return now;}}
  const mod=compile('../src/pages/BestTips.tsx',id=>{
   if(id==='react/jsx-runtime')return jsx;
-  if(id==='react')return{useState:initial=>[initial(),()=>{}],useEffect:()=>{}};
+  if(id==='react')return{useState:initial=>[savedTick??=(typeof initial==='function'?initial():initial),()=>{}],useEffect:()=>{}};
   if(id.endsWith('/EveningComboSeries'))return {EveningComboSeries:'evening-combos'};
-  if(id.endsWith('/useOfficialSchedule'))return{useOfficialSchedule:()=>({data:null,loading:false,failed:true})};
+  if(id.endsWith('/useOfficialSchedule'))return{useOfficialSchedule:()=>({data:schedule,loading:false,failed:!schedule})};
   if(id.endsWith('/useOfficialEditorialReferences'))return{useOfficialEditorialReferences:()=>({data:null,loading:false,failed:true})};
   if(id.endsWith('/OfficialEditorialReferences'))return{OfficialReferenceCard:'official-reference'};
   if(id.endsWith('/publishedMatchRecommendation'))return{reviewedLatestRecord:record=>record};
@@ -21,13 +22,32 @@ test('BestTips honors login return tab, keeps query state through tab changes an
   if(id.endsWith('/AppContextCore'))return{useApp:()=>({language:'zh'})};
   if(id.endsWith('/RecommendationCenter'))return{RecommendationCenter:'center'};
   throw Error(id);
- });
- const render=()=>nodes(mod.BestTips({onSelectMatch:()=>{}}),n=>n.type==='center')[0];
- const comboSize=()=>nodes(mod.BestTips({onSelectMatch(){}}),n=>n.type==='evening-combos').map(n=>n.props.size);
- assert.deepEqual(comboSize(),[2]);assert.equal(render().props.selectedTab,'two');render().props.onTabChange('three');assert.deepEqual(comboSize(),[3]);assert.equal(render().props.selectedTab,'three');assert.equal(new URLSearchParams(search).get('q'),'kept');
- search='?tab=two&q=kept';assert.equal(render().props.selectedTab,'two');render().props.onTabChange('single');assert.equal(new URLSearchParams(search).get('tab'),null);assert.equal(render().props.selectedTab,'single');
- search='?tab=not-a-tab';assert.equal(render().props.selectedTab,'single');
- assert.match(words(mod.BestTips({onSelectMatch:()=>{}})),/今日官方赛程暂时无法核验/);
+ },{Date:Clock});
+ return {render:()=>mod.BestTips({onSelectMatch(){}}),setSchedule:data=>{schedule=data;},setNow:at=>{now=at;},
+  get search(){return search;},set search(value){search=value;}};
+}
+test('BestTips honors login return tab, keeps query state through tab changes and browser navigation',()=>{
+ const page=bestPage();
+ const render=()=>nodes(page.render(),n=>n.type==='center')[0];
+ const comboSize=()=>nodes(page.render(),n=>n.type==='evening-combos').map(n=>n.props.size);
+ assert.deepEqual(comboSize(),[2]);assert.equal(render().props.selectedTab,'two');render().props.onTabChange('three');assert.deepEqual(comboSize(),[3]);assert.equal(render().props.selectedTab,'three');assert.equal(new URLSearchParams(page.search).get('q'),'kept');
+ page.search='?tab=two&q=kept';assert.equal(render().props.selectedTab,'two');render().props.onTabChange('single');assert.equal(new URLSearchParams(page.search).get('tab'),null);assert.equal(render().props.selectedTab,'single');
+ page.search='?tab=not-a-tab';assert.equal(render().props.selectedTab,'single');
+ assert.match(words(page.render()),/今日官方赛程暂时无法核验/);
+});
+test('current schedule uses the render clock for freshness and Beijing midnight even before the next timer tick',()=>{
+ const page=bestPage(),start=Date.parse('2026-10-23T15:59:59Z');
+ const data={businessDate:'2026-10-23',events:[{eventId:'123'}],sourceReceivedAt:new Date(start).toISOString(),
+  quoteReceivedAt:new Date(start-900000).toISOString()};
+ page.search='';page.setSchedule(data);
+ const schedule=()=>nodes(page.render(),n=>n.type==='official-card');
+ assert.equal(schedule().length,1);
+ assert.match(words(page.render()),/今日官方赛程 · 2026-10-23 · 1 场/);
+ page.setNow(start+1);assert.equal(schedule().length,0);
+ page.setSchedule({...data,quoteReceivedAt:data.sourceReceivedAt});assert.equal(schedule().length,1);
+ page.setNow(start+1000);assert.equal(schedule().length,0);
+ page.setSchedule({...data,businessDate:'2026-10-24',quoteReceivedAt:data.sourceReceivedAt});
+ assert.equal(schedule().length,1);assert.match(words(page.render()),/今日官方赛程 · 2026-10-24 · 1 场/);
 });
 async function center(){
  const p=memoryPorts();await createRuntime(p,{validators}).publishingCycle();

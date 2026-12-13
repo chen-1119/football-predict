@@ -367,13 +367,17 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
   const allCurrentQuotesExpired=Boolean(data?.current.length)&&!data!.previews.some(c=>c.size===size)&&data!.current.every(row=>expired(row.decision.quoteObservedAt));
   const quoteExpired=currentDay&&(expired(data?.lanes.combos?.inputAsOf??data?.inputAsOf)||expiredPreviewQuote||allCurrentQuotesExpired);
   const comboWaitingMessage=failed?(zh?'连接恢复中，等待重新读取组合；已冻结记录仍然保留。':'Reconnecting to reload combos; frozen records are retained.'):!currentDay?(zh?'正在等待今天的赛前数据；新报价到达后自动重算，已冻结的历史记录仍可复盘。':'Waiting for today’s pre-match data. New quotes will trigger recalculation; frozen history remains available.'):quoteExpired?(zh?'报价已超过15分钟有效期，等待新报价后自动重算；已冻结记录仍然保留。':'Quotes are older than the 15-minute limit. Combos will recalculate after fresh quotes arrive; frozen records are retained.'):data?.lanes.combos?.errorCode==='SOURCE_STALE'?(zh?'当前报价未通过新鲜度校验（有效期15分钟），等待新报价后自动重算；已冻结记录仍然保留。':'Current quotes failed freshness checks (15-minute limit). Waiting for fresh quotes to recalculate; frozen records are retained.'):(zh?'串关数据正在更新，等待新报价后自动重算；已冻结记录仍然保留。':'Combo data is updating. Waiting for fresh quotes to recalculate; frozen records are retained.');
-  const reviewedData=data?.reviewedAnalysis?.records.length?data.reviewedAnalysis:data?.reviewedAnalysisHistory;
-  const reviewedVisible=!review&&!failed&&!authorizationRequired&&(reviewedData?.records.length??0)>0&&reviewedData!.businessDate<=new Date(now+8*3600000).toISOString().slice(0,10);
-  const reviewedHistory=reviewedVisible&&reviewedData!.businessDate<new Date(now+8*3600000).toISOString().slice(0,10);
+  // A retained current publication can become historical at midnight. Its revisions still belong to that same source.
+  const {analysis:reviewedData,revisions:reviewedRevisions}=data?.reviewedAnalysis?.records.length
+    ? {analysis:data.reviewedAnalysis,revisions:data.reviewedRevisions}
+    : {analysis:data?.reviewedAnalysisHistory,revisions:data?.reviewedRevisionsHistory};
+  const reviewedVisible=!review&&!failed&&!authorizationRequired&&(reviewedData?.records.length??0)>0&&reviewedData!.businessDate<=today;
+  const reviewedHistory=reviewedVisible&&reviewedData!.businessDate<today;
   const trainedTodayVisible=!review&&!failed&&!authorizationRequired&&tab==='single'&&currentDay&&data?.leagueBaseline?.businessDate===data.businessDate&&(data.leagueBaseline.records.length>0);
   const historyHeading=reviewedHistory&&!trainedTodayVisible;
   const displayDay=review ? reviewDay : historyHeading ? reviewedData!.businessDate : data?.businessDate || '—';
   const tabQuery=tab==='single'?'':'tab='+tab;
+  const bestPath='/best'+(tabQuery?'?'+tabQuery:'');
   const maximumTwo=!review&&!failed&&!authorizationRequired&&tab==='two'?highestAvailableReviewedTwo(reviewedData,now):null;
   const reviewedDisplay=maximumTwo&&reviewedData?{...reviewedData,combos:reviewedData.combos.filter(c=>!(c.band===10&&c.legs.length===0))}:reviewedData;
   const activeInputs=tab==='single'?data?.inputAsOf:data?.lanes.combos?.inputAsOf??data?.inputAsOf;
@@ -385,10 +389,10 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
           ? (zh ? '请登录后查看今日推荐' : 'Sign in to view today’s recommendations')
           : (zh ? '今日推荐读取失败' : 'Today’s recommendations could not be loaded')}</strong>
         {authorizationRequired
-          ? <a className="rc-link" href="/auth">{zh ? '登录' : 'Sign in'}</a>
+          ? <a className="rc-link" href={tabQuery?'/auth?returnTo='+encodeURIComponent(bestPath):'/auth'}>{zh ? '登录' : 'Sign in'}</a>
           : <button type="button" className="rc-link" onClick={refresh}>{zh ? '重新读取' : 'Retry'}</button>}
       </div>
-      <a className="rc-link" href="/review">{zh ? '查看历史推荐与命中率' : 'View past recommendations and results'}</a>
+      <a className="rc-link" href={'/review'+(tabQuery?'?'+tabQuery:'')}>{zh ? '查看历史推荐与命中率' : 'View past recommendations and results'}</a>
     </section>;
   }
   return <section className="recommendation-center" aria-labelledby="rc-title">
@@ -414,13 +418,13 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
         {publicationDays.map(day=><option key={day} value={day}>{day} · {zh?'单场已发布':'Published singles'}</option>)}
       </select>}
       <a href={'/fixtures/history?date='+reviewDay+(tabQuery?'&'+tabQuery:'')}>{zh?'当日赛果':'Day’s results'} →</a>
-      <a href={'/best'+(tabQuery?'?'+tabQuery:'')}>{zh?'今日推荐':'Today’s picks'} →</a>
+      <a href={bestPath}>{zh?'今日推荐':'Today’s picks'} →</a>
     </nav>}
-    {!review&&historyHeading&&<a className="rc-link" href={'/review?'+(tabQuery?tabQuery+'&':'')+'historyDay='+reviewedData!.businessDate}>
-      {zh?'查看该竞彩日复盘':'Review these archived picks'} →
-    </a>}
     {!review&&!data?.strategySwitch&&<DailyBulletinPanel data={data?.dailyBulletin} now={now} failed={failed||coverageRestricted}/>}
-    {!review&&<ReviewedAnalysisPanel data={reviewedDisplay} revisions={reviewedHistory?data?.reviewedRevisionsHistory:data?.reviewedRevisions} tab={tab} now={now} failed={failed||authorizationRequired}/>}
+    {reviewedHistory&&<a className="rc-link" href={'/review?'+(tabQuery?tabQuery+'&':'')+'historyDay='+reviewedData!.businessDate}>
+      {zh?'查看 '+reviewedData!.businessDate+' 竞彩日复盘':'Review picks from '+reviewedData!.businessDate} →
+    </a>}
+    {!review&&<ReviewedAnalysisPanel data={reviewedDisplay} revisions={reviewedRevisions} tab={tab} now={now} failed={failed||authorizationRequired}/>}
     {maximumTwo&&reviewedData&&<section className="rc-paper" aria-label="最高可用2串1" data-reviewed-display-only="highest-available-two">
       <h2>最高可用2串1（目标10倍）</h2>
       <article className="rc-paper__record rc-combo-record">

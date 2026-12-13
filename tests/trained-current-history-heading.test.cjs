@@ -51,7 +51,38 @@ test('today trained rows own the heading while yesterday editorial remains expli
   assert.match(html, /<h1 id="rc-title">今日推荐<\/h1>/); assert.match(html, /比赛日 2026-10-23/);
   assert.equal((html.match(/class="rc-paper__record" data-model-hash=/g) || []).length, 4);
   assert.match(html, /data-reviewed-business-date="2026-10-22" data-reviewed-history="true"/);
+  assert.match(html, /href="\/review\?historyDay=2026-10-22">查看 2026-10-22 竞彩日复盘/);
   assert.match(html, /11 场原冻结记录 · 历史记录，非今日新荐/); assert.equal(JSON.stringify(data), before);
+});
+test('a retained snapshot after Beijing midnight keeps the revisions paired to its own publication', () => {
+  const data = fixture(0), publication = data.reviewedAnalysisHistory, original = publication.records[0];
+  const revisions = (record, revision) => ({ state: 'verified', combos: [], singles: [{
+    key: 'revision-' + revision, eventId: record.eventId, revision, publishedAt: record.quoteObservedAt,
+    decision: { ...record, sp: 2 + revision / 10 }, settlement: { state: 'PENDING' }
+  }] });
+  data.businessDate = publication.businessDate;
+  data.reviewedAnalysis = publication;
+  data.reviewedRevisions = revisions(original, 1);
+  const older = { ...original, businessDate: '2026-10-21', quoteObservedAt: '2026-10-21T12:00:00Z',
+    cutoffAt: '2026-10-21T18:00:00Z', eventVersion: '2026-10-21T18:00:00Z' };
+  data.reviewedAnalysisHistory = { ...publication, businessDate: older.businessDate, records: [older] };
+  data.reviewedRevisionsHistory = revisions(older, 2);
+  const retained = renderCenter(data);
+  assert.match(retained, /data-reviewed-revision="1"/);
+  assert.doesNotMatch(retained, /data-reviewed-revision="2"/);
+  assert.match(retained, /href="\/review\?historyDay=2026-10-22"/);
+  data.reviewedAnalysis = { ...publication, records: [] };
+  const fallback = renderCenter(data);
+  assert.match(fallback, /data-reviewed-revision="2"/);
+  assert.doesNotMatch(fallback, /data-reviewed-revision="1"/);
+  assert.match(fallback, /href="\/review\?historyDay=2026-10-21"/);
+});
+test('failure and access recovery links keep the requested pick type', () => {
+  for (const tab of ['two', 'three']) {
+    const html = renderCenter(null, { tab, failed: true, authorizationRequired: true });
+    assert.ok(html.includes('href="/review?tab=' + tab + '"'));
+    assert.ok(html.includes('href="/auth?returnTo=' + encodeURIComponent('/best?tab=' + tab) + '"'));
+  }
 });
 test('zero current model rows preserves the existing yesterday history fallback', () => {
   const html = renderCenter(fixture(0)); assert.match(html, /<h1 id="rc-title">历史推荐<\/h1>/); assert.match(html, /比赛日 2026-10-22/);
@@ -64,7 +95,11 @@ test('English heading uses today while preserving the historical editorial date'
   const html = renderCenter(fixture(), { language: 'en' }); assert.match(html, /Today’s Recommendations/); assert.match(html, /MATCH DAY 2026-10-23/);
 });
 test('combo tabs without displayed model rows retain their historical date', () => {
-  for (const tab of ['two', 'three']) { const html = renderCenter(fixture(), { tab }); assert.match(html, /<h1 id="rc-title">历史推荐<\/h1>/); assert.match(html, /比赛日 2026-10-22/); }
+  for (const tab of ['two', 'three']) {
+    const html = renderCenter(fixture(), { tab });
+    assert.match(html, /<h1 id="rc-title">历史推荐<\/h1>/); assert.match(html, /比赛日 2026-10-22/);
+    assert.ok(html.includes('href="/review?tab=' + tab + '&amp;historyDay=2026-10-22"'));
+  }
 });
 test('failed or unauthorized reads never display retained model or editorial rows', () => {
   for (const options of [{ failed: true }, { authorizationRequired: true }]) {
