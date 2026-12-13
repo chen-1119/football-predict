@@ -5,6 +5,7 @@ import { useApp } from '../context/AppContextCore';
 import { useAccount } from '../context/AccountContext';
 import { clearPendingFollow, readPendingFollow, safeAccountReturnTo } from '../services/accountApi';
 import { formatAccessCode } from '../services/accessControl';
+import { copyText } from '../services/clipboard';
 import '../styles/account.css';
 
 interface AuthProps {onSuccess?:()=>void}
@@ -16,6 +17,16 @@ export const Auth=({onSuccess}:AuthProps)=>{
   const routeState=location.state as {returnTo?:string;from?:{pathname?:string;search?:string;hash?:string};pendingFollow?:{matchId?:string;decisionId?:string;returnTo?:string;createdAt?:number}}|null;
   const requested=new URLSearchParams(location.search).get('returnTo')||routeState?.returnTo||(routeState?.from?.pathname?routeState.from.pathname+(routeState.from.search||'')+(routeState.from.hash||''):null);
   const target=safeAccountReturnTo(requested,'/account');
+  async function copyRecoveryCode() {
+    setNotice('');
+    setError('');
+    const result = await copyText(recoveryCode);
+    if (result.ok) {
+      setNotice(zh ? '已复制，请保存到安全的位置。' : 'Copied. Store it somewhere safe.');
+    } else {
+      setError(zh ? '无法自动复制，请选中上方恢复码自行复制。' : 'Select and copy the recovery code above.');
+    }
+  }
   async function finish(){
     const pending=readPendingFollow(),fallback=routeState?.pendingFollow;
     if(pending)await account.resumePendingFollow();
@@ -43,8 +54,8 @@ export const Auth=({onSuccess}:AuthProps)=>{
   const changingPassword=mode==='register'||mode==='recover';
   return <div className="account-page"><div className="account-auth-layout"><section className="account-auth-intro"><span className="account-eyebrow">90 {zh?'分钟足球':'MINUTE FOOTBALL'}</span><h1>{zh?'从关注一场比赛开始':'Start with a match you care about'}</h1><p>{zh?'保存你的关注，回看当时的分析与真实赛果。账号注册后即可使用关注功能。':'Save followed matches and compare the original analysis with actual results. Following is available as soon as you register.'}</p><ul><li><Heart size={19}/>{zh?'跨设备保存关注比赛':'Keep followed matches across devices'}</li><li><ShieldCheck size={19}/>{zh?'当时记录与正式结果分别查看':'Separate saved analysis from official results'}</li><li><Clock size={19}/>{zh?'3 天内容体验，按需主动领取':'Claim a 3-day content trial when ready'}</li></ul><Link className="account-text-link" to="/fixtures">{zh?'先看看今日赛程':'Browse fixtures first'}<ArrowRight size={16}/></Link></section>
       <section className="account-card account-auth-card">
-        {error&&<p className="account-error" role="alert">{error}</p>}{notice&&<p className="account-success" role="status">{notice}</p>}
-        {recoveryCode?<><div className="account-card-title"><KeyRound size={22}/><h2>{zh?'保存你的恢复码':'Save your recovery code'}</h2></div><p>{zh?'此码仅显示一次。忘记密码时用它恢复账号，请保存在个人密码管理器中，不要分享给他人。':'Shown once. Keep it in your password manager to recover your account, and do not share it.'}</p><code className="account-recovery-code">{recoveryCode}</code><button type="button" className="account-secondary" onClick={async()=>{try{await navigator.clipboard.writeText(recoveryCode);setNotice(zh?'已复制，请保存到安全的位置。':'Copied. Store it somewhere safe.');}catch{setNotice(zh?'无法自动复制，请选中上方恢复码自行复制。':'Select and copy the recovery code above.');}}}>{zh?'复制恢复码':'Copy recovery code'}</button><label className="account-check"><input type="checkbox" checked={recoverySaved} onChange={event=>setRecoverySaved(event.target.checked)}/><span>{zh?'我已保存恢复码':'I have saved my recovery code'}</span></label><button type="button" className="account-primary" disabled={!recoverySaved||busy} onClick={saveAndContinue}>{recovered?(zh?'返回登录':'Return to sign in'):(zh?'保存并继续':'Continue')}<ArrowRight size={16}/></button></>:account.user?<><div className="account-card-title"><Check size={22}/><h2>{zh?'已登录':'Signed in'}</h2></div><p>{account.user.displayName||account.user.username}</p><p>{zh?'继续返回刚才的页面；待处理的关注会一并保存。':'Continue to the previous page and save any pending follow.'}</p><button type="button" className="account-primary" disabled={busy} onClick={continueSignedIn}>{busy?(zh?'正在继续…':'Continuing…'):(zh?'继续':'Continue')}<ArrowRight size={16}/></button><Link className="account-text-link" to="/account">{zh?'管理账号':'Manage account'}</Link></>:<>
+        {error&&<p className="account-error" role="alert">{error}</p>}{notice&&<p className="account-success" role="status" aria-live="polite">{notice}</p>}
+        {recoveryCode?<><div className="account-card-title"><KeyRound size={22}/><h2>{zh?'保存你的恢复码':'Save your recovery code'}</h2></div><p>{zh?'此码仅显示一次。忘记密码时用它恢复账号，请保存在个人密码管理器中，不要分享给他人。':'Shown once. Keep it in your password manager to recover your account, and do not share it.'}</p><code className="account-recovery-code">{recoveryCode}</code><button type="button" className="account-secondary" onClick={copyRecoveryCode}>{zh?'复制恢复码':'Copy recovery code'}</button><label className="account-check"><input type="checkbox" checked={recoverySaved} onChange={event=>setRecoverySaved(event.target.checked)}/><span>{zh?'我已保存恢复码':'I have saved my recovery code'}</span></label><button type="button" className="account-primary" disabled={!recoverySaved||busy} onClick={saveAndContinue}>{recovered?(zh?'返回登录':'Return to sign in'):(zh?'保存并继续':'Continue')}<ArrowRight size={16}/></button></>:account.user?<><div className="account-card-title"><Check size={22}/><h2>{zh?'已登录':'Signed in'}</h2></div><p>{account.user.displayName||account.user.username}</p><p>{zh?'继续返回刚才的页面；待处理的关注会一并保存。':'Continue to the previous page and save any pending follow.'}</p><button type="button" className="account-primary" disabled={busy} onClick={continueSignedIn}>{busy?(zh?'正在继续…':'Continuing…'):(zh?'继续':'Continue')}<ArrowRight size={16}/></button><Link className="account-text-link" to="/account">{zh?'管理账号':'Manage account'}</Link></>:<>
           <div className="account-tabs" role="group" aria-label={zh?'账号操作':'Account action'}>{(['login','register'] as const).map(item=><button type="button" key={item} aria-pressed={mode===item} disabled={busy} onClick={()=>{setMode(item);setError('');setPassword('');setConfirmPassword('');}}>{item==='login'?(zh?'登录':'Sign in'):(zh?'注册账号':'Register')}</button>)}</div>
           {mode==='recover'&&<h2>{zh?'使用恢复码重置密码':'Reset with a recovery code'}</h2>}
           {account.sessionError&&<div className="account-error" role="alert"><span>{account.sessionError}</span><button type="button" onClick={()=>account.refresh().catch(()=>{})}>{zh?'重试':'Retry'}</button></div>}

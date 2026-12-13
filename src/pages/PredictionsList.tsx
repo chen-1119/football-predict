@@ -849,12 +849,11 @@ export const PredictionsList: React.FC<PredictionsListProps> = ({ onSelectMatch,
     const awayTeam = getMatchDisplayTeam(match, 'away');
     const liveScore = match.status === 'LIVE' ? buildLiveScorePresentation(match, language, nowMs) : null;
     const statusLabel = isVoid ? (language === 'zh' ? '已取消' : 'Canceled')
-      : match.status === 'LIVE' ? (language === 'zh' ? '进行中' : 'Live')
+      : liveScore ? liveScore.phaseLabel
       : match.status === 'FINISHED' ? (language === 'zh' ? '已完场' : 'Finished')
       : isFinished ? (language === 'zh' ? '待赛果' : 'Pending result')
       : (language === 'zh' ? '待开赛' : 'Scheduled');
-    const scoreText = match.status === 'FINISHED' && hasOfficialScore(match) ? match.scoreHome + ':' + match.scoreAway
-      : liveScore?.hasScore ? liveScore.scoreText : '';
+    const scoreText = hasOfficialScore(match) ? match.scoreHome + ':' + match.scoreAway : '';
     const unifiedRow = publishedMatchRecommendation(published.data, match);
     const reviewedRow = reviewedMatchRecommendation(published.data, match);
     const useUnified = Boolean(reviewedRow) || published.loading || published.failed || usesPublishedRecommendation(match, unifiedRow, nowMs);
@@ -891,6 +890,7 @@ export const PredictionsList: React.FC<PredictionsListProps> = ({ onSelectMatch,
     const sportteryMeta = getSportteryMeta(match);
     return (
       <MatchSummaryRow key={getMatchEventKey(match)} eventKey={getMatchEventKey(match)} tone={tone}
+        liveScore={liveScore} language={language}
         timeLabel={language === 'zh' ? '时间' : 'Time'} teamsLabel={language === 'zh' ? '比赛' : 'Match'}
         marketOddsLabel={match.status === 'SCHEDULED' ? (language === 'zh' ? '比赛赔率' : 'Match odds') : (language === 'zh' ? '比赛赔率快照' : 'Match odds snapshot')}
         pickLabel={language === 'zh' ? '推荐方向' : 'Pick'} oddsLabel="SP" resultLabel={language === 'zh' ? '结果' : 'Result'}

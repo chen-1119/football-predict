@@ -169,6 +169,11 @@ export interface DataSyncState {
   sourceAgeSeconds?: number | null;
   sourceStale?: boolean;
   serviceDataFresh?: boolean;
+  currentPublicationFresh?: boolean;
+  primarySourceFresh?: boolean;
+  modelRiskStable?: boolean;
+  modelEvaluationFresh?: boolean;
+  publicationAgeSeconds?: number | null;
   sourceHealthOk?: boolean;
   sourceDataFresh?: boolean;
   fallbackDataFresh?: boolean;

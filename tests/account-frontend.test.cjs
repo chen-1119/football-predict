@@ -32,9 +32,9 @@ const nodes=(n,p)=>n&&typeof n==='object'?(Array.isArray(n)?n.flatMap(v=>nodes(v
 const button=(tree,label)=>nodes(tree,n=>n.type==='button'&&words(n).trim()===label)[0];
 const input=(tree,id)=>nodes(tree,n=>n.type==='input'&&n.props.id===id)[0];
 const change=(tree,id,value)=>input(tree,id).props.onChange({target:{value}});
-function ui(file,exportName,account,route={pathname:'/auth',search:'',hash:'',state:null},props={}){
+function ui(file,exportName,account,route={pathname:'/auth',search:'',hash:'',state:null},props={},clipboard={writeText:async()=>{}}){
   const h=hooks(),store=storage(),api=service({sessionStorage:store}),navigations=[],legacy=[],app={language:'zh',verifyAccessCode:async code=>legacy.push(code)};
-  const mod=compile(file,id=>{if(id==='react')return h.react;if(id==='react/jsx-runtime')return jsx;if(id==='lucide-react')return new Proxy({},{get:()=>()=>null});if(id==='react-router-dom')return{Link:'a',useLocation:()=>route,useNavigate:()=>((...args)=>navigations.push(args)),useSearchParams:()=>[new URLSearchParams(route.search||''),next=>{route.search='?'+next.toString();}]};if(id.endsWith('/AccountContext'))return{useAccount:()=>account};if(id.endsWith('/AppContextCore'))return{useApp:()=>app};if(id.endsWith('/accountApi'))return api;if(id.endsWith('/accessControl'))return{formatAccessCode:v=>v};if(id.endsWith('.css'))return{};throw Error(id);},{navigator:{clipboard:{writeText:async()=>{}}}});
+  const mod=compile(file,id=>{if(id==='react')return h.react;if(id==='react/jsx-runtime')return jsx;if(id==='lucide-react')return new Proxy({},{get:()=>()=>null});if(id==='react-router-dom')return{Link:'a',useLocation:()=>route,useNavigate:()=>((...args)=>navigations.push(args)),useSearchParams:()=>[new URLSearchParams(route.search||''),next=>{route.search='?'+next.toString();}]};if(id.endsWith('/AccountContext'))return{useAccount:()=>account};if(id.endsWith('/AppContextCore'))return{useApp:()=>app};if(id.endsWith('/accountApi'))return api;if(id.endsWith('/accessControl'))return{formatAccessCode:v=>v};if(id.endsWith('/clipboard'))return compile('../src/services/clipboard.ts',require,{navigator:{clipboard}});if(id.endsWith('.css'))return{};throw Error(id);});
   return{api,store,navigations,legacy,render(){h.reset();return mod[exportName](props);}};
 }
 const guest=()=>({user:null,loading:false,sessionError:null,authMethods:{password:true,sms:false},access:{active:false,kind:null,expiresAt:null,trialAvailable:false},following:[],followingLoading:false,followingError:null});
@@ -199,4 +199,25 @@ test('unavailable follow list offers retry and does not claim a user has no foll
   assert.doesNotMatch(words(tree),/还没有关注比赛|去看今日赛程/);
   await button(tree,'重新读取').props.onClick();
   assert.equal(calls,1);
+});
+
+for (const denied of [false,true]) test('recovery code copy announces ' + (denied?'manual fallback':'verified success'), async()=>{
+ const account=guest(), copied=[];
+ account.recoverPassword=async()=>'TEST-ONLY';
+ const u=ui('../src/pages/Auth.tsx','Auth',account,undefined,{},{
+   writeText:async value=>{copied.push(value);if(denied) throw Error('denied');}
+ });
+ button(u.render(),'忘记密码？使用恢复码').props.onClick();
+ const form=u.render();
+ change(form,'account-username','footballfan');
+ change(form,'account-recovery-input','OLD-CODE');
+ change(form,'account-password','a new long passphrase');
+ change(form,'account-confirm-password','a new long passphrase');
+ await nodes(u.render(),n=>n.type==='form')[0].props.onSubmit({preventDefault(){}});
+ await button(u.render(),'复制恢复码').props.onClick();
+ const result=u.render();
+ assert.deepEqual(copied,['TEST-ONLY']);
+ assert.equal(nodes(result,n=>n.props?.role===(denied?'alert':'status')).length,1);
+ assert.match(words(result),denied?/自行复制/:/已复制/);
+ assert.doesNotMatch(words(result),denied?/已复制/:/自行复制/);
 });

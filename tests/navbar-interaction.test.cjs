@@ -10,7 +10,9 @@ function mount(){
   const raf=[],window={setInterval:()=>1,clearInterval:()=>{},requestAnimationFrame:fn=>raf.push(fn)};
   const app={isAccessVerified:true,language:'zh',setLanguage:()=>{},currentUser:{username:'完整账户名称'.repeat(8)},logout:()=>{},dataSync:{currentLoaded:true,currentCount:12,recommendationReliable:false,lastCheckedAt:'2026-09-21T02:03:00Z',sourceUpdatedAt:'2026-09-21T02:00:00Z',liveUpdates:'poll',refreshIntervalSeconds:30}};
   const module={exports:{}},source=ts.transpileModule(fs.readFileSync(require.resolve('../src/components/Navbar.tsx'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText;
-  vm.runInNewContext(source,{module,exports:module.exports,require:id=>id==='react'?react:id==='react/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props})}:id==='lucide-react'?new Proxy({},{get:(_,key)=>String(key)}):id==='../context/AccountContext'?{useAccount:()=>({user:null})}:id==='../context/AppContextCore'?{useApp:()=>app}:(()=>{throw Error(id);})(),document,window,Date,Intl});
+  const health={exports:{}};
+  vm.runInNewContext(ts.transpileModule(fs.readFileSync(require.resolve('../src/services/healthExplanations.ts'),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS}}).outputText,{exports:health.exports});
+  vm.runInNewContext(source,{module,exports:module.exports,require:id=>id==='../services/healthExplanations'?health.exports:id==='react'?react:id==='react/jsx-runtime'?{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props})}:id==='lucide-react'?new Proxy({},{get:(_,key)=>String(key)}):id==='../context/AccountContext'?{useAccount:()=>({user:null})}:id==='../context/AppContextCore'?{useApp:()=>app}:(()=>{throw Error(id);})(),document,window,Date,Intl});
   const flat=node=>Array.isArray(node)?node.flatMap(flat):node&&typeof node==='object'?[node,...flat(node.props?.children)]:[];
   function bind(node,parent=null,path='root'){
     if(Array.isArray(node)){node.forEach((n,i)=>bind(n,parent,path+'.'+i));return;}if(!node||typeof node!=='object')return;
@@ -53,4 +55,35 @@ test('opening another disclosure or moving focus outside dismisses the previous 
   const h=mount(),status=()=>h.find(n=>n.props?.['aria-controls']==='app-status-panel'),more=()=>h.find(n=>n.props?.['aria-controls']==='app-more-menu');
   status().props.onClick();h.render();more().props.onClick();h.render();assert.equal(status().props['aria-expanded'],false);assert.equal(more().props['aria-expanded'],true);
   const root=h.find(n=>n.props?.className==='app-more');root.props.onBlur({currentTarget:root.element,relatedTarget:{}});h.render();assert.equal(more().props['aria-expanded'],false);
+});
+
+test('the status panel separates publication age from source time and reports independent risk blockers',()=>{
+  const h=mount(), version='2026-12-13T00:00:00Z';
+  const data=h.app.dataSync;
+  Object.assign(data,{currentPublicationFresh:false,primarySourceFresh:true,publicationAgeSeconds:1930,
+    modelRiskStable:false,modelEvaluationFresh:true,modelHealth:{evaluation:{generatedAt:version,riskTier:'watch'}},
+    modelEvaluation:{ok:true,generatedAt:version,backtest:{riskTiers:{generatedAt:version,overall:{tier:'watch',reasons:[
+      {code:'probability-sample-small',evidence:{probabilityRows:486,targetRows:500}},
+      {code:'market-baseline-small',evidence:{marketBaselineRows:382,targetRows:500}},
+      {code:'input-audit-promotion-blocked',evidence:{promotionBlockers:['promotion-cohort-rows:303<500']}},
+      {code:'current-model-trails-market'},{code:'shadow-candidate-not-ready'},{code:'calibration-error-watch'},
+      {code:'clv-rate-watch'},{code:'recommendation-sample-missing'},
+    ]}}}}});
+  h.find(n=>n.props?.['aria-controls']==='app-status-panel').props.onClick();
+  const panel=()=>{h.render();return h.text(h.find(n=>n.props?.id==='app-status-panel'));};
+  const zh=panel();
+  for(const detail of ['主数据源已更新','32 分 10 秒','486/500','382/500','303/500','市场基准','独立验证','实际命中率','收盘价','已结算正式推荐'])assert.ok(zh.includes(detail),detail);
+  h.app.language='en';assert.match(panel(),/32m 10s old/);assert.match(panel(),/Probability sample below target/);
+  data.modelHealth.evaluation.generatedAt='2026-12-13T01:00:00Z';
+  assert.doesNotMatch(panel(),/486\/500/);assert.match(panel(),/Matching details are pending/);
+  data.modelEvaluationFresh=false;data.publicationAgeSeconds=null;
+  assert.doesNotMatch(panel(),/32m|0m 0s/);assert.match(panel(),/Older details are hidden/);
+  data.currentPublicationFresh=true;data.modelRiskStable=true;data.modelEvaluationFresh=true;
+  assert.doesNotMatch(panel(),/stale|below target|Older details/);
+  data.recommendationReliable=undefined;
+  assert.match(panel(),/Status unavailable/);
+  assert.doesNotMatch(panel(),/Current publication checks passed/);
+  h.app.isAccessVerified=false;data.modelRiskStable=false;data.currentPublicationFresh=false;
+  assert.doesNotMatch(panel(),/details are pending|Publication freshness|below target/);
+  assert.match(panel(),/Public preview/);
 });

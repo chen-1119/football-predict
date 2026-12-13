@@ -178,9 +178,9 @@ export const HitAndWin: React.FC = () => {
   return (
     <div className="review-page">
       <header className="review-page-header"><div>
-        <h1>
+        <h2>
           {language === 'zh' ? '赛后复盘中心' : 'Post-match Review Center'}
-        </h1>
+        </h2>
         <p>
           {language === 'zh'
             ? '只展示已进入赛果阶段的历史比赛；按比赛日期筛选，点击任一场可查看完整结算、未命中原因和后续调整。'

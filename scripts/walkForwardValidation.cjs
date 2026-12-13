@@ -999,7 +999,87 @@ const buildMatchDayWalkForwardResearch = ({
   return { ...report, reportHash: stableHash(report) };
 };
 
+// Offline comparison only. Freeze the blend and the split before scoring.
+// The input is the backtest's strict decision cohort, never reconstructed odds.
+const buildFixedMarketHoldout = (rows) => {
+  const marketWeight = 0.75;
+  const minimumReferenceRows = 80;
+  const minimumHoldoutRows = 40;
+  const excluded = { ineligible: 0, identity: 0, duplicate: 0, clock: 0, probabilities: 0, result: 0 };
+  const paired = [];
+  const counts = new Map();
+  const identity = row => String(row?.sourceMatchId || row?.matchId || "").trim();
+  for (const row of rows) {
+    const id = identity(row);
+    counts.set(id, (counts.get(id) || 0) + 1);
+  }
+  for (const row of rows) {
+    if (row?.promotionAudit?.eligible !== true || row.strictDecisionClockEligible !== true
+        || row.resultObservationPromotionEligible !== true || row.resultObservationFallback !== false) {
+      excluded.ineligible++;
+      continue;
+    }
+    const id = identity(row);
+    if (!id) { excluded.identity++; continue; }
+    if (counts.get(id) !== 1) { excluded.duplicate++; continue; }
+    const decision = timeMs(row.strictDecisionAt);
+    const kickoff = timeMs(row.kickoffTime);
+    const result = timeMs(row.resultObservedAt);
+    if (decision === null || kickoff === null || result === null || decision >= kickoff || result <= kickoff) {
+      excluded.clock++;
+      continue;
+    }
+    if (!["1", "X", "2"].includes(row.actual)) { excluded.result++; continue; }
+    const model = normalizeTriplet(row.strictModelProbabilities);
+    const market = normalizeTriplet(row.strictMarketProbabilities);
+    if (!model || !market) { excluded.probabilities++; continue; }
+    const candidate = Object.fromEntries(["1", "X", "2"].map(code => [
+      code, market[code] * marketWeight + model[code] * (1 - marketWeight),
+    ]));
+    paired.push({ id, decision, result, actual: row.actual, model, market, candidate });
+  }
+  paired.sort((a, b) => a.decision - b.decision || a.id.localeCompare(b.id));
+  // Keep all decisions made on the same Beijing day together. No labels or
+  // scores enter cutoff selection, and no reference result can cross it.
+  const day = ms => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
+  const pivot = paired[Math.floor(paired.length * 0.8)];
+  const cutoffDay = pivot ? day(pivot.decision) : null;
+  const held = paired.filter(row => day(row.decision) >= cutoffDay);
+  const reference = paired.filter(row => day(row.decision) < cutoffDay && row.result < held[0].decision);
+  const score = key => summarizeProbabilityRows(held.map(row => ({
+    probabilities: row[key], actual: row.actual,
+  })));
+  const model = score("model"), market = score("market"), candidate = score("candidate");
+  const blockers = [];
+  if (reference.length < minimumReferenceRows) blockers.push("reference-sample-small");
+  if (held.length < minimumHoldoutRows) blockers.push("holdout-sample-small");
+  return {
+    version: "fixed-market-holdout-v1",
+    status: blockers.length ? "insufficient-sample" : "research-only",
+    promotionEligible: false,
+    onlineEffect: "none",
+    protocol: {
+      marketWeight, modelWeight: 1 - marketWeight, fittedParameters: 0,
+      split: "last 20% by strict decision time, including the entire cutoff day (Asia/Shanghai)",
+      minimumReferenceRows, minimumHoldoutRows,
+      interpretation: "Retrospective only. Positive loss improvements favor the candidate.",
+    },
+    sample: {
+      inputRows: rows.length, pairedRows: paired.length, excluded, cutoffDay,
+      referenceRows: reference.length, overlappingResultsExcluded: paired.length - reference.length - held.length,
+      holdoutRows: held.length, holdoutDays: new Set(held.map(row => day(row.decision))).size,
+    },
+    blockers,
+    holdout: {
+      market, model, candidate,
+      candidateVsMarket: compareMetrics(candidate, market),
+      candidateVsModel: compareMetrics(candidate, model),
+    },
+  };
+};
+
 module.exports = {
+  buildFixedMarketHoldout,
   PROMOTION_MIN_PASS_RATE,
   PROMOTION_MIN_REQUIRED_FOLDS,
   WALK_FORWARD_PROTOCOL_VERSION,

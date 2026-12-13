@@ -120,11 +120,15 @@ type PublicHealth = {
     fallbackAgeSeconds?: number | null;
     fallbackMaxAgeSeconds?: number | null;
     servingMode?: string;
+    currentPublicationFresh?: boolean;
+    primarySourceFresh?: boolean;
+    modelRiskStable?: boolean;
     modelEvaluationFresh?: boolean;
     modelEvaluationCoverageOk?: boolean;
     recommendationReliable?: boolean;
   };
   data?: {
+    currentAgeSeconds?: number | null;
     currentRead?: {
       source?: string;
     };
@@ -1040,6 +1044,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setDataSync((current) => ({
             ...current,
             modelHealth: publicHealth?.model || current.modelHealth,
+            currentPublicationFresh: publicHealth?.status?.currentPublicationFresh,
+            primarySourceFresh: publicHealth?.status?.primarySourceFresh,
+            modelRiskStable: publicHealth?.status?.modelRiskStable,
+            modelEvaluationFresh: publicHealth?.status?.modelEvaluationFresh,
+            publicationAgeSeconds: publicHealth?.data?.currentAgeSeconds,
             serviceDataFresh: publicHealth?.status?.dataFresh ?? current.serviceDataFresh,
             sourceHealthOk: publicHealth?.status?.sourceHealthOk ?? current.sourceHealthOk,
             sourceDataFresh: publicHealth?.status?.sourceDataFresh ?? current.sourceDataFresh,
@@ -1047,7 +1056,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             fallbackWithinReliableWindow: publicHealth?.status?.fallbackWithinReliableWindow ?? current.fallbackWithinReliableWindow,
             fallbackAgeSeconds: publicHealth?.status?.fallbackAgeSeconds ?? current.fallbackAgeSeconds,
             fallbackMaxAgeSeconds: publicHealth?.status?.fallbackMaxAgeSeconds ?? current.fallbackMaxAgeSeconds,
-            recommendationReliable: publicHealth?.status?.recommendationReliable ?? current.recommendationReliable,
+            recommendationReliable: publicHealth?.status?.recommendationReliable,
             healthServingMode: publicHealth?.status?.servingMode || current.healthServingMode,
             healthCurrentReadSource: publicHealth?.data?.currentRead?.source || current.healthCurrentReadSource
           }));

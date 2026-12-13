@@ -29,15 +29,24 @@ const bestTipsCss = readText("src/styles/best-tips.css");
 const tokensCss = readText("src/styles/tokens.css");
 const shellCss = readText("src/styles/shell.css");
 
-pushCheck("clipboard uses verified fallback result", [
-  "import { copyText }",
-  "await copyText(text)",
-  "if (!result.ok)",
-  "copyState === 'success'",
-  'aria-live="polite"'
-].every((needle) => betSlip.includes(needle)) && !betSlip.includes("navigator.clipboard.writeText"), {
-  directClipboardCall: betSlip.includes("navigator.clipboard.writeText")
-});
+const clipboard = readText("src/services/clipboard.ts");
+const matchRow = readText("src/components/predictions/MatchSummaryRow.tsx");
+const cardsCss = readText("src/styles/matchday-cards.css");
+const legacyReview = readText("src/pages/LegacyHitAndWin.tsx");
+const center = readText("src/components/recommendations/RecommendationCenter.tsx");
+const modelNote = readText("src/components/recommendations/PublishedMatchPick.tsx");
+const includesAll = (source, ...needles) => needles.every((needle) => source.includes(needle));
+
+// The generator now redirects to Today. Check both active copy actions and
+// require a verified write before either one announces success.
+const copyConsumers = [auth, accessAdmin];
+pushCheck("clipboard uses verified fallback result",
+  includesAll(clipboard, "await navigator.clipboard.writeText(text)", "const copied = document.execCommand('copy')",
+    "return copied", "ok: false, method: 'manual'", "textArea.remove()", "activeElement?.focus()")
+  && copyConsumers.every((source) => includesAll(source, "import { copyText }", "if (result.ok)", 'role="status"', 'aria-live="polite"'))
+  && includesAll(auth, "await copyText(recoveryCode)", "Select and copy the recovery code above.")
+  && includesAll(accessAdmin, "await copyText(generatedCode.code)", "selectGeneratedCode()", "t('copyManual')")
+  && ![...copyConsumers, betSlip, center].some((source) => /navigator\.clipboard|execCommand\(/.test(source)));
 
 pushCheck("dialogs trap and restore focus", [
   "event.key !== 'Tab'",
@@ -84,28 +93,48 @@ pushCheck("match detail tab keyboard model", [
     "tabIndex={predictionView === item.key ? 0 : -1}"
   ].some((needle) => matchDetail.includes(needle)));
 
-const matchRowResponsiveBlock = predictionsCss.match(
-  /@media \(max-width:\s*(\d+)px\)\s*\{[\s\S]*?\.predictions-v4__match-row,[\s\S]*?grid-template-columns:\s*112px minmax\(0,\s*1fr\) 62px;/
-);
-const matchRowStackBreakpoint = Number(matchRowResponsiveBlock?.[1] || 0);
+// Keep a rule inside its own max-width block. Never associate a later
+// selector with an earlier, unrelated breakpoint.
+function responsiveWidth(styles, ...rules) {
+  const media = /@media\s*\(max-width:\s*(\d+)px\)\s*\{((?:[^{}]|\{[^{}]*\})*)\}/g;
+  for (const [, width, body] of styles.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(media)) {
+    if (rules.every((rule) => rule.test(body))) return Number(width);
+  }
+  return 0;
+}
+const matchRowStackBreakpoint = responsiveWidth(predictionsCss,
+  /\.predictions-v4__match-row,[^{}]*\{[^}]*grid-template-columns:\s*112px minmax\(0,\s*1fr\) 62px;/,
+  /\.predictions-v4__match-slot\.is-odds,\s*\.predictions-v4__match-slot\.is-decision\s*\{[^}]*grid-column:\s*1 \/ -1;/);
+const compactWidth = responsiveWidth(predictionsCss,
+  /\.compact-match-row,[^{}]*\{[^}]*grid-template-columns:\s*minmax\(90px,/,
+  /\.compact-match-row \.is-market-odds\s*\{[^}]*grid-column:\s*1 \/ -1;/);
+const cardWidth = responsiveWidth(cardsCss,
+  /\.compact-match-row\.match-row\.matchday-card\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\) minmax\(0, 1fr\);[^}]*"market market"/);
 pushCheck("prediction rows stack before the 1024px shell can clip them",
-  matchRowStackBreakpoint >= 1080
-  && predictionsCss.includes(".predictions-v4__match-slot.is-odds")
-  && predictionsCss.includes(".predictions-v4__match-slot.is-decision")
-  && predictionsCss.includes("grid-column: 1 / -1;"), {
-    matchRowStackBreakpoint
-  });
+  Math.min(matchRowStackBreakpoint, compactWidth, cardWidth) >= 1080,
+  { matchRowStackBreakpoint, compactWidth, cardWidth });
 
-pushCheck("semantic status tokens preserve legacy HSL and direct-color consumers", [
-  "--warning: 42 63% 57%;",
-  "--danger: 0 65% 65%;",
-  "--status-warning: var(--shell-warning);",
-  "--status-danger: var(--shell-danger);"
-].every((needle) => tokensCss.includes(needle))
-  && bestTipsCss.includes("var(--status-warning")
-  && bestTipsCss.includes("var(--status-danger")
-  && !bestTipsCss.includes("var(--warning,")
-  && !bestTipsCss.includes("var(--danger,"));
+// Test the actual light surface instead of locking the design to old, pale colors.
+function luminance(name) {
+  const value = tokensCss.split("--" + name + ":")[1]?.split(";")[0].trim();
+  if (!/^#[\da-f]{6}$/i.test(value)) return NaN;
+  const [red, green, blue] = value.slice(1).match(/../g).map((hex) => {
+    const channel = parseInt(hex, 16) / 255;
+    return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * red + 0.7152 * green + 0.0722 * blue;
+}
+function validStatus(name) {
+  const hsl = tokensCss.split("--" + name + ":")[1]?.split(";")[0].trim();
+  const match = /^(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%$/.exec(hsl);
+  const contrast = (luminance("shell-surface") + 0.05) / (luminance("shell-" + name) + 0.05);
+  return match && +match[1] <= 360 && +match[2] <= 100 && +match[3] <= 100 && contrast >= 4.5
+    && tokensCss.includes("--status-" + name + ": var(--shell-" + name + ");")
+    && bestTipsCss.includes("var(--status-" + name)
+    && !bestTipsCss.includes("var(--" + name + ",");
+}
+pushCheck("semantic status tokens preserve legacy HSL and direct-color consumers",
+  ["warning", "danger"].every(validStatus));
 
 pushCheck("mobile controls meet touch targets and match cards stay compact", [
   ".predictions-v4 .history-date-select select",
@@ -118,22 +147,25 @@ pushCheck("mobile controls meet touch targets and match cards stay compact", [
   && shellCss.includes(".app-shell-v2 .app-footer .contact-entry-button.contact-dock-button")
   && (shellCss.match(/min-height:\s*44px;/g) || []).length >= 2);
 
+const navEntries = navbar.match(/const navItems:[\s\S]*?= \[([\s\S]*?)\];/)?.[1] || "";
+const tabKeys = Array.from(navEntries.matchAll(/\{ key: '([^']+)', labelKey:/g), (entry) => entry[1]);
+const mobileColumns = Number(shellCss.match(/\.app-mobile-tabbar\s*\{[^}]*grid-template-columns:\s*repeat\((\d+),\s*minmax\(0, 1fr\)\)/)?.[1]);
 pushCheck("mobile navigation has one column per visible tab and never covers the footer",
-  navbar.includes("{ key: 'leagues', labelKey: 'topLeagues'")
-  && shellCss.includes("grid-template-columns: repeat(5, minmax(0, 1fr));")
-  // One reserve on the whole frame protects both content and footer; adding
-  // separate reserves to main and footer produced three blank navigation gaps.
-  && /\.app-frame\.app-shell-v2\s*\{\s*padding-bottom: calc\(var\(--shell-mobile-tabbar-height\) \+ env\(safe-area-inset-bottom\)\);/.test(shellCss));
+  tabKeys.join(",") === "best,fixtures,following,review,my" && mobileColumns === tabKeys.length
+  && includesAll(navbar, "renderPrimaryNavigation(true)", "navItems.map(")
+  && /\.app-frame\.app-shell-v2\s*\{\s*padding-bottom: calc\(var\(--shell-mobile-tabbar-height\) \+ env\(safe-area-inset-bottom\)\);/.test(shellCss),
+  { tabKeys, mobileColumns });
 
 pushCheck("unverified access does not masquerade as an endless data sync",
-  navbar.includes("type DataStatus = 'locked'")
-  && navbar.includes("if (!currentUser) return 'locked';")
-  && navbar.includes("dataLocked: { zh: '待校验'"));
+  /const dataStatus: DataStatus = \(\(\) => \{\s*if \(!isAccessVerified\) return 'locked';/.test(navbar)
+  && includesAll(navbar, "type DataStatus = 'locked'", "locked: t('dataLocked')",
+    "dataLocked: { zh: '公开预览', en: 'Public preview' }"));
 
 pushCheck("live score presentation is display-only and exposes freshness",
-  predictions.includes("buildLiveScorePresentation")
-  && predictions.includes('data-live-score-settlement-eligible="false"')
-  && predictions.includes("liveScore.updatedLabel")
+  includesAll(predictions, "buildLiveScorePresentation(", "liveScore={liveScore}")
+  && includesAll(matchRow, 'data-live-score-settlement-eligible="false"', "liveScore.updatedLabel",
+    "liveScore.freshness", 'role="status"', 'aria-atomic="true"', "不用于结算")
+  && !matchRow.includes('data-live-score-settlement-eligible="true"')
   && predictionsCss.includes(".live-score-card.is-stale"));
 
 pushCheck("match detail public overview excludes pseudo-precise heuristics", [
@@ -142,12 +174,14 @@ pushCheck("match detail public overview excludes pseudo-precise heuristics", [
   "fiveHundredUsablePanels.map",
   "publicRecommendationBlockers",
   "predictionDataPolicyCopy",
-  "本场未启用",
+  "<MixedModelEstimateNote language={language}",
+  "截止后只结算赛果，不回写赛前方向",
   "模型进球期望（λ）",
   "官方赔率 / 让球",
   "盘口变化",
   "数据缺口"
 ].every((needle) => matchDetail.includes(needle))
+  && includesAll(modelNote, 'data-model-source="mixed-uncalibrated"', "混合模型估计·未校准", "Odds-implied probabilities are not independent predictions")
   && !matchDetail.includes("predictionMeta?.dataPolicy?.[language]")
   && ![
     "冷门指数",
@@ -176,7 +210,12 @@ pushCheck("post-match review is historical-only and excludes personal pre-match 
   "selectedReviewDate",
   "systemReviewMatches",
   "Open full review"
-].every((needle) => hitAndWin.includes(needle))
+].every((needle) => legacyReview.includes(needle))
+  && legacyReview.includes("match.status === 'FINISHED' || Boolean(match.postMatchReview)")
+  && includesAll(hitAndWin, 'mode="review"', "<LegacyHitAndWin", "initialReview={readReviewView(params)}")
+  && includesAll(center, "useRecommendationReviewPage(reviewFilters,review)", "reviewPage.data?.summary",
+    "review?tab==='single'?(reviewPage.data?.rows", "review?tab==='single'?[]:(reviewPage.data?.rows")
+  && ![legacyReview, center].some((source) => /localStorage\.setItem\(STORAGE_KEY|todayMatches\.map|<form\b/.test(source))
   && !hitAndWin.includes("localStorage.setItem(STORAGE_KEY")
   && !hitAndWin.includes("todayMatches.map")
   && !hitAndWin.includes("<form")
@@ -202,7 +241,12 @@ pushCheck("localized standings and route headings", [
   "scope=\"col\"",
   "<h1 className=\"sr-only\">"
 ].every((needle) => matchDetail.includes(needle))
-  && [auth, accessAdmin, bestTips, betSlip, hitAndWin].every((source) => source.includes("<h1"))
+  && [auth, accessAdmin].every((source) => source.includes("<h1"))
+  && [bestTips, hitAndWin].every((source) => source.includes("<RecommendationCenter "))
+  && includesAll(center, '<h1 id="rc-title">', "赛后复盘", "Result Review", "今日推荐", "Today’s Recommendations")
+  && includesAll(betSlip, "<Navigate replace", "/best?tab=two", "/best?tab=three", "<RecommendationCenter ")
+  && includesAll(app, 'path="/review"', 'path="/best"', 'path="/betslip"')
+  && !legacyReview.includes("<h1") && legacyReview.includes("<h2>")
   && css.includes(".sr-only"));
 
 pushCheck("lazy route fallback reserves the viewport before fixture cards render", [

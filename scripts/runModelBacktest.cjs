@@ -27,6 +27,7 @@ const {
   writePrivateModelArtifact,
 } = require("./runtimePrivateModelArtifactStore.cjs");
 const {
+  buildFixedMarketHoldout,
   buildWalkForwardValidation,
   buildMatchDayWalkForwardResearch,
 } = require("./walkForwardValidation.cjs");
@@ -1984,6 +1985,19 @@ const summarizeRecommendationBucketRisks = (byOddsBucket, scope) => Object.entri
   })
   .sort((a, b) => a.id.localeCompare(b.id));
 
+const describePromotionBlockers = (blockers = []) => {
+  const reasons = [];
+  const cohort = blockers.find(code => /^promotion-cohort-rows:\d+<\d+$/.test(code));
+  if (cohort) {
+    const [rows, required] = cohort.split(":")[1].split("<");
+    reasons.push(`eligible pre-match cohort below minimum (${rows}/${required})`);
+  }
+  if (blockers.some(code => /^historical-result-observed-at-(fallback:|explicit-missing$)/.test(code))) {
+    reasons.push("historical feature snapshots lack explicit, non-fallback result observation clocks");
+  }
+  return reasons.join(" and ") || "pre-match evidence has not met promotion requirements";
+};
+
 const summarizeModelRiskTiers = ({
   sample,
   probabilityMetrics,
@@ -2010,9 +2024,11 @@ const summarizeModelRiskTiers = ({
       violationCount: inputViolationCount
     });
   } else if (inputAudit?.promotionEligible !== true) {
-    addReason("input-audit-promotion-blocked", "watch", "historical features remain shadow-only until feature snapshots contain attributed non-fallback result observation clocks", {
+    addReason("input-audit-promotion-blocked", "watch", describePromotionBlockers(inputAudit?.promotionBlockers || []), {
       violationCount: inputViolationCount,
       promotionEligible: inputAudit?.promotionEligible ?? null,
+      promotionEligibleRows: inputAudit?.coverage?.promotionEligibleRows ?? null,
+      promotionTargetRows: MIN_PROMOTION_PROBABILITY_ROWS,
       promotionBlockers: inputAudit?.promotionBlockers || []
     });
   } else {
@@ -2929,6 +2945,12 @@ const runStrictPromotionCohortSelfTest = () => {
   const checks = [];
   const push = (name, ok, details = {}) => checks.push({ name, ok: Boolean(ok), ...details });
   const clone = (value) => JSON.parse(JSON.stringify(value));
+  const sampleOnly = describePromotionBlockers(["promotion-cohort-rows:303<500"]);
+  const clockOnly = describePromotionBlockers(["historical-result-observed-at-explicit-missing"]);
+  const mixed = describePromotionBlockers(["historical-result-observed-at-fallback:2", "promotion-cohort-rows:303<500"]);
+  push("a short cohort does not imply missing observation clocks", sampleOnly.includes("303/500") && !sampleOnly.includes("clock"));
+  push("missing observation clocks do not imply a short cohort", clockOnly.includes("clock") && !clockOnly.includes("cohort"));
+  push("independent cohort and observation-clock blockers are both reported", mixed.includes("303/500") && mixed.includes("clock"));
   const collectorContext = createCollectorAttestationTestContext({
     keyId: "model-backtest-strict-cohort-ed25519",
   });
@@ -4016,6 +4038,29 @@ for (const row of probabilityRows) {
   );
 }
 const promotionProbabilityRows = probabilityRows.filter((row) => row.promotionAudit.eligible);
+
+// Print aggregate research metrics and return before ledger creation, strategy
+// selection or any artifact writes. Never feed the result into a promotion gate.
+if (process.argv.includes("--audit-fixed-market-holdout")) {
+  const report = buildFixedMarketHoldout(probabilityRows);
+  const audit = summarizePreMatchInputAudit(probabilityRows);
+  console.log(JSON.stringify({
+    ...report,
+    source: {
+      matches: dataSources.matches.selectedSource,
+      snapshots: dataSources.predictionSnapshots.selectedSource,
+      predictionSnapshots: snapshotRows.length,
+      matchesRead: matches.length,
+    },
+    inputAudit: {
+      probabilitySelection: probabilitySelectionAudit,
+      eligibleRows: audit.coverage.promotionEligibleRows,
+      exclusionReasons: audit.coverage.promotionReasonCounts,
+      blockers: audit.promotionBlockers,
+    },
+  }, null, 2));
+  return;
+}
 
 const residualMarketWalkForward = evaluateResidualMarketWalkForward(
   promotionProbabilityRows

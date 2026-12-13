@@ -1,3 +1,4 @@
+import { modelNotes, publicationNote } from '../services/healthExplanations';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   BookOpen,
@@ -141,7 +142,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, openG
       || dataSync.serviceDataFresh === false
       || dataSync.sourceStale
       || dataSync.sourceDataFresh === false
-      || dataSync.recommendationReliable === false
+      || dataSync.currentPublicationFresh === false
+      || dataSync.modelRiskStable === false
+      || dataSync.recommendationReliable !== true
       || dataSync.healthServingMode === 'fallback-degraded'
     ) return 'watch';
     return 'ready';
@@ -158,7 +161,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, openG
     if (dataSync.error) return t('dataRetrying');
     if (dataSync.sourceHealthOk === false) return t('dataIntegrity');
     if (dataSync.serviceDataFresh === false || dataSync.sourceStale || dataSync.sourceDataFresh === false) return t('dataStale');
-    if (dataSync.recommendationReliable === false) return t('dataEvidence');
+    if (dataSync.currentPublicationFresh === false) return t('dataStale');
+    if (dataSync.recommendationReliable === false || dataSync.modelRiskStable === false) return t('dataEvidence');
+    if (dataSync.recommendationReliable === undefined) return t('unknown');
     if (dataSync.healthServingMode === 'fallback-degraded') return t('dataFallback');
     if (dataSync.currentLoading || !dataSync.currentLoaded) return t('dataLoading');
     return '';
@@ -166,7 +171,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, openG
 
   const latestActivityAt = Math.max(finiteDate(dataSync.lastServerEventAt) || 0, finiteDate(dataSync.lastCheckedAt) || 0);
   const activityAgeSeconds = latestActivityAt > 0 ? Math.max(0, Math.round((clockNow - latestActivityAt) / 1000)) : null;
-  const transportLabel = !currentUser ? t('dataLocked') : dataSync.error ? t('dataRetrying') : dataSync.liveUpdates === 'sse'
+  const transportLabel = !isAccessVerified ? t('dataLocked') : dataSync.error ? t('dataRetrying') : dataSync.liveUpdates === 'sse'
     ? (language === 'zh' ? '连续更新' : 'Live updates')
     : dataSync.refreshIntervalSeconds ? (language === 'zh' ? `每 ${Math.round(dataSync.refreshIntervalSeconds)} 秒刷新` : `Refresh every ${Math.round(dataSync.refreshIntervalSeconds)}s`) : t('unknown');
   const countLabel = dataSync.currentLoaded ? `${dataSync.currentCount}` : '--';
@@ -184,6 +189,12 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, openG
     const at = finiteDate(value);
     return at === null ? '—' : new Intl.DateTimeFormat(language === 'zh' ? 'zh-CN' : 'en-GB', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Shanghai' }).format(at);
   };
+  const modelStatus = !isAccessVerified ? t('dataLocked')
+    : dataSync.recommendationReliable === false || dataSync.modelRiskStable === false
+      ? t('reference') : dataSync.recommendationReliable === true ? t('modelReady') : t('unknown');
+  const showDiagnostics = isStatusOpen && isAccessVerified;
+  const publication = showDiagnostics ? publicationNote(dataSync, language) : '';
+  const risks = showDiagnostics ? modelNotes(dataSync, language) : [];
   const dataStatusTitle = [
     t('dataStatus'),
     dataStatusLabel,
@@ -310,8 +321,13 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, setCurrentTab, openG
                   <div><dt>{t('checkedTime')}</dt><dd>{formatTime(dataSync.lastCheckedAt)}</dd></div>
                   <div><dt>{t('connection')}</dt><dd>{transportLabel}</dd></div>
                   <div><dt>{language === 'zh' ? '当前比赛' : 'Current fixtures'}</dt><dd>{countLabel}</dd></div>
-                  <div><dt>{t('modelStatus')}</dt><dd>{!currentUser ? t('dataLocked') : dataSync.recommendationReliable === false ? t('reference') : dataSync.recommendationReliable === true ? t('modelReady') : t('unknown')}</dd></div>
+                  <div><dt>{t('modelStatus')}</dt><dd>{modelStatus}</dd></div>
                 </dl>
+                {publication && <p className="app-status-age" role="status">{publication}</p>}
+                {risks.length > 0 && <details className="app-status-reasons">
+                  <summary>{language === 'zh' ? '模型仍待验证的原因' : 'Why the model needs further validation'}</summary>
+                  <ul>{risks.map(note => <li key={note}>{note}</li>)}</ul>
+                </details>}
               </div>}
             </div>
 
