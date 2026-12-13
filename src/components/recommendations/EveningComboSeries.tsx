@@ -20,7 +20,9 @@ export function EveningComboSeries({businessDate,size,now,onSelect}:{businessDat
   return()=>{controller.stop();document.removeEventListener('visibilitychange',wake);window.removeEventListener('focus',wake);};
  },[businessDate]);
  if(state.failed)return <p role="status">晚场组合暂时无法核验，请稍后重试。</p>;
- const series=state.data?.series.filter(s=>s.groups.some(g=>g.size===size));if(!series?.length)return null;
+ // The first render after midnight precedes the polling effect that clears the previous day.
+ if(state.data?.businessDate!==businessDate)return null;
+ const series=state.data.series.filter(s=>s.groups.some(g=>g.size===size));if(!series.length)return null;
  return <section aria-label="晚场组合" data-evening-combo-series className="league-stack" style={{marginBottom:'1.5rem'}}>
   <header><h2>晚场组合 · {size}串1</h2><p>新增组合单独保留，原冻结串关不变。均为低把握人工参考，共用场次的组合并不独立。</p></header>
   {series.map(s=><section key={s.key} data-combo-series-key={s.key}>

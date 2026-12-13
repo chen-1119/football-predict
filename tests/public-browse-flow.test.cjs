@@ -243,6 +243,52 @@ test('guest tabs stay on the match, retain the access target and link to each cl
  u.unmount();
 });
 
+test('review navigation restores history and ledger together while local edits preserve input focus',()=>{
+ let search='tab=two&historyDay=2024-03-01&date=2024-02-27',cursor,dirty;
+ const state=[],writes=[];
+ const hooks={useCallback:fn=>fn,useState(initial){
+  const i=cursor++;
+  if(!(i in state))state[i]=initial;
+  return [state[i],value=>{
+   const next=typeof value==='function'?value(state[i]):value;
+   if(next!==state[i]){dirty=true;state[i]=next;}
+  }];
+ }};
+ const imports={
+  react:hooks,'react/jsx-runtime':require('react/jsx-runtime'),
+  'react-router-dom':{useSearchParams:()=>[new URLSearchParams(search),(next,options)=>{
+   assert.equal(options.replace,true);writes.push(next.toString());
+  }]},
+  '../services/reviewRoute':reviewRoute,'../context/AppContextCore':{useApp:()=>({language:'zh'})},
+  '../components/recommendations/RecommendationCenter':{RecommendationCenter:()=>null},
+  './LegacyHitAndWin':{HitAndWin:()=>null},
+ };
+ const {HitAndWin}=compile('../src/pages/HitAndWin.tsx',id=>imports[id]);
+ function draw(){
+  for(let attempt=0;attempt<4;attempt++){
+   cursor=0;dirty=false;
+   const panel=HitAndWin({onSelectMatch(){}}).props.children[0];
+   if(!dirty)return panel;
+  }
+  assert.fail('route updates must settle');
+ }
+ const initial=draw(),local={...initial.props.initialReview,q:'City',page:2};
+ initial.props.onReviewChange(local);
+ assert.equal(draw().key,initial.key);
+ search=writes[0];
+ const edited=draw();
+ assert.equal(edited.key,initial.key);assert.deepEqual({...edited.props.initialReview},local);
+ search='tab=three&historyDay=2024-02-29&date=2024-02-25';
+ const linked=draw();
+ assert.notEqual(linked.key,edited.key);
+ const view=linked.props.initialReview;
+ assert.deepEqual([view.kind,view.historyDay,view.date,view.q,view.page],['three','2024-02-29','2024-02-25','',1]);
+ linked.props.onReviewChange(view);
+ assert.equal(writes.length,1);
+ search=writes[0];
+ const back=draw();
+ assert.notEqual(back.key,linked.key);assert.deepEqual({...back.props.initialReview},local);
+});
 test('review publication days use the Beijing cutoff and keep legacy ledger filters independent',()=>{
  const now=Date.parse('2026-12-12T16:00:00Z');
  const params=new URLSearchParams('tab=two&historyDay=2026-12-12&date=2026-12-10&page=2&market=MIXED&state=WON&q=City&version='+'a'.repeat(64));
