@@ -12,4 +12,17 @@ async function acquireResearchAppendLock(client,{independentOfficial=false}={}) 
   await client.query(command,[PROJECTION_KEY]);
   await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[APPEND_KEY]);
 }
-module.exports={PROJECTION_KEY,APPEND_KEY,acquireResearchAppendLock};
+// Probe in one autocommit statement. The locks end before the broker runs.
+// This avoids consuming a first-write journal when a projection is already busy.
+// It cannot reserve the next transaction. The broker still takes both real locks.
+async function canStartReportArchive(pool) {
+  const result = await pool.query(
+    `SELECT CASE WHEN pg_try_advisory_xact_lock_shared(hashtext($1))
+       THEN pg_try_advisory_xact_lock(hashtext($2)) ELSE FALSE END AS ready`,
+    [PROJECTION_KEY, APPEND_KEY]);
+  if (result?.rows?.length !== 1 || typeof result.rows[0]?.ready !== 'boolean') {
+    throw Error('REPORT_ARCHIVE_LOCK_OBSERVATION_INVALID');
+  }
+  return result.rows[0].ready;
+}
+module.exports={PROJECTION_KEY,APPEND_KEY,acquireResearchAppendLock,canStartReportArchive};

@@ -2,7 +2,7 @@
 // Requires an isolated PostgreSQL cluster. Synthetic fixtures only. The CLI
 // accepts only an explicit loopback recommendation_test database.
 const a=require('node:assert/strict'),{createHash}=require('node:crypto');
-const {acquireResearchAppendLock,PROJECTION_KEY,APPEND_KEY}=require('../server/researchAppendLock.cjs');
+const {acquireResearchAppendLock,canStartReportArchive,PROJECTION_KEY,APPEND_KEY}=require('../server/researchAppendLock.cjs');
 const {createResearchReportStore}=require('../server/researchReportStore.cjs');
 const sha=s=>createHash('sha256').update(s).digest('hex');
 async function verify(pool){
@@ -20,6 +20,7 @@ async function verify(pool){
   reader=await pool.connect();await reader.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
   await reader.query('SELECT pg_advisory_xact_lock_shared(hashtext($1))',[PROJECTION_KEY]);
   a.equal(Number((await reader.query('SELECT count(*) AS n FROM '+schema+'.private_model_artifacts')).rows[0].n),0);
+  a.equal(await canStartReportArchive(pool),true);
   const raw=report('morning-1100-review-and-early'),saved=await store.archive(raw,sha(raw));
   a.equal(saved.commitAcknowledged,true);a.equal(saved.originalJson,raw.toString());a.equal(await counts(),1);
   a.equal(Number((await reader.query('SELECT count(*) AS n FROM '+schema+'.private_model_artifacts')).rows[0].n),0);
@@ -38,17 +39,22 @@ async function verify(pool){
   let queuedSeen=false;
   for(let i=0;i<100;i++){if((await pool.query('SELECT 1 FROM pg_locks WHERE pid=$1 AND locktype=\'advisory\' AND NOT granted',[waiterPid])).rowCount){queuedSeen=true;break;}await new Promise(r=>setTimeout(r,10));}
   a.equal(queuedSeen,true);
+  a.equal(await canStartReportArchive(pool),false);
   const queuedRaw=report('weekday-2000-selected-two');await a.rejects(store.archive(queuedRaw,sha(queuedRaw)),{code:'55P03'});a.equal(await counts(),1);
   await reader.query('ROLLBACK');reader.release();reader=null;await queued;await waiter.query('ROLLBACK');waiter.release();waiter=null;
   checks.push('queued-native-exclusive-writer-not-bypassed-and-refused-append-writes-zero');
   holder=await pool.connect();await holder.query('BEGIN');await holder.query('SELECT pg_advisory_xact_lock(hashtext($1))',[PROJECTION_KEY]);
+  a.equal(await canStartReportArchive(pool),false);
   const raw2=report('weekday-2000-selected-two');await a.rejects(store.archive(raw2,sha(raw2)),{code:'55P03'});a.equal(await counts(),1);
   checks.push('native-projection-exclusive-still-refuses-with-original-2s-limit');
   await holder.query('ROLLBACK');holder.release();holder=null;
   holder=await pool.connect();await holder.query('BEGIN');await holder.query('SELECT pg_advisory_xact_lock(hashtext($1))',[APPEND_KEY]);
+  a.equal(await canStartReportArchive(pool),false);
   await a.rejects(store.archive(raw2,sha(raw2)),{code:'55P03'});a.equal(await counts(),1);
   await holder.query('ROLLBACK');holder.release();holder=null;
   checks.push('independent-append-writer-serialized-and-no-partial-insert');
+  a.equal(await canStartReportArchive(pool),true);
+  checks.push('archive-admission-respects-queued-writers-and-releases-both-probe-locks');
   const different=Buffer.from(raw2.toString().replace('Synthetic append concurrency','Different immutable report'));
   holder=await pool.connect();await holder.query('BEGIN');await holder.query('SELECT pg_advisory_xact_lock(hashtext($1))',[APPEND_KEY]);
   const competing=Promise.allSettled([store.archive(raw2,sha(raw2)),store.archive(different,sha(different))]);

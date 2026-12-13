@@ -9,7 +9,7 @@ const token = 't'.repeat(43), id = '11111111-1111-4111-8111-111111111111';
 const csrf = crypto.createHmac('sha256', options.csrfSecret).update('session:' + token).digest('base64url');
 const body = { version: 'research-broker-request-v1', action: 'archive-read', businessDate: '2026-10-14', reportKind: 'weekday-2100-full', sha256: 'a'.repeat(64) };
 const url = new URL('/api/operator/research/report-read', options.origin);
-function fixture({ role = 'operator', missing = false, submit, timeout = 8000 } = {}) {
+function fixture({ role = 'operator', missing = false, submit, archivePool, timeout = 8000 } = {}) {
   let queries = 0, authChecks = 0, submissions = 0, revoked = false;
   const accounts = createAccounts({ pool: { async connect() { throw Error('unexpected account mutation transaction'); }, async query(sql) {
     queries++;
@@ -20,7 +20,7 @@ function fixture({ role = 'operator', missing = false, submit, timeout = 8000 } 
   } }, options });
   const handler = createResearchWriteHandler({ accounts: { async authorizeMutation(...args) {
     authChecks++; return accounts.authorizeMutation(...args);
-  } }, bodyTimeoutMs: timeout, submit: submit === null ? undefined : async raw => {
+  } }, archivePool, bodyTimeoutMs: timeout, submit: submit === null ? undefined : async raw => {
     submissions++; return submit ? submit(raw) : { state: 'not-observed', verified: false, retryWriteAutomatically: false };
   } });
   const req = (extra = {}) => Object.assign(Readable.from([Buffer.from(JSON.stringify(body))]), { method: 'POST', headers: {
@@ -95,4 +95,76 @@ test('unknown submit outcomes hide internal errors and forbid write retry', asyn
 test('streamed oversize and byte decoding failures reject before submission', async () => {
   await assert.rejects(readResearchRequestBody(Readable.from([Buffer.alloc(1025)]), { maxBytes: 1024 }), { code: 'RESEARCH_REQUEST_BOUND' });
   await assert.rejects(readResearchRequestBody(Readable.from(['already converted text'])), { code: 'RESEARCH_BODY_ENCODING' });
+});
+
+const archiveUrl = new URL('/api/operator/research/report', options.origin);
+const attempt = '0123456789abcdef'.repeat(2);
+const digest = raw => crypto.createHash('sha256').update(raw).digest('hex');
+const json = JSON.stringify({ version: 'cloud-research-report-v1', reportKind: body.reportKind,
+  businessDate: body.businessDate, generatedAt: '2026-10-14T13:01:00.000Z', contents: { text: '核对原件' } });
+const original = Buffer.from(JSON.stringify({ version: body.version, action: 'archive', json, sha256: digest(json) }) + '\n');
+function archiveRequest(f, headers = { 'x-archive-attempt': attempt }) {
+  return Object.assign(Readable.from([original]), { method: 'POST', headers: f.req(headers).headers });
+}
+test('busy archive has no broker intent, binds the nonce and all request bytes, then requires a new request', async () => {
+  let available = false, probes = 0;
+  const f = fixture({ archivePool: { async query(sql, params) {
+    probes++;
+    assert.match(sql, /CASE WHEN pg_try_advisory_xact_lock_shared\(hashtext\(\$1\)\)\s+THEN pg_try_advisory_xact_lock\(hashtext\(\$2\)\) ELSE FALSE END AS ready/);
+    assert.deepEqual(params, ['football-postgres-projection-sync-v1','football-research-immutable-append-v1']);
+    return { rows: [{ ready: available }] };
+  } }, submit: raw => {
+    assert.deepEqual(raw, original);
+    return { ok: true, retryWriteAutomatically: false };
+  } });
+  const r = f.res();
+  await f.handler(archiveRequest(f), r, archiveUrl);
+  assert.equal(r.status, 409);
+  assert.deepEqual(r.body, { ok: false, error: 'REPORT_ARCHIVE_NOT_ADMITTED_BUSY',
+    admitted: false, submitted: false, attempt, key: 'research-report-2026-10-14-weekday-2100-full',
+    requestSha256: digest(original), retryWriteAutomatically: false });
+  assert.equal(r.headers['Cache-Control'], 'private, no-store');
+  assert.equal(probes, 1);
+  assert.deepEqual(f.counts(), { queries: 4, authChecks: 2, submissions: 0 });
+  available = true;
+  const next = f.res();
+  await f.handler(archiveRequest(f, {}), next, archiveUrl);
+  assert.equal(next.status, 200); assert.equal(f.counts().submissions, 1); assert.equal(probes, 2);
+});
+test('busy with a missing or invalid nonce never returns a usable not-admitted receipt', async () => {
+  const f = fixture({ archivePool: { query: async () => ({ rows: [{ ready: false }] }) } });
+  for (const headers of [{}, { 'x-archive-attempt': 'x'.repeat(32) }, { 'x-archive-attempt': [attempt] }]) {
+    const r = f.res();
+    await f.handler(archiveRequest(f, headers), r, archiveUrl);
+    assert.equal(r.status, 503); assert.equal(r.body.admitted, undefined);
+  }
+  assert.equal(f.counts().submissions, 0);
+});
+test('archive lock observation fails closed, including no pool and ambiguous replies', async () => {
+  for (const archivePool of [null, { query: async () => ({ rows: [] }) },
+    { query: async () => ({ rows: [{ ready: 'false' }] }) },
+    { query: async () => { throw Error('unknown failure'); } }]) {
+    const f = fixture({ archivePool }), r = f.res();
+    await f.handler(archiveRequest(f), r, archiveUrl);
+    assert.equal(r.status, 503); assert.equal(r.body.admitted, undefined);
+    assert.equal(f.counts().submissions, 0);
+  }
+});
+test('revocation while checking a lock prevents both submission and a reusable busy response', async () => {
+  for (const ready of [true, false]) {
+    const f = fixture({ archivePool: { query: async () => { f.revoke(); return { rows: [{ ready }] }; } } });
+    const r = f.res();
+    await f.handler(archiveRequest(f), r, archiveUrl);
+    assert.equal(r.status, 401); assert.equal(r.body.admitted, undefined);
+    assert.equal(f.counts().submissions, 0);
+  }
+});
+test('a lock conflict after admission remains a terminal broker outcome, with no re-submission', async () => {
+  const f = fixture({ archivePool: { query: async () => ({ rows: [{ ready: true }] }) },
+    submit: () => { throw Object.assign(Error('lock'), { code: '55P03' }); } });
+  const r = f.res();
+  await f.handler(archiveRequest(f), r, archiveUrl);
+  assert.equal(r.status, 503); assert.equal(r.body.admitted, undefined);
+  assert.equal(r.body.retryWriteAutomatically, false);
+  assert.equal(f.counts().submissions, 1);
 });
