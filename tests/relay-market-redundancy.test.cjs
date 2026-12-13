@@ -30,7 +30,7 @@ const trustRegistry = {
 const options = { trustRegistry, now, maxAgeMinutes: 20 };
 const endpoint = (method, signer, {
   offset = -60_000, role = method, page = null, cycle = "cycle-1",
-  withOdds = true, url, status = 200, omitHashes = false, twoPools = false,
+  withOdds = true, url, status = 200, omitHashes = false, twoPools = false, pagination = {},
 } = {}) => {
   url ||= {
     current: SPORTTERY_CURRENT_URL, calculator: SPORTTERY_CALCULATOR_URL,
@@ -41,6 +41,7 @@ const endpoint = (method, signer, {
   if (withOdds) row.oddsList = [{ poolCode: "HAD", h: "1.90", d: "3.30", a: "4.10" }];
   if (twoPools) row.oddsList.push({ poolCode: "HHAD", goalLine: "-1", h: "3.20", d: "3.45", a: "1.95" });
   const payload = { value: { matchInfoList: [{ subMatchList: [row] }] } };
+  if (method === "all") Object.assign(payload.value, { pageNo: page, prePage: "0" }, pagination);
   const sourceRequest = { url, method: "GET", page, role };
   const response = { httpStatus: status, rawSha256: sha256CollectorJson(payload), rawBytes: 123 };
   const requestedAt = at(offset - 500);
@@ -180,4 +181,106 @@ test("only a complete signed full history newer than the partial upload clears t
   assert.equal(restored(), false);
   pages.pop();
   assert.equal(restored(), false);
+});
+
+test("signed page continuity cannot hide a missing tail or conflicting total", () => {
+  const result = endpoint("result", full, { page: 1, role: "method:result" });
+  const all = (page, pagination) => endpoint("all", full, { page, role: "method:all", pagination });
+  const market = proof(full);
+  const restored = (...pages) => {
+    const file = status(full);
+    file.snapshot.endpoints.push(result, ...pages);
+    file.snapshot.summary = { pageDepth: 120 };
+    Object.assign(file.validation, {
+      lane: "full",
+      trust: { fullTrusted: true, archiveCoverageComplete: true },
+      historyLane: { stale: false, usableEndpoints: pages.length + 1, capturedAt: at(-60_000) },
+    });
+    return verifiedPagedRelayRestored(file, market, trustRegistry, Date.parse(at(-2 * 60_000)));
+  };
+  const first = all(1, { prePage: "1" });
+  const second = all(2, { prePage: 1 });
+  const last = all(3, { prePage: "0", totalPages: "3" });
+  assert.equal(restored(first, second, last), true);
+  assert.equal(restored(first, second), false, "truncated prefix still advertises a subsequent page");
+  assert.equal(restored(first), false, "the first page is not terminal");
+  assert.equal(restored(first, last), false, "missing middle page");
+  assert.equal(restored(first, all(2), last), false, "premature terminal marker");
+  assert.equal(restored(first, all(2, { prePage: null })), false, "terminal marker missing");
+  assert.equal(restored(first, all(2, { pageNo: 1 })), false, "signed page number mismatch");
+  assert.equal(restored(first, all(2, { totalPage: 2, pageCount: "2" })), true);
+  for (const field of ["totalPages", "totalPage", "pageCount", "pageTotal", "totalPageCount"]) {
+    assert.equal(restored(first, all(2, { [field]: 3 })), false, field);
+    assert.equal(restored(all(1, { prePage: 1, [field]: 3 }), all(2)), false, field);
+  }
+});
+
+
+// Exercise the server's real cache and single-flight functions with a controlled
+// clock. Only the expensive disk/database builders are replaced here.
+function healthCacheFixture() {
+  const server = require("node:fs").readFileSync(require.resolve("../server/index.cjs"), "utf8");
+  const section = (start, end) => {
+    const a = server.indexOf(start);
+    const b = server.indexOf(end, a + start.length);
+    assert.ok(a >= 0 && b > a);
+    return server.slice(a, b);
+  };
+  const { sourceHealthEvidenceCurrent, unavailableSourceHealth } = require("../server/collectorQuorumEvidence.cjs");
+  const state = { ms: Date.parse(now), reads: 0, fail: false, until: Date.parse(now) + 50 };
+  const context = {
+    Date: { now: () => state.ms }, nowIso: () => new Date(state.ms).toISOString(), process: { env: {} },
+    sourceHealthEvidenceCurrent, unavailableSourceHealth, state,
+    buildSourceHealth: async () => {
+      state.reads++;
+      if (state.fail) throw Error("disk unavailable");
+      const valid = state.ms <= state.until;
+      return {
+        ok: true, officialSourceSinglePoint: !valid, sources: [],
+        officialSourceRedundancy: {
+          mode: valid ? "multi-collector" : "single-collector",
+          validUntil: new Date(valid ? state.until : state.ms + 60_000).toISOString(),
+          trustedCollectorCount: valid ? 2 : 1,
+        },
+      };
+    },
+  };
+  const body = [
+    section("let sourceHealthCache = null;", "const relaySnapshotUploadQueue ="),
+    section("const getSourceHealth = async", "const compactFastResultIntegrityState ="),
+    "const buildPublicV1Health = async () => ({ sources: await getSourceHealth() });",
+    section("const getPublicV1Health = async", "const compactMetricSummary ="),
+    "({ getSourceHealth, getPublicV1Health })",
+  ].join("\n");
+  return { ...require("node:vm").runInNewContext(body, context), state };
+}
+
+test("the five-second public cache expires with the first signed endpoint and retains single flight", async () => {
+  const { getPublicV1Health, state } = healthCacheFixture();
+  const count = async () => (await getPublicV1Health()).sources.officialSourceRedundancy.trustedCollectorCount;
+  assert.deepEqual(await Promise.all([count(), count(), count()]), [2, 2, 2]);
+  state.ms = state.until;
+  assert.equal(await count(), 2);
+  assert.equal(state.reads, 1);
+  state.ms++;
+  assert.deepEqual(await Promise.all([count(), count(), count()]), [1, 1, 1]);
+  assert.equal(state.reads, 2);
+});
+
+test("a failed source refresh invalidates a previously redundant outer health cache", async () => {
+  const { getSourceHealth, getPublicV1Health, state } = healthCacheFixture();
+  assert.equal((await getPublicV1Health()).sources.officialSourceRedundancy.trustedCollectorCount, 2);
+  state.fail = true;
+  for (const value of [await getSourceHealth(), (await getPublicV1Health()).sources]) {
+    assert.equal(value.refreshFailed, true);
+    assert.equal(value.officialSourceSinglePoint, true);
+    assert.equal(value.officialSourceRedundancy.mode, "unknown");
+    assert.equal(value.officialSourceRedundancy.trustedCollectorCount, 0);
+    assert.equal(value.officialSourceRedundancy.collectorProof, "none");
+    assert.equal(value.officialSourceRedundancy.validUntil, null);
+  }
+  assert.equal(state.reads, 2);
+  state.fail = false;
+  state.ms += 5001;
+  assert.equal((await getPublicV1Health()).sources.officialSourceRedundancy.trustedCollectorCount, 1);
 });

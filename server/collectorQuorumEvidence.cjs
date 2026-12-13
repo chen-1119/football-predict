@@ -270,30 +270,46 @@ const sourceHealthEvidenceExpiryMs = (now, store, ...collectors) => Math.min(
   ...collectors.map((collector) => collector?.validUntilMs ?? Infinity),
 );
 
-// A rotated key in one runtime or one signing key registered under two names
-// cannot turn a single collector into two. Resolve even stored rows anew.
+// Only the verified physical lane pair participates in source health. The
+// recent evidence index is diagnostic and remains available to per-event audits.
 const independentMarketDomains = (collectors, trustRegistry) => {
   const fingerprints = new Set();
   const domains = new Set();
   for (const collector of collectors) {
-    if (!collector) continue;
-    for (const keyId of collector.keyIds || [collector.keyId]) {
-      const domain = collectorIndependenceDomain(trustRegistry, keyId);
-      if (!domain || domain !== collector.independenceDomain) continue;
-      const key = trustRegistry.keys.find((entry) => entry?.enabled !== false && entry?.keyId === keyId);
-      let fingerprint;
-      try {
-        fingerprint = publicKeyFingerprint(key.publicKeyPem);
-      } catch {
-        continue;
-      }
-      if (fingerprint !== key.fingerprint || fingerprints.has(fingerprint)) continue;
-      fingerprints.add(fingerprint);
-      domains.add(domain);
+    if (!collector?.keyId || !collector.sourceCycleId || !Number.isFinite(collector.validUntilMs)) continue;
+    const domain = collectorIndependenceDomain(trustRegistry, collector.keyId);
+    if (!domain || domain !== collector.independenceDomain || domains.has(domain)) continue;
+    const key = trustRegistry.keys.find((entry) => entry?.enabled !== false && entry?.keyId === collector.keyId);
+    let fingerprint;
+    try {
+      fingerprint = publicKeyFingerprint(key.publicKeyPem);
+    } catch {
+      continue;
     }
+    if (fingerprint !== key.fingerprint?.toLowerCase() || fingerprints.has(fingerprint)) continue;
+    fingerprints.add(fingerprint);
+    domains.add(domain);
   }
   return [...domains].sort();
 };
+
+const sourceHealthEvidenceCurrent = (health, nowMs) => {
+  const until = instantMs(health?.officialSourceRedundancy?.validUntil);
+  return until !== null && nowMs <= until && health.refreshFailed !== true;
+};
+
+// Never carry previous nested scores, domains or a 2/2 claim across a failed read.
+const unavailableSourceHealth = (checkedAt, reason = "source health refresh failed") => ({
+  ok: false, checkedAt, cached: false, refreshFailed: true,
+  officialSourceSinglePoint: true,
+  officialSourceRedundancy: {
+    status: "watch", mode: "unknown", officialSourceSinglePoint: true,
+    serverDirectAvailable: false, serverDirectProof: "none", trustedCollectorCount: 0,
+    requiredTrustedCollectors: 2, collectorProof: "none", collectorEvidenceScope: "none",
+    independenceDomains: [], validUntil: null, reason,
+  },
+  sourceScores: {}, sources: [], fallbackCoverage: null, warnings: [reason], errors: [reason],
+});
 
 // Only a newer, complete, signed archive can supersede an old partial-live
 // notice. The fast file and sync metadata cannot attest to paged coverage.
@@ -305,6 +321,7 @@ const verifiedPagedRelayRestored = ({ snapshot, validation }, collector, trustRe
   const pages = relayEntries(snapshot).filter((entry) => ["all", "result"].includes(relayMethod(entry)));
   if (pages.length !== history.usableEndpoints) return false;
   let resultPages = 0;
+  const allPageCount = pages.length - 1; // Exactly one result probe, checked below.
   const allPages = [];
   for (const entry of pages) {
     const method = relayMethod(entry);
@@ -330,6 +347,15 @@ const verifiedPagedRelayRestored = ({ snapshot, validation }, collector, trustRe
       const url = new URL(endpoint.url);
       if (url.origin !== SPORTTERY_BASE || url.pathname !== "/gateway/uniform/fb/getMatchDataPageListV1.qry"
         || url.searchParams.get("method") !== "all" || Number(url.searchParams.get("pageNo") || 1) !== page) return false;
+      // A contiguous prefix can still be truncated. The signed 'all' response
+      // advertises more pages with prePage=1 and terminates with prePage=0.
+      // The collector's configured pageDepth is only a cap, never a total.
+      const value = entry.payload.value;
+      const more = page === allPageCount ? 0 : 1;
+      if (![page, String(page)].includes(value.pageNo) || ![more, String(more)].includes(value.prePage)) return false;
+      for (const total of [value.totalPages, value.totalPage, value.pageCount, value.pageTotal, value.totalPageCount]) {
+        if (total != null && ![allPageCount, String(allPageCount)].includes(total)) return false;
+      }
       allPages.push(page);
     }
   }
@@ -562,6 +588,8 @@ module.exports = {
   indexCollectorEvidenceStore,
   independentMarketDomains,
   sourceHealthEvidenceExpiryMs,
+  sourceHealthEvidenceCurrent,
+  unavailableSourceHealth,
   verifiedPagedRelayRestored,
   verifiedRelayMarketCollector,
   mergeCollectorEvidenceStore,

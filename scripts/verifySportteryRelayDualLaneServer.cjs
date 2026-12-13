@@ -26,6 +26,11 @@ const {
   signCollectorCommitment,
 } = require("../src/services/collectorAttestation.cjs");
 
+const {
+  COLLECTOR_EVIDENCE_STORE_VERSION,
+  COLLECTOR_EVIDENCE_UPLOAD_VERSION,
+} = require("../server/collectorQuorumEvidence.cjs");
+
 const rootDir = path.resolve(__dirname, "..");
 const adminToken = `dual-lane-${crypto.randomBytes(12).toString("hex")}`;
 const checks = [];
@@ -66,7 +71,7 @@ const request = (baseUrl, method, pathname, body = null, authorized = true) => n
     res.on("end", () => {
       let payload = null;
       try { payload = raw ? JSON.parse(raw) : null; } catch { payload = null; }
-      resolve({ status: Number(res.statusCode || 0), body: payload, raw });
+      resolve({ status: Number(res.statusCode || 0), body: payload, raw, cacheControl: res.headers["cache-control"] });
     });
   });
   req.once("timeout", () => req.destroy(new Error(`request timeout: ${pathname}`)));
@@ -233,8 +238,8 @@ const signFastSnapshot = (value, signer) => {
   return value;
 };
 
-const signedOfficialEndpoint = ({ method, page = null, observedMs, cycleId, signer }) => {
-  const requestedAt = iso(observedMs - 250);
+const signedOfficialEndpoint = ({ method, page = null, observedMs, requestedMs = observedMs - 250, cycleId, signer }) => {
+  const requestedAt = iso(requestedMs);
   const receivedAt = iso(observedMs);
   const beijing = new Date(observedMs + 8 * 60 * 60 * 1000).toISOString();
   const updateDate = beijing.slice(0, 10);
@@ -281,6 +286,7 @@ const signedOfficialEndpoint = ({ method, page = null, observedMs, cycleId, sign
           }],
         },
       };
+  if (method === "all") Object.assign(payload.value, { pageNo: page, prePage: "0" });
   const url = {
     current: SPORTTERY_CURRENT_URL,
     calculator: SPORTTERY_CALCULATOR_URL,
@@ -415,7 +421,15 @@ const main = async () => {
     keyId: "dual-lane-archive-collector",
     independenceDomain: "dual-lane-archive-runtime",
   });
-  const registry = { ...collectorSigner.registry, keys: [...collectorSigner.registry.keys, ...archiveSigner.registry.keys] };
+  const rotatedArchiveSigner = createCollectorKeyPair({
+    keyId: "dual-lane-archive-collector-rotated",
+    independenceDomain: "dual-lane-archive-runtime",
+  });
+  const registry = {
+    ...collectorSigner.registry,
+    keys: [...collectorSigner.registry.keys, ...archiveSigner.registry.keys, ...rotatedArchiveSigner.registry.keys],
+  };
+  const evidencePath = path.join(storeDir, "sporttery-collector-evidence.json");
   await fsp.writeFile(collectorRegistryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
   const port = await allocatePort();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -446,7 +460,7 @@ const main = async () => {
         SPORTTERY_RELAY_FAST_LANE_SNAPSHOT: fastPath,
         SPORTTERY_COLLECTOR_TRUST_REGISTRY_PATH: collectorRegistryPath,
         SPORTTERY_RELAY_STATE_PATH: path.join(storeDir, "sporttery-relay-state.json"),
-        SPORTTERY_COLLECTOR_EVIDENCE_STORE_PATH: path.join(storeDir, "sporttery-collector-evidence.json"),
+        SPORTTERY_COLLECTOR_EVIDENCE_STORE_PATH: evidencePath,
         SOURCE_MIN_CURRENT_MATCHES: "1",
         SPORTTERY_RELAY_MIN_TRUSTED_ROWS: "4",
         SPORTTERY_RELAY_MIN_TRUSTED_ENDPOINTS: "2",
@@ -892,12 +906,13 @@ const main = async () => {
     // The active fast lane must not mask the independently signed full file.
     // A historical partial-live state alone cannot prove or disprove recovery.
     const partialAt = iso(Date.now() - 24 * 60 * 60_000);
-    const signedFull = (ageMs, unsignedMethod = null) => {
+    const signedFull = (ageMs, unsignedMethod = null, calculatorRequestedMs = undefined) => {
       const observedMs = Date.now() - ageMs;
       const cycleId = "full-handler-" + observedMs;
       const endpoints = ["current", "calculator", "result", "all"].map((method, index) => {
         const item = signedOfficialEndpoint({
           method, cycleId, signer: archiveSigner, observedMs: observedMs + index,
+          requestedMs: method === "calculator" ? calculatorRequestedMs : undefined,
           page: ["result", "all"].includes(method) ? 1 : null,
         });
         if (method === unsignedMethod) {
@@ -922,10 +937,11 @@ const main = async () => {
       }
     };
     const verifyCoverage = async (label, count, expectPartialWarning) => {
-      const { status, body } = await request(baseUrl, "GET", "/api/v1/source-health", null, false);
+      const { status, body, cacheControl } = await request(baseUrl, "GET", "/api/v1/source-health", null, false);
       const coverage = body?.officialSourceRedundancy;
       const partialWarning = body?.warnings?.some((warning) => warning.includes("trusted paged snapshot not restored"));
       check(label, status === 200
+        && cacheControl?.toLowerCase().split(",").some((directive) => directive.trim() === "no-store")
         && body?.sportteryRelaySnapshot?.currentSource === "fast-lane-file"
         && body?.sportteryRelaySnapshot?.collectorState?.lastUploadTrustLevel === "partial-live"
         && coverage?.requiredTrustedCollectors === 2
@@ -934,10 +950,12 @@ const main = async () => {
         && coverage?.officialSourceSinglePoint === (count === 1)
         && coverage?.mode === (count === 2 ? "multi-collector" : "single-collector")
         && coverage?.collectorSources?.fast === "dual-lane-server-test-runtime"
+        && !Object.hasOwn(coverage.collectorSources, "evidenceStore")
         && coverage?.collectorSources?.full === (count === 2 ? "dual-lane-archive-runtime" : null)
         && partialWarning === expectPartialWarning, {
-        status, coverage, partialWarning, state: body?.sportteryRelaySnapshot?.collectorState?.lastUploadTrustLevel,
+        status, cacheControl, coverage, partialWarning, state: body?.sportteryRelaySnapshot?.collectorState?.lastUploadTrustLevel,
       });
+      return coverage;
     };
 
     await upload("fast", watcherEligibleFastSnapshot(Date.now() - 1_000, collectorSigner));
@@ -947,6 +965,45 @@ const main = async () => {
     await verifyCoverage("independent full and fast files prove 2/2 and newer signed pages clear the old alert", 2, false);
     await upload("full", signedFull(20_000, "calculator"));
     await verifyCoverage("a missing calculator signature returns market redundancy to 1/2", 1, true);
+    // Reset the temporary store for each pair. Both rows must pass the real
+    // signature check, even when they cannot establish a second physical file.
+    const expiredRequestMs = Date.now() - 21 * 60_000;
+    for (const [index, { label, signer, cycleId, requestedMs }] of [
+      { label: "different keys in one domain", signer: rotatedArchiveSigner },
+      { label: "different collection cycles", cycleId: "archive-other-cycle" },
+      { label: "expired signed request with a fresh response", requestedMs: expiredRequestMs },
+      { label: "a complete fresh pair in the evidence store alone" },
+    ].entries()) {
+      await fsp.writeFile(evidencePath, JSON.stringify({ version: COLLECTOR_EVIDENCE_STORE_VERSION, rows: [] }), "utf8");
+      const observedMs = Date.now() - 5_000;
+      const endpoints = [
+        signedOfficialEndpoint({ method: "current", cycleId: "archive-cycle", observedMs, signer: archiveSigner }),
+        signedOfficialEndpoint({
+          method: "calculator", cycleId: cycleId || "archive-cycle", observedMs: observedMs + 10,
+          signer: signer || archiveSigner, requestedMs,
+        }),
+      ];
+      const { status, body } = await request(baseUrl, "POST", "/api/admin/sporttery-collector-evidence", {
+        version: COLLECTOR_EVIDENCE_UPLOAD_VERSION, endpoints,
+      });
+      check("diagnostic store accepts both signed rows for " + label, status === 200
+        && body?.stored === true && body.acceptedRows === 2 && body.storeRows === 2, { status, body });
+      await upload("full", signedFull(19_000 - index * 1_000, "calculator"));
+      const coverage = await verifyCoverage(label + " cannot restore the missing physical collector", 1, true);
+      const diagnostics = coverage.collectorEvidenceStore;
+      check("source health retains separate diagnostics for " + label,
+        diagnostics?.trustRegistryAvailable === true && diagnostics.recentRows === 2, { diagnostics });
+    }
+
+    await upload("full", signedFull(14_000));
+    await verifyCoverage("a newly verified second physical collector restores 2/2 with stored diagnostics", 2, false);
+
+    // Keep the response, file and signatures fresh. Only the calculator's
+    // signed request started outside the freshness window.
+    await fsp.writeFile(fullPath, JSON.stringify(signedFull(12_000, null, expiredRequestMs)), "utf8");
+    await upload("fast", watcherEligibleFastSnapshot(Date.now() - 500, collectorSigner));
+    await verifyCoverage("a late calculator response cannot refresh the full collector's expired request", 1, true);
+
     // Model a retained file aging out without admitting a stale admin upload.
     await fsp.writeFile(fullPath, JSON.stringify(signedFull(21 * 60_000)), "utf8");
     await upload("fast", watcherEligibleFastSnapshot(Date.now() - 250, collectorSigner));

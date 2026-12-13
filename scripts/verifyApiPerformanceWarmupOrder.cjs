@@ -368,6 +368,7 @@ const publicHealthBase = serverSource.slice(publicHealthBaseStart, publicHealthB
 check('public health uses TTL caching and one global singleflight with generation-safe commits', () => {
   assert.ok(serverSource.includes('const publicV1HealthCacheTtlMs ='));
   assert.ok(serverSource.includes('if (publicV1HealthInflight)'));
+  assert.ok(serverSource.includes('sourceHealthEvidenceCurrent(publicV1HealthCache.value.sources, now)'));
   assert.ok(serverSource.includes('publicV1HealthCache = { createdAt: Date.now(), value };'));
   assert.ok(serverSource.includes('serviceOk: false'));
 });
@@ -418,7 +419,9 @@ check('publication resolver waits for the configured primary projection identity
   assert.ok(resolverSource.includes('if (workerData.requirePostgresPair)'));
   assert.ok(resolverSource.includes('readPostgresPublicationIdentity(pool)'));
   assert.ok(resolverSource.includes('POSTGRES_PUBLICATION_IDENTITY_UNAVAILABLE'));
-  assert.ok(resolverSource.includes('sqliteIdentity: postgres.publication'));
+  assert.ok(resolverSource.includes('return resolveCommittedPostgresPublication({'));
+  assert.ok(resolverSource.includes('postgresIdentity: postgres.publication'));
+  assert.ok(!resolverSource.includes('sqliteIdentity: postgres.publication'));
   assert.ok(resolverSource.includes('await pool.end()'));
 });
 
