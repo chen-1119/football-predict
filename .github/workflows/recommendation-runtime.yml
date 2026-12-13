@@ -489,6 +489,8 @@ jobs:
         run: node --test tests/trained-current-history-heading.test.cjs
       - name: Final read-only readiness after pointer contention
         run: node --test tests/postgres-worker-readiness.test.cjs
+      - name: Verify holder continuity through a projection lock handoff
+        run: node --test tests/postgres-writer-handoff.test.cjs
       - name: Check projection row scans and independent lease validation
         run: node --test tests/postgres-projection-row-pass.test.cjs
       - name: Bounded PostgreSQL source assembly with real 512 MiB original bytes

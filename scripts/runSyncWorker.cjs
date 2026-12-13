@@ -1736,8 +1736,19 @@ const runRuntimeProjectionOrReuse = async (input = {}) => {
   // Native incremental sync itself verifies the generation identity, takes the
   // writer barrier and reuses an unchanged generation. Never invoke export.
   const run = input.run || runOptional;
-  return { ...await run(input.enabled === true && input.generationStep?.ok === true,
-    "postgres:sync", input.extraEnv || {}, input.options || {}), storage: "postgres" };
+  const step = input.generationStep, enabled = input.enabled === true && step?.ok === true;
+  // Only the normal worker's first projection follows this exact successful
+  // command. Slow publication has its own phase and fatal:false. Do not give
+  // a child more time than the command timer already permits.
+  const official = enabled && process.platform === "linux" && require.main === module
+    && process.argv.length === 3 && process.argv[2] === "--loop" && !input.run && !input.extraEnv
+    && step.command === npmCommand && step.args?.length === 2 && step.args[0] === "run"
+    && step.args[1] === "datastore:generation" && !step.phase && !step.skipped
+    && input.options?.fatal === undefined && input.options?.timeoutMs === commandTimeouts.sqlite;
+  const handoff = official ? process.pid + ":" + (Number(process.hrtime.bigint() / 1000000n)
+    + Math.floor(commandTimeouts.sqlite)) : "";
+  return { ...await run(enabled, "postgres:sync",
+    { ...input.extraEnv, FOOTBALL_OFFICIAL_PG_HANDOFF: handoff }, input.options || {}), storage: "postgres" };
 };
 const readRuntimeSourceCycleObservation = async (input = {}) => storageMode.postgresOnly
   ? require("./postgresWorkerReadProcess.cjs").readPostgresWorkerInChild("observation", {

@@ -216,6 +216,181 @@ async function readStoredStates(client, kind, ids, inventory) {
   return stored;
 }
 
+// Linux-only evidence for one already-blocked, official incremental writer.
+// Neither the worker environment marker nor a PID by itself grants a wait.
+function captureHandoffWitness(lockDir, owner, workerPid, timeout) {
+  const requireProof = value => { if (!value) throw timeout; };
+  const now = Date.now(), issued = Date.parse(owner?.acquiredAt);
+  requireProof(owner?.schemaVersion === 1 && owner.hostname === os.hostname()
+    && Number.isSafeInteger(owner.pid) && owner.pid > 1 && owner.pid !== process.pid
+    && typeof owner.token === "string" && /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/.test(owner.token)
+    && issued <= now && now - issued <= 30_000 && new Date(issued).toISOString() === owner.acquiredAt
+    && Object.keys(owner).sort().join(",") === "acquiredAt,hostname,pid,schemaVersion,token");
+  const expected = Buffer.from(JSON.stringify(owner, null, 2) + "\n");
+  const stamp = (file, directory, fd = null) => {
+    const s = fd === null ? fs.lstatSync(file, { bigint: true }) : fs.fstatSync(fd, { bigint: true });
+    requireProof(s.uid === BigInt(process.getuid()) && s.ino > 0n && (directory
+      ? s.isDirectory() : s.isFile() && s.nlink === 1n && s.size === BigInt(expected.length)));
+    return { inode: [s.dev, s.ino].join(":"), modified: s.mtimeNs,
+      version: [s.dev, s.ino, s.ctimeNs, s.mtimeNs].join(":") };
+  };
+  // quarantineExactPointerLock renames the *same* owner file before it
+  // moves the lock directory. A claim is still a held lock. Pin its exact
+  // name once observed. No restoration or second claim is a handoff.
+  let previous;
+  function evidence(race = null) {
+    const initial = stamp(lockDir, true);
+    const entries = fs.readdirSync(lockDir), name = entries[0];
+    const dir = stamp(lockDir, true);
+    requireProof(entries.length === 1 && initial.inode === dir.inode);
+    const claim = /^\.owner\.pointer-claim\.([1-9]\d*)\.([a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12})\.json$/.exec(name);
+    requireProof(name === "owner.json" || claim?.[1] === String(owner.pid));
+    if (race) requireProof(claim && race.dir.inode === dir.inode);
+    if (previous) requireProof(previous.dir.inode === dir.inode
+      && (previous.name === name || (previous.name === "owner.json" && claim)));
+    const ownerFile = path.join(lockDir, name);
+    let file;
+    try {
+      file = stamp(ownerFile, false);
+      for (const pinned of [previous?.file, race?.file]) {
+        if (pinned) requireProof(pinned.inode === file.inode && pinned.modified === file.modified);
+      }
+      if (previous?.name === name) requireProof(previous.dir.version === dir.version
+        && previous.file.version === file.version);
+      const fd = fs.openSync(ownerFile, fs.constants.O_RDONLY | fs.constants.O_NOFOLLOW);
+      try {
+        const bytes = Buffer.alloc(expected.length + 1);
+        const opened = stamp(ownerFile, false, fd);
+        requireProof(opened.inode === file.inode && opened.modified === file.modified
+          && fs.readSync(fd, bytes, 0, bytes.length, 0) === expected.length
+          && bytes.subarray(0, expected.length).equals(expected));
+      } finally { fs.closeSync(fd); }
+      // Check the owner path first. If a rename happened after opening, the
+      // inode remains readable but the canonical path now reports ENOENT.
+      const afterFile = stamp(ownerFile, false), afterDir = stamp(lockDir, true);
+      requireProof(file.version === afterFile.version && dir.inode === afterDir.inode);
+      if (!claim && afterDir.version !== dir.version) return evidence({ dir, file });
+      requireProof(dir.version === afterDir.version);
+      previous = { dir, file, name };
+    } catch (error) {
+      if (!claim && !race && error?.code === "ENOENT") return evidence({ dir, file });
+      throw error;
+    }
+  }
+  evidence();
+  function proc(pid) {
+    requireProof(Number.isSafeInteger(pid) && pid > 1);
+    const dir = "/proc/" + pid;
+    const raw = fs.readFileSync(dir + "/stat", "utf8");
+    const fields = raw.slice(raw.lastIndexOf(")") + 2).split(" ");
+    requireProof(raw.startsWith(pid + " (") && fields[0] !== "Z" && /^[1-9]\d*$/.test(fields[19])
+      && fs.statSync(dir).uid === process.getuid());
+    return { parent: Number(fields[1]), start: fields[19] };
+  }
+  function verifyNode(pid, file, flags) {
+    const dir = "/proc/" + pid;
+    const info = proc(pid);
+    requireProof(fs.readlinkSync(dir + "/exe") === process.execPath);
+    const cmd = fs.readFileSync(dir + "/cmdline", "utf8");
+    requireProof(flags.some(flag => cmd === [process.execPath, path.join(__dirname, file), flag, ""].join("\0")));
+    const after = proc(pid);
+    requireProof(after.parent === info.parent && after.start === info.start);
+    return { ...info, cmd };
+  }
+  const inspectCapture = () => verifyNode(owner.pid, "captureCandidateProspectiveDeadline.cjs",
+    ["--deadline-only", "--benchmark-only"]);
+  const capture = inspectCapture();
+  const worker = verifyNode(workerPid, "runSyncWorker.cjs", ["--loop"]);
+  requireProof(capture.parent === workerPid);
+  // The writer is launched by npm, sometimes through a shell. The capture
+  // is a direct child of the very same worker.
+  function sameWorker() {
+    let pid = process.ppid;
+    for (let depth = 0; depth < 4 && pid !== workerPid; ++depth) pid = proc(pid).parent;
+    requireProof(pid === workerPid && verifyNode(workerPid, "runSyncWorker.cjs", ["--loop"]).start === worker.start);
+  }
+  function checkCapture() {
+    sameWorker();
+    const current = inspectCapture();
+    requireProof(current.parent === workerPid && current.start === capture.start && current.cmd === capture.cmd);
+  }
+  checkCapture();
+  evidence();
+  return {
+    sameWorker,
+    stillHeld() {
+      if (!fs.lstatSync(lockDir, { throwIfNoEntry: false })) return false;
+      try {
+        checkCapture();
+        evidence();
+      } catch (error) {
+        // The owner may remove its directory between the two observations.
+        if (error?.code !== "ENOENT" || fs.lstatSync(lockDir, { throwIfNoEntry: false })) throw error;
+        return false;
+      }
+      return true;
+    },
+  };
+}
+
+// Called only after the unmodified 10s lock acquisition failed, never after
+// lock acquisition, a CAS failure, a SQL error or an uncertain COMMIT.
+async function waitForCaptureHandoff({ timeout, lockDir, client, fingerprint, lease, assertUnchanged }) {
+  const now = () => Number(process.hrtime.bigint() / 1000000n);
+  const started = now(), expires = Date.parse(lease.expiresAt);
+  const marker = /^([1-9]\d{0,9}):([1-9]\d{0,14})$/.exec(process.env.FOOTBALL_OFFICIAL_PG_HANDOFF || "");
+  const script = path.join(__dirname, "syncPostgresProjection.cjs");
+  if (!marker || process.platform !== "linux" || require.main?.filename !== script
+    || process.argv.length !== 3 || process.argv[1] !== script || process.argv[2] !== "--mode=incremental"
+    || process.execArgv.join(" ") !== "--max-old-space-size=2304 --expose-gc"
+    || !(timeout instanceof require("../server/dataGenerationStore.cjs").DataGenerationError)
+    || timeout.code !== "POINTER_LOCK_TIMEOUT" || timeout.details?.lockDir !== lockDir
+    || timeout.details?.timeoutMs !== 10_000) throw timeout;
+
+  // Reserve time for COMMIT. Use one monotonic budget including this proof
+  // query. The client's query timeout and idle pool timeout are unrelated.
+  let until = Math.min(started + 12_000, Number(marker[2]) - 3_000);
+  const checkTime = () => {
+    if (now() >= until || !(Date.now() + 3_000 < expires)) throw timeout;
+  };
+  checkTime();
+  let witness;
+  try { witness = captureHandoffWitness(lockDir, timeout.details.owner, Number(marker[1]), timeout); }
+  catch { throw timeout; }
+  assertUnchanged();
+  if (now() + 1_000 >= until) throw timeout;
+  // The native, non-skipped transaction just inserted this run. Match its
+  // actual PostgreSQL backend, isolation and row xmin, not a prior receipt.
+  const { rows } = await client.query({
+    text: `SELECT run_id, pg_backend_pid() AS pid,
+      (SELECT setting FROM pg_settings WHERE name='idle_in_transaction_session_timeout' AND unit='ms') AS idle_ms
+      FROM football.projection_runs
+      WHERE source_fingerprint=$1 AND mode='incremental'
+        AND xmin::text = (pg_current_xact_id_if_assigned()::text::numeric % 4294967296)::text
+        AND current_setting('transaction_isolation')='serializable'
+        AND current_setting('transaction_read_only')='off'
+        AND current_setting('application_name')='football-projection-incremental'
+        AND coalesce(current_setting('transaction_timeout', true), '0')='0'
+      LIMIT 2`,
+    values: [fingerprint], query_timeout: 1_000,
+  });
+  const row = rows[0];
+  if (rows.length !== 1 || !Number.isSafeInteger(row.pid) || row.pid !== client.processID
+    || !/^pg-\d{13}-[a-f0-9]{12}$/.test(row.run_id)
+    || !/^(0|[1-9]\d*)$/.test(row.idle_ms) || !Number.isSafeInteger(Number(row.idle_ms))) throw timeout;
+  if (Number(row.idle_ms)) until = Math.min(until, started + Number(row.idle_ms) - 2_000);
+  try {
+    while (witness.stillHeld()) {
+      checkTime();
+      await new Promise(resolve => setTimeout(resolve, 40));
+    }
+    witness.sameWorker();
+  } catch { throw timeout; }
+  checkTime();
+  assertUnchanged();
+  return { checkTime, runId: row.run_id, waitMs: now() - started };
+}
+
 // Real immutable generation reader. No node:sqlite, SQLite database, or SQL
 // compatibility facade is used. Existing PG state is read under the writer's
 // SERIALIZABLE transaction/advisory lock; old states survive input retention.
@@ -249,6 +424,7 @@ function createPostgresGenerationSource(options = {}) {
   let closed = false, client = null, pointerLock = null, guard = null, syncMeta = null, referenceIntegrity = null, archiveRows = null;
   const scratch = new Set();
   const inventories = new Map();
+  let handoffStarted = false, handoffReceipt = null;
   const assertOpen = () => { if (closed) throw new Error("native projection source is closed"); };
   const assertUnchanged = () => {
     assertOpen();
@@ -442,13 +618,29 @@ function createPostgresGenerationSource(options = {}) {
     activeIds(table) { if (!inventories.has(table)) throw new Error("native active inventory has not completed"); return inventories.get(table); },
     hasPrivateAudit: () => false,
     beforeCommit() {
-      pointerLock = acquirePointerCommitLock({ lockDir: storePaths(storeDir).pointerLockDir });
+      const lockDir = storePaths(storeDir).pointerLockDir;
+      try { pointerLock = acquirePointerCommitLock({ lockDir }); }
+      catch (timeout) {
+        if (handoffStarted || pointerLock || !client || options.mode !== "incremental" || options.force !== false
+          || Object.keys(options).sort().join() !== "force,mode" || !inventories.has("prediction_snapshots")
+          || !process.env.FOOTBALL_OFFICIAL_PG_HANDOFF) throw timeout;
+        handoffStarted = true;
+        return waitForCaptureHandoff({ timeout, lockDir, client, fingerprint, lease, assertUnchanged }).then(proof => {
+          proof.checkTime();
+          pointerLock = acquirePointerCommitLock({ lockDir, timeoutMs: 0 });
+          assertUnchanged();
+          proof.checkTime();
+          handoffReceipt = { type: "projection-lock-handoff-acquired", runId: proof.runId, waitMs: proof.waitMs };
+        });
+      }
       assertUnchanged(); // Lock remains held through COMMIT or ROLLBACK.
     },
     close() {
       if (closed) return; closed = true;
       try { for (const resource of scratch) resource.close(); scratch.clear(); }
       finally { try { pointerLock?.release(); } finally { lease.release(); } }
+      // Diagnostic only. Success still requires a committed run and readback.
+      if (handoffReceipt) try { console.warn(JSON.stringify(handoffReceipt)); } catch { /* best effort */ }
     },
   };
 }
