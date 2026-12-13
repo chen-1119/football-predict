@@ -36,12 +36,25 @@ function supersedes(newer, older) {
     && overlaps(newer.event.awayTeamIdentities, older.event.awayTeamIdentities);
 }
 
+// Recompute from the immutable ledger, never the mutable match board.
+// The ledger has already canonicalized the line and verified the binding.
+function agreesWithPublishedPick(record, home, away, status) {
+  if (!["HAD", "HHAD"].includes(record.marketType) || !["1", "X", "2"].includes(record.tipCode)) return false;
+  if (typeof record.handicapLine !== "string" || !record.handicapLine.trim()) return false;
+  const handicap = Number(record.handicapLine);
+  if (!Number.isFinite(handicap) || (record.marketType === "HAD" && handicap !== 0)) return false;
+  const adjusted = home + handicap;
+  const outcome = adjusted > away ? "1" : adjusted < away ? "2" : "X";
+  return status === (record.tipCode === outcome ? "WON" : "LOST");
+}
+
 // Call only after resolving the original publication and its exact binding.
 // Keep compact observations, never a merged match or a reference to the archive.
 // A signed-off score correction must outrank every competing score regardless
 // of file order. An inconsistent settlement of the SAME score is never a fix.
 function createVerifiedSettlementIndex() {
   const entries = new Map();
+  const vetoed = new Set();
   function observe(match, prediction, publication) {
     const id = publication?.publicationId;
     const { scoreHome, scoreAway, resultProvenance: proof } = match;
@@ -53,6 +66,14 @@ function createVerifiedSettlementIndex() {
       || (proof?.sourceMatchId && canonicalSourceMatchId(proof.sourceMatchId) !== canonicalSourceMatchId(match.sourceMatchId || match.id))
       || (proof?.eventVersion && Date.parse(proof.eventVersion) !== Date.parse(eventVersionOf(match)))
       || (proof?.kickoffTime && Date.parse(proof.kickoffTime) !== Date.parse(match.kickoffTime))) return false;
+    // Discarding just the erroneous row could restore an earlier win after
+    // an official score correction. Veto the publication in every input order.
+    if (!agreesWithPublishedPick(publication, scoreHome, scoreAway, prediction.resultStatus)) {
+      vetoed.add(id);
+      entries.delete(id);
+      return false;
+    }
+    if (vetoed.has(id)) return false;
     if (!entries.has(id)) entries.set(id, []);
     entries.get(id).push({
       status: prediction.resultStatus, scoreHome, scoreAway, authority: officialRevision(match, id)
@@ -61,7 +82,7 @@ function createVerifiedSettlementIndex() {
   }
   function accepts(id, status, scoreHome, scoreAway) {
     const copies = entries.get(id);
-    if (!copies) return false;
+    if (vetoed.has(id) || !copies) return false;
     const sameScore = (x) => x.scoreHome === scoreHome && x.scoreAway === scoreAway;
     if (!copies.some(sameScore) || copies.some((x) => sameScore(x) && x.status !== status)) return false;
     return copies.every(sameScore) || copies.some((winner) => sameScore(winner)

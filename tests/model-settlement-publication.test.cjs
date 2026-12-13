@@ -251,3 +251,59 @@ test('only an audited later official correction supersedes an original settlemen
     }
   }
 });
+
+for (const [entry, read] of [
+  ['calibration store', (items, index) => storeFromRaw(items, index).verifiedRows],
+  ['strategy current/history', strategyFromRaw],
+]) {
+  // Explicit outcomes protect the locked HAD direction and the sign of the
+  // home handicap. The settlement code under test cannot supply the answers.
+  for (const [id, pool, tipCode, line, before, oldStatus, after, newStatus] of [
+    ['300', 'HAD', '1', 0, [2, 1], 'WON', [0, 1], 'LOST'],
+    ['301', 'HAD', '1', 0, [2, 1], 'WON', [1, 1], 'LOST'],
+    ['302', 'HAD', 'X', 0, [0, 1], 'LOST', [0, 0], 'WON'],
+    ['303', 'HAD', '2', 0, [0, 1], 'WON', [2, 1], 'LOST'],
+    ['304', 'HHAD', 'X', 1, [0, 1], 'WON', [0, 0], 'LOST'],
+    ['305', 'HHAD', '1', 1, [0, 1], 'LOST', [1, 1], 'WON'],
+    ['306', 'HHAD', 'X', -1, [1, 1], 'LOST', [2, 1], 'WON'],
+    ['307', 'HHAD', '2', -1, [2, 1], 'LOST', [1, 1], 'WON'],
+    ['308', 'HHAD', '1', -1, [3, 1], 'WON', [2, 1], 'LOST'],
+  ]) {
+    test(entry + ' checks corrected ' + pool + ' ' + tipCode + ' line ' + line + ' against the locked pick', () => {
+      const odds = { '1': 1.4, X: 3.2, '2': 5.2 }[tipCode];
+      const selection = formalBest({ pool, tipCode, line, odds, resultStatus: oldStatus });
+      const { matches: [original], publicationIndex } = publishFormalPredictions([
+        finishedMatch(id, ...before, [selection], { handicapLine: line }),
+      ]);
+      const [pick] = original.predictions;
+      const revision = (match, n) => ({
+        ...match, sourceCycleId: 'cycle-' + n, resultAuthorityObservedAt: '2026-07-12T05:0' + n + ':00.000Z',
+        resultSource: n === 1 ? 'sporttery:official-api' : 'sporttery:official-correction',
+        postMatchReview: {
+          finalScore: match.scoreHome + '-' + match.scoreAway,
+          settlement: {
+            version: 'recommendation-settlement-v1', publicationId: pick.publicationId,
+            publicationVerified: true, resultRevision: n,
+          },
+        },
+      });
+      const first = revision(original, 1);
+      const stale = revision(finishedMatch(id, ...after, [pick], { handicapLine: line }), 2);
+      const corrected = { ...stale, predictions: [{ ...pick, resultStatus: newStatus }] };
+      const unbound = { ...stale, predictions: [{ ...pick, publicationEvidence: {} }] };
+      const statuses = rows => Array.from(read(rows, publicationIndex), row => row.resultStatus);
+      assert.deepEqual(statuses([first]), [oldStatus]);
+      const noBoard = { ...stale, odds: null, handicapOdds: null };
+      for (const rows of [[stale], [first, stale], [stale, first], [first, stale, first],
+        [first, noBoard], [noBoard, first], [corrected, stale], [stale, corrected]]) {
+        assert.deepEqual(statuses(rows), [], 'a corrected score cannot keep the previous ' + oldStatus);
+      }
+      for (const rows of [[unbound, first], [first, unbound]]) {
+        assert.deepEqual(statuses(rows), [oldStatus], 'an unverified copy cannot veto the original');
+      }
+      for (const rows of [[corrected], [corrected, first], [first, corrected], [unbound, corrected], [corrected, unbound]]) {
+        assert.deepEqual(statuses(rows), [newStatus], 'the official revision must settle exactly once');
+      }
+    });
+  }
+}

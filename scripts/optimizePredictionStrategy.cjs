@@ -677,7 +677,6 @@ function predictionRows(matches, snapshots = [], options = {}) {
     if (prediction.resultStatus !== "WON" && prediction.resultStatus !== "LOST") return;
     const market = options.marketType || marketType(prediction);
     if (!ENABLED_MARKETS.has(market)) return;
-    if (!completeOfficialBoard(match, prediction)) return;
     const odds = oddsForPrediction(match, prediction, market);
     const officialHandicapLine = prediction.oddsPoolCode === "HHAD"
       ? (prediction.handicapLine ?? match?.handicapLine)
@@ -687,6 +686,8 @@ function predictionRows(matches, snapshots = [], options = {}) {
     if (requireVerifiedPublication && !publicationRecord) return;
     const sourceMatchId = matchKey(match);
     if (publicationRecord && !settlements.observe(match, prediction, publicationRecord)) return;
+    // A missing mutable board cannot erase a contradiction in a bound settlement.
+    if (!completeOfficialBoard(match, prediction)) return;
     const key = publicationRecord?.publicationId || [
       sourceMatchId || matchIdentity(match),
       market,
