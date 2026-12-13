@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useApp } from '../context/AppContextCore';
 import { buildApiUrl } from '../services/runtimeUrls';
+import { reviewFromArchive } from '../services/reviewRoute';
 import '../styles/public-browse.css';
 
 interface ArchiveFixture {
@@ -66,6 +67,7 @@ export default function PublicFixtureHistory() {
   const archive = result?.date === date ? result.archive : null;
   const issue = error?.date === date ? error : null;
   const selected = date || archive?.businessDate || '';
+  const reviewTarget = archive && reviewFromArchive(params, selected);
   const term = query.trim().normalize('NFKC').toLowerCase();
   const rows = archive?.matches.filter(row =>
     [row.matchNo, row.leagueName, row.homeTeamName, row.awayTeamName].some(value => value.normalize('NFKC').toLowerCase().includes(term)));
@@ -75,6 +77,9 @@ export default function PublicFixtureHistory() {
     </div><Link className="public-back" to="/fixtures">{zh ? '返回今日赛程' : 'Today’s fixtures'}</Link></header>
     <div>
       <div className="public-filters">
+        {reviewTarget && <Link className="public-back" to={reviewTarget}>
+          {zh ? '当日推荐复盘' : 'Review picks for this day'} →
+        </Link>}
         <label>{zh ? '选择竞彩日' : 'Match day'}<input type="date" value={selected} onChange={event => change('date', event.target.value)}/></label>
         {archive && archive.dates.length > 0 && <label>{zh ? '已收录日期' : 'Archived dates'}
           <select value={archive.dates.includes(selected) ? selected : ''} onChange={event => change('date', event.target.value)}>

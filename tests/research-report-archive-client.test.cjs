@@ -1,0 +1,193 @@
+'use strict';
+const assert = require('node:assert/strict');
+const test = require('node:test');
+const crypto = require('node:crypto');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const ts = require('typescript');
+const { createResearchWriteService, decodeRequest } = require('../server/researchWriteService.cjs');
+const store = require('../server/researchReportStore.cjs');
+const component = ts.transpileModule(fs.readFileSync(require.resolve('../src/components/ResearchEvidenceArchive.tsx'), 'utf8'),
+  { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
+const hash = text => crypto.createHash('sha256').update(text).digest('hex');
+function entry(businessDate = '2026-10-14', changes = {}) {
+  const json = JSON.stringify({ version: store.VERSION, businessDate, reportKind: store.KINDS[0],
+    generatedAt: '2026-10-14T02:30:00.000Z', contents: { text: '核对 原始字节' }, ...changes }, null, 2) + '\r\n';
+  const version = 'research-broker-request-v1', sha256 = hash(json);
+  return { request: ' ' + JSON.stringify({ version, action: 'archive', sha256, json }, null, 2) + '\n',
+    readRequest: JSON.stringify({ version, action: 'archive-read', sha256, businessDate, reportKind: store.KINDS[0] }) + '\n' };
+}
+
+// Exercise the real archive codec and store against isolated in-memory SQL rows only.
+function inMemoryService(rows) {
+  const pool = { async connect() {
+    let staged;
+    return { release() {}, async query(sql, args = []) {
+      if (sql.startsWith('BEGIN')) staged = new Map(rows);
+      else if (sql === 'COMMIT') { for (const [key, value] of staged) rows.set(key, value); }
+      else if (sql.includes('clock_timestamp')) return { rows: [{ now: new Date().toISOString() }] };
+      else if (sql.startsWith('INSERT')) {
+        const [artifact_key, artifact_version, generated_at, updated_at, payload_json, payload_sha256, payload_bytes] = args;
+        assert.equal(staged.has(artifact_key), false);
+        staged.set(artifact_key, { artifact_key, artifact_version, generated_at, updated_at, payload_json,
+          payload_sha256, payload_bytes, actual_bytes: Buffer.byteLength(payload_json) });
+      } else if (sql.includes('private_model_artifacts')) return { rows: [staged.get(args[0])].filter(Boolean) };
+      else assert.match(sql, /^(SET |SELECT pg_advisory|ROLLBACK)/);
+      return { rows: [] };
+    } };
+  } };
+  return createResearchWriteService({ pool, runExclusive: callback => callback() });
+}
+const flatten = node => Array.isArray(node) ? node.flatMap(flatten) : node && typeof node === 'object'
+  ? [node, ...flatten(node.props.children)] : [];
+const words = node => Array.isArray(node) ? node.map(words).join('') : node && typeof node === 'object'
+  ? words(node.props.children) : node == null || typeof node === 'boolean' ? '' : String(node);
+function mount({ markers = new Map(), rows = new Map(), role = 'operator', respond = (_, value) => value, locked = false } = {}) {
+  const calls = [], states = [], refs = [], service = inMemoryService(rows);
+  let index, tree, cancel;
+  const react = { useState(initial) {
+    const i = index++; if (!(i in states)) states[i] = initial;
+    return [states[i], v => { states[i] = typeof v === 'function' ? v(states[i]) : v; }];
+  }, useRef(initial) { return refs[index++] ??= { current: initial }; }, useEffect(f) { cancel = f(); } };
+  const jsx = (type, props) => ({ type, props });
+  const exports = {};
+  vm.runInNewContext(component, { exports, require: name => {
+    if (name === 'react') return react;
+    if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
+    if (name.endsWith('/researchEvidenceArchiveClient')) return {};
+    throw Error(name);
+  }, crypto: crypto.webcrypto, TextEncoder, TextDecoder, AbortController, AbortSignal,
+  localStorage: { getItem: key => markers.get(key) ?? null, setItem: (k, v) => markers.set(k, v) },
+  navigator: { locks: { request: (key, options, callback) => callback(locked ? null : { name: key }) } },
+  fetch: async (url, init) => {
+    calls.push({ url, ...init });
+    assert.equal(init.mode, 'same-origin'); assert.equal(init.credentials, 'same-origin');
+    assert.equal(init.redirect, 'error'); assert.equal(init.cache, 'no-store');
+    let value;
+    if (url === '/api/account/me') {
+      assert.equal(init.method, 'GET');
+      value = { ok: true, user: { id: 'u', role, status: 'active' }, csrfToken: 'x'.repeat(43),
+        sessionExpiresAt: new Date(Date.now() + 600000).toISOString() };
+    } else {
+      assert.equal(init.method, 'POST'); assert.equal(init.headers['x-csrf-token'], 'x'.repeat(43));
+      const raw = Buffer.from(init.body), { action } = decodeRequest(raw);
+      assert.ok(['archive', 'archive-read'].includes(action));
+      assert.equal(url, '/api/operator/research/' + (action === 'archive' ? 'report' : 'report-read'));
+      value = { ok: true, ...await service.execute(raw) };
+    }
+    const output = await respond(url, value, calls.length);
+    return output instanceof Response ? output : Response.json(output);
+  } });
+  function render() { index = 0; tree = exports.ResearchReportArchive({ userId: 'u' }); }
+  const find = predicate => flatten(tree).find(predicate);
+  const button = name => find(node => node.type === 'button' && words(node) === name);
+  const confirm = () => { find(n => n.props.type === 'checkbox').props.onChange({ target: { checked: true } }); render(); };
+  async function click(name, twice) {
+    const current = button(name);
+    assert.equal(current?.props.disabled, false);
+    current.props.onClick();
+    if (twice) current.props.onClick();
+    for (let i = 0; i < 1000; i++) {
+      render();
+      if (!find(n => n.props.id === 'research-report-file').props.disabled) return;
+      await new Promise(resolve => setTimeout(resolve, 1));
+    }
+    assert.fail('UI did not finish');
+  }
+  render();
+  return { calls, markers, rows, button, confirm, cancel: () => cancel(), text: () => words(tree),
+    posts: () => calls.filter(c => c.method === 'POST').map(c => c.body),
+    async preview(text, file = false) {
+      const data = Buffer.from(text);
+      const target = file ? { files: [{ size: data.length, arrayBuffer: async () => Uint8Array.from(data).buffer }] } : { value: text };
+      find(n => n.props.id === (file ? 'research-report-file' : 'research-report-text')).props.onChange({ target });
+      render(); await click('本地核对并预览报告');
+    },
+    read: () => click('仅独立读回报告'),
+    submit: (twice = false) => { confirm(); return click('核对后仅归档报告', twice); } };
+}
+
+test('file preview binds all bytes, keeps both original requests and submits at most once per slot', async () => {
+  const entries = [entry(), entry('2026-10-15')], data = JSON.stringify({ entries });
+  const ui = mount({ role: 'admin' });
+  await ui.preview(data, true);
+  assert.equal(ui.calls.length, 0); assert.equal(ui.button('核对后仅归档报告').props.disabled, true);
+  for (const { request } of entries) {
+    const { json, sha256 } = JSON.parse(request);
+    assert.ok(ui.text().includes(sha256)); assert.ok(ui.text().includes(Buffer.byteLength(json) + ' 字节'));
+    assert.ok(ui.text().includes(JSON.parse(json).businessDate)); assert.ok(ui.text().includes(store.KINDS[0]));
+  }
+  await ui.submit(true);
+  assert.equal(ui.calls.length, 12); assert.equal(ui.rows.size, 2);
+  assert.deepEqual(ui.posts(), entries.flatMap(e => [e.readRequest, e.request, e.readRequest]));
+  assert.equal(ui.text().match(/归档及读回已核对/g).length, 2);
+  assert.deepEqual([...ui.markers.values()], ['read-only', 'read-only']);
+  const fresh = mount({ rows: ui.rows });
+  await fresh.preview(data); await fresh.submit();
+  assert.deepEqual(fresh.posts(), entries.map(e => e.readRequest));
+  assert.equal(fresh.text().match(/原件已核对/g).length, 2);
+});
+
+test('independent read does not write even when no entry was observed', async () => {
+  const ui = mount(), e = entry();
+  await ui.preview(JSON.stringify({ entries: [e] })); await ui.read();
+  assert.deepEqual(ui.posts(), [e.readRequest]); assert.match(ui.text(), /当前未查到/);
+  assert.equal(ui.markers.size, 0); assert.equal(ui.rows.size, 0);
+});
+
+test('rejects altered identities, actions, digests, duplicate slots, excess size and incomplete inputs locally', async () => {
+  const e = entry();
+  const bad = (part, fields) => ({ ...e, [part]: JSON.stringify({ ...JSON.parse(e[part]), ...fields }) });
+  for (const entries of [[], [e, e], [e, entry('2026-10-15'), entry('2026-10-16')],
+    [{ ...e, request: JSON.parse(e.request) }], [{ ...e, request: e.request.slice(0, -3) }],
+    [{ ...e, request: ' '.repeat(1024 * 1024) + e.request }],
+    [entry('2026-02-31')], [entry('2026-10-14', { contents: { text: '字'.repeat(175000) } })],
+    [bad('request', { action: 'publish' })], [bad('readRequest', { action: 'archive' })],
+    [bad('readRequest', { reportKind: store.KINDS[1] })], [bad('readRequest', { businessDate: '2026-10-15' })],
+    [bad('request', { json: JSON.parse(e.request).json.trim() })], [e, bad('readRequest', { sha256: '0'.repeat(64) })]]) {
+    const ui = mount();
+    await ui.preview(JSON.stringify({ entries }));
+    assert.equal(ui.calls.length, 0); assert.equal(ui.button('仅独立读回报告'), undefined);
+    assert.equal(ui.button('核对后仅归档报告'), undefined);
+  }
+});
+
+test('a wrong session, a competing operation, a failed or ambiguous read stops before write', async () => {
+  const e = entry(), data = JSON.stringify({ entries: [e, entry('2026-10-15')] });
+  for (const options of [{ role: 'user' }, { locked: true },
+    ...[{ key: 'wrong' }, { ok: false }, { retryWriteAutomatically: true }, { sha256: '0'.repeat(64) }, { state: 'unknown' }]
+      .map(change => ({ respond: (_, value, n) => n === 2 ? { ...value, ...change } : value })),
+    ...[429, 503].map(status => ({ respond: (_, value, n) => n === 2 ? new Response('', { status }) : value })),
+    { respond: (_, value, n) => n === 3 ? { ...value, csrfToken: 'y'.repeat(43) } : value },
+    { respond: (_, value, n) => n === 3 ? { ...value, user: { ...value.user, id: 'someone-else' } } : value }]) {
+    const ui = mount(options); await ui.preview(data); await ui.submit();
+    assert.deepEqual(ui.posts(), options.role ? [] : [e.readRequest]); assert.equal(ui.rows.size, 0);
+    assert.match(ui.text(), /本批已停止/);
+  }
+});
+
+test('unknown acknowledgement or conflicting independent readback leaves this slot read-only after reload', async () => {
+  const e = entry(), data = JSON.stringify({ entries: [e, entry('2026-10-15')] });
+  for (const [at, change] of [[4, null], [4, { commitAcknowledged: false }], [6, { key: 'other' }],
+    [6, { originalJson: 'changed' }], [6, { bytes: 1 }], [6, { receivedAt: '2026-10-15T00:00:00.000Z' }],
+    [6, { published: true }], [6, { state: 'not-observed' }], [6, { sha256: '0'.repeat(64) }]]) {
+    const ui = mount({ respond(_, value, n) { if (n !== at) return value;
+      if (change === null) throw Error('lost reply');
+      return { ...value, ...change };
+    } });
+    await ui.preview(data); await ui.submit();
+    assert.deepEqual(ui.posts(), [e.readRequest, e.request, e.readRequest].slice(0, at / 2));
+    assert.equal(ui.rows.size, 1); assert.match(ui.text(), /本批已停止/); assert.doesNotMatch(ui.text(), /归档及读回已核对/);
+    const next = mount({ rows: ui.rows, markers: ui.markers });
+    await next.preview(JSON.stringify({ entries: [e] }));
+    assert.equal(next.button('核对后仅归档报告'), undefined);
+    await next.read(); assert.match(next.text(), /原件已核对/); assert.deepEqual(next.posts(), [e.readRequest]);
+  }
+});
+
+test('unmount after dispatch stops all follow-on operations without clearing the slot marker', async () => {
+  const e = entry(), ui = mount({ respond(_, value, n) { if (n === 4) ui.cancel(); return value; } });
+  await ui.preview(JSON.stringify({ entries: [e, entry('2026-10-15')] })); await ui.submit();
+  assert.deepEqual(ui.posts(), [e.readRequest, e.request]); assert.equal(ui.markers.size, 1);
+  assert.equal(ui.button('核对后仅归档报告'), undefined);
+});

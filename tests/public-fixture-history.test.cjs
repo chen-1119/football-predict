@@ -125,3 +125,34 @@ test('concurrent date reads share one native projection until the publication or
   await cached('a.2',load);await cached('b.2',load);assert.equal(calls,3);
   await assert.rejects(()=>cached('failed',()=>{throw Error('read')}));await cached('failed',load);assert.equal(calls,4);
 });
+
+test('the history projection accepts the native json column and retries failed reads on the same generation',async()=>{
+  const {readPublicFixtureHistoryRows}=require('../server/postgresProjectionStore.cjs');
+  const identity={mode:'active-generation',generationId:'native-history',manifestHash:'manifest',sourceCycleId:'cycle',committedAt:NOW};
+  const meta={data_publication_mode:identity.mode,data_generation_id:identity.generationId,manifest_hash:identity.manifestHash,
+    data_generation_source_cycle_id:identity.sourceCycleId,committed_at:identity.committedAt};
+  let calls=0;
+  const pool={async connect(){return {release(){},async query(sql){
+    if(sql.includes('WHERE key = ANY'))return {rows:Object.entries(meta).map(([key,value])=>({key,value}))};
+    if(sql.includes('football.match_snapshots')){
+      calls++;
+      if(calls===1) throw Error('fixture read interrupted');
+      // A bare jsonb_to_record(json) cannot resolve in PostgreSQL.
+      assert.match(sql,/json_to_record\(m\.payload::json\)/);
+      assert.match(sql,/m\.dataset = 'history'/);
+      return {rows:[{id:'17',sourceMatchId:'17',businessDate:'2026-07-01',homeTeamName:'A',awayTeamName:'B',
+        kickoffTime:'2026-07-01T19:20:00Z',status:'FINISHED',scoreHome:1,scoreAway:0}]};
+    }
+    return {rows:[]};
+  }}}};
+  const read=createArchiveReader(()=>readPublicFixtureHistoryRows(pool,identity),()=>({matches:[],incompleteDates:[]}));
+  const partial=await read('2026-07-01');
+  assert.equal(partial.sourceAvailable.native,false);
+  const recovered=await read('2026-07-01');
+  assert.equal(recovered.sourceAvailable.native,true);
+  assert.equal(recovered.matches.length,1);
+  assert.equal(recovered.matches[0].scoreHome,null);
+  assert.equal(recovered.matches[0].status,'PENDING_RESULT');
+  await read('2026-07-01');
+  assert.equal(calls,2);
+});

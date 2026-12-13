@@ -558,6 +558,7 @@ const readPostgresPublicReferenceEvidence = async (pool, options = {}) => {
   } catch { return { ok: false, reason: "evidence-store-unavailable" }; }
 };
 
+// The native payload column is json. Cast explicitly for jsonb projections too.
 // Expand each stored JSON object once. Only public fixture fields and the fields
 // required by the existing official-result validators leave the database.
 const cachePublicFixtureRows = require('./publicFixtureHistory.cjs').createNativeCache();
@@ -570,7 +571,7 @@ const readPublicFixtureHistoryRows = async (pool, publicationIdentity) => {
     return cachePublicFixtureRows(version, async () => {
       const result = await client.query(`
         SELECT r.* FROM football.match_snapshots AS m
-        CROSS JOIN LATERAL jsonb_to_record(m.payload) AS r(
+        CROSS JOIN LATERAL json_to_record(m.payload::json) AS r(
           id text, "sourceMatchId" text, "businessDate" text, "matchNo" text, "leagueName" text,
           "homeTeamName" text, "awayTeamName" text, "kickoffTime" text, "eventVersion" text,
           status text, "effectiveStatus" text, "scoreHome" jsonb, "scoreAway" jsonb,

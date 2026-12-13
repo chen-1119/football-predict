@@ -62,21 +62,24 @@ export function ReviewedComboLegs({combo,records,businessDate,edition}:{
  </div>;
 }
 interface HistoryPanelProps {
- selectedDay:string; onSelectDay:(day:string)=>void; coverage?:PublishedReviewCoverage;
+ selectedDay:string; managedDate?:boolean; onSelectDay:(day:string)=>void; coverage?:PublishedReviewCoverage;
  history?:Data; revisions?:ReviewedRevisions; loading:boolean; failed:boolean;
  now:number; tab:string; language:'zh'|'en'; retry:()=>void;
 }
-export function ReviewedHistoryPanel({selectedDay,onSelectDay,coverage,history,revisions,loading,failed,now,tab,language,retry}:HistoryPanelProps) {
+export function ReviewedHistoryPanel({selectedDay,managedDate,onSelectDay,coverage,history,revisions,loading,failed,now,tab,language,retry}:HistoryPanelProps) {
  const zh=language==='zh',today=new Date(now+8*3600000).toISOString().slice(0,10);
  const archive=history && history.businessDate<today && (!selectedDay || history.businessDate===selectedDay) ? history : undefined;
  const day=selectedDay || archive?.businessDate || '';
+ // The shared day summary already explains a confirmed absence of manual picks.
+ if(managedDate && tab==='single' && !archive && !failed && !loading && coverage?.complete
+   && !coverage.tracks.manual.days.some(row=>row.businessDate===day && row.publishedRecords>0))return null;
  const days=new Set(coverage?.tracks.manual.days.filter(row=>row.businessDate<today && row.publishedRecords>0).map(row=>row.businessDate));
  if(day)days.add(day);
  return <section className="rc-paper" aria-label={zh?'历史人工推荐':'Editorial pick history'}>
   <header><h2>{zh?'历史人工推荐':'Editorial pick history'}</h2>
-   <label>{zh?'查看竞彩日':'Match day'} <select aria-label={zh?'历史推荐竞彩日':'Publication match day'} value={day} onChange={e=>onSelectDay(e.target.value)}>
+   {managedDate?<small>{day}</small>:<label>{zh?'查看竞彩日':'Match day'} <select aria-label={zh?'历史推荐竞彩日':'Publication match day'} value={day} onChange={e=>onSelectDay(e.target.value)}>
     <option value="">{zh?'最近发布日':'Latest published day'}</option>
-    {[...days].sort().reverse().map(d=><option key={d} value={d}>{d}</option>)}</select></label>
+    {[...days].sort().reverse().map(d=><option key={d} value={d}>{d}</option>)}</select></label>}
   </header>
   {loading&&!archive?<p role="status">{zh?'正在读取已发布推荐…':'Loading published picks…'}</p>
    :failed&&!archive?<p role="alert">{zh?'历史推荐读取失败。':'Could not load the publication history.'} <button type="button" onClick={retry}>{zh?'重试':'Retry'}</button></p>

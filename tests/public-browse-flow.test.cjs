@@ -1,6 +1,7 @@
 'use strict';
 const{test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript');
 const compile=(file,req,globals={})=>{const module={exports:{}};vm.runInNewContext(ts.transpileModule(fs.readFileSync(require.resolve(file),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,{module,exports:module.exports,require:req,URL,URLSearchParams,Date,Intl,AbortController,setTimeout,clearTimeout,...globals});return module.exports;};
+const reviewRoute=compile('../src/services/reviewRoute.ts',require);
 const words=n=>n==null||typeof n==='boolean'?'':Array.isArray(n)?n.map(words).join(''):typeof n==='object'?words(n.props?.children):String(n);
 const nodes=(n,p)=>n&&typeof n==='object'?(Array.isArray(n)?n.flatMap(v=>nodes(v,p)):[...(p(n)?[n]:[]),...nodes(n.props?.children,p)]):[];
 const fixtures=[{id:'sporttery_a',sourceMatchId:'a',matchNo:'周二001',businessDate:'2026-09-22',homeTeamName:'阿森纳',homeTeamNameEn:'Arsenal',awayTeamName:'切尔西',leagueName:'英超',status:'SCHEDULED',kickoffTime:'2026-09-22T12:00:00Z',odds:{home:1.8,draw:3.2,away:null},oddsSource:'500-sp',sourceUpdatedAt:'2026-09-22T05:55:00Z',quoteStatus:'missing'},{id:'sporttery_b',sourceMatchId:'b',matchNo:'周三002',businessDate:'2026-09-23',homeTeamName:'乌迪内斯',awayTeamName:'博洛尼亚',leagueName:'意甲',status:'SCHEDULED',kickoffTime:'2026-09-23T12:00:00Z',odds:{home:2.1,draw:null,away:3.3},quoteStatus:'missing'},{id:'sporttery_c',sourceMatchId:'c',matchNo:'周三003',businessDate:'2026-09-23',homeTeamName:'马德里竞技',awayTeamName:'塞维利亚',leagueName:'西甲',status:'SCHEDULED',kickoffTime:'2026-09-23T13:00:00Z',odds:{home:1.9,draw:3.2,away:4.1},sourceUpdatedAt:null,quoteStatus:'unverified'}];
@@ -13,14 +14,17 @@ async function harness({data=overview(),failure=false,matchId,route={pathname:'/
  const flush=async()=>{await new Promise(setImmediate);};
  const polling=compile('../src/services/pollingController.ts',require,{setTimeout:setTimer,clearTimeout:clearTimer});
  const accountApi=compile('../src/services/accountApi.ts',id=>id==='./runtimeUrls'?{buildApiUrl:p=>p}:require(id));
- const mod=compile('../src/pages/PublicBrowse.tsx',id=>{
+ const archivePage=route.pathname==='/fixtures/history';
+ const mod=compile(archivePage?'../src/pages/PublicFixtureHistory.tsx':'../src/pages/PublicBrowse.tsx',id=>{
+ if(id.endsWith('/reviewRoute'))return reviewRoute;
  if(id==='react')return{useState:initial=>{const n=cursor++;if(!(n in cells))cells[n]=typeof initial==='function'?initial():initial;return[cells[n],v=>{cells[n]=typeof v==='function'?v(cells[n]):v;}];},useRef:initial=>{const n=cursor++;if(!(n in cells))cells[n]={current:initial};return cells[n];},useEffect:(fn,deps)=>{const n=cursor++,old=cells[n];if(!old||deps.some((value,i)=>value!==old.deps[i])){cells[n]={deps,cleanup:old?.cleanup};effects.push(()=>{cells[n].cleanup?.();cells[n].cleanup=fn();});}}};
  if(id==='react/jsx-runtime')return{jsx:(type,props)=>({type,props}),jsxs:(type,props)=>({type,props}),Fragment:'fragment'};
  if(id==='react-router-dom')return{Link:'a',useLocation:()=>({...route,search}),useParams:()=>({matchId:requestedId}),useSearchParams:()=>[new URLSearchParams(search),(next)=>{search='?'+next.toString();}]};
  if(id.endsWith('/MatchTaskTabs'))return compile('../src/components/MatchTaskTabs.tsx',name=>name.endsWith('.css')?{}:require(name),{document});
  if(id==='lucide-react')return new Proxy({},{get:()=>()=>null});if(id.endsWith('/AccountContext'))return{useAccount:()=>({user,access})};if(id.endsWith('/AppContextCore'))return{useApp:()=>({language:'zh'})};if(id.endsWith('/FollowButton'))return{FollowButton:'follow'};if(id.endsWith('/TeamBadge'))return{TeamBadge:'badge'};if(id.endsWith('/runtimeUrls'))return{buildApiUrl:p=>p};if(id.endsWith('/accountApi'))return accountApi;if(id.endsWith('/pollingController'))return polling;if(id.endsWith('.css'))return{};throw Error(id);
  },{document,window,setTimeout:setTimer,clearTimeout:clearTimer,fetch:async(url,options)=>{fetches.push(url);requests.push({url,...options});if(responder)return responder(url,options);if(failure)return{ok:false,status:503};return{ok:true,json:async()=>url.includes('/matches/')?{match:data.matches[0]}:data};}});
- const render=()=>{cursor=0;const tree=mod.PublicBrowse();while(effects.length)effects.shift()();return tree;};let tree=render();assert.match(words(tree),/正在读取/);await flush();return{render,fetches,requests,document,window,timers,flush,setResponder:fn=>{responder=fn;},route:next=>{requestedId=next;route.pathname='/match/'+next;return render();},async advance(ms){const end=now+ms;for(;;){const due=[...timers].filter(([,job])=>job.at<=end).sort((a,b)=>a[1].at-b[1].at||a[0]-b[0])[0];if(!due)break;now=due[1].at;timers.delete(due[0]);due[1].fn();await flush();}now=end;await flush();},unmount(){for(const cell of cells)cell?.cleanup?.();},get search(){return search;}};
+ const Page=archivePage?mod.default:mod.PublicBrowse;
+ const render=()=>{cursor=0;const tree=Page();while(effects.length)effects.shift()();return tree;};let tree=render();assert.match(words(tree),/正在读取/);await flush();return{render,fetches,requests,document,window,timers,flush,setResponder:fn=>{responder=fn;},route:next=>{requestedId=next;route.pathname='/match/'+next;return render();},async advance(ms){const end=now+ms;for(;;){const due=[...timers].filter(([,job])=>job.at<=end).sort((a,b)=>a[1].at-b[1].at||a[0]-b[0])[0];if(!due)break;now=due[1].at;timers.delete(due[0]);due[1].fn();await flush();}now=end;await flush();},unmount(){for(const cell of cells)cell?.cleanup?.();},get search(){return search;}};
 }
 const cards=t=>nodes(t,n=>n.type==='article'&&n.props.className==='public-fixture');
 
@@ -194,6 +198,7 @@ test('review shows public cohort rates separately and exposes no additional matc
  const u=await harness({data,route:{pathname:'/review',search:'',hash:'',state:null}}),t=u.render(),text=words(t);
  assert.match(text,/人工审核66.7%命中 \/ 已结算 2 \/ 3/);
  assert.match(text,/训练模型参考暂无已结算/);
+ assert.doesNotMatch(text,/0\s*\/\s*0/);
  assert.match(text,/旧策略归档33.3%/);
  assert.equal(nodes(t,n=>n.props?.className==='public-example').length,1);
  assert.deepEqual(u.fetches,['/api/public/overview']);
@@ -236,4 +241,96 @@ test('guest tabs stay on the match, retain the access target and link to each cl
  await u.advance(30000);assert.equal(tabs().props.active,'access');
  u.route('sporttery_b');await u.flush();assert.equal(tabs().props.active,'odds');
  u.unmount();
+});
+
+test('review publication days use the Beijing cutoff and keep legacy ledger filters independent',()=>{
+ const now=Date.parse('2026-12-12T16:00:00Z');
+ const params=new URLSearchParams('tab=two&historyDay=2026-12-12&date=2026-12-10&page=2&market=MIXED&state=WON&q=City&version='+'a'.repeat(64));
+ const view=reviewRoute.readReviewView(params,now);
+ assert.equal(reviewRoute.readReviewView(params,now-1).historyDay,'');
+ assert.equal(view.historyDay,'2026-12-12');
+ assert.equal(view.date,'2026-12-10');
+ const saved=reviewRoute.reviewParams(view);
+ assert.deepEqual(Object.fromEntries(saved),Object.fromEntries(params));
+ assert.deepEqual(reviewRoute.readReviewView(saved,now),view);
+ assert.equal(reviewRoute.pickPath('/betslip',params),'/betslip?tab=two');
+ const invalid=new URLSearchParams('tab=three&tab=two&historyDay=2026-02-30&date=2026-04-31&page=1e3&market=MIXED&state=INVALID&q=a%5Cb&version=b&returnTo=%2F%2Fevil.example');
+ assert.equal(reviewRoute.reviewPath(invalid),'/review');
+ assert.equal(reviewRoute.pickPath('/betslip',invalid),'/betslip');
+});
+
+test('fixture archives preserve only a valid publication day and pick type in either direction',()=>{
+ for(const tab of ['','two','three']){
+  const fromReview=new URLSearchParams('historyDay=2024-02-29&date=2024-02-16&tab='+tab+'&q=Other&page=3');
+  const archive=reviewRoute.reviewArchivePath(fromReview);
+  assert.equal(archive,'/fixtures/history?date=2024-02-29'+(tab?'&tab='+tab:''));
+  const back=reviewRoute.reviewFromArchive(new URLSearchParams(archive.split('?')[1]));
+  assert.equal(back,'/review?'+(tab?'tab='+tab+'&':'')+'historyDay=2024-02-29');
+ }
+ assert.equal(reviewRoute.reviewArchivePath(new URLSearchParams('historyDay=2024-02-30&date=2024-02-17')),'/fixtures/history');
+ assert.equal(reviewRoute.reviewFromArchive(new URLSearchParams('date=2999-03-01&tab=invalid')),null);
+});
+
+test('public review preserves validated history and combo context at sign-in or access renewal',async()=>{
+ for(const user of [null,{id:'subscriber'}]){
+  const route={pathname:'/review',search:'?tab=three&historyDay=2024-02-29&date=2024-02-28&page=2&state=LOST&returnTo=%2F%2Fevil.example&token=private',hash:'#ignore',state:null};
+  const u=await harness({user,route}),tree=u.render();
+  const targets=nodes(tree,n=>n.type==='a').map(n=>n.props.to);
+  const expected='/review?tab=three&historyDay=2024-02-29&date=2024-02-28&page=2&state=LOST';
+  assert(targets.includes((user?'/account':'/auth')+'?returnTo='+encodeURIComponent(expected)));
+  assert(targets.includes('/best?tab=three'));
+  assert(targets.includes('/fixtures/history?date=2024-02-29&tab=three'));
+  assert.match(words(tree),/公开预览展示单场历史汇总/);
+  assert.match(words(tree),/赛果统计更新 · 09\/22 13:00/);
+  assert.doesNotMatch(words(tree),/赛程源更新/);
+  assert.deepEqual(u.fetches,['/api/public/overview']);
+  u.unmount();
+ }
+});
+
+test('today links to the selected combo review without copying fixture filters or arbitrary query strings',async()=>{
+ for(const tab of ['two','three']){
+  const u=await harness({route:{pathname:'/best',search:'?tab='+tab+'&q=Arsenal&date=2026-09-22&token=private',hash:'',state:null}});
+  assert(nodes(u.render(),n=>n.type==='a'&&n.props.to==='/review?tab='+tab).length);
+  assert.deepEqual(u.fetches,['/api/public/overview']);
+  u.unmount();
+ }
+});
+
+test('legacy preview suppresses zero denominators but reports a settled loss as a real zero rate',async()=>{
+ for(const settled of [0,1]){
+  const data=overview();
+  data.review.summary={settled,won:0,pending:1,hitRate:0};
+  data.review.example=null;
+  const u=await harness({data,route:{pathname:'/review',search:'',hash:'',state:null}});
+  const text=words(u.render());
+  assert.doesNotMatch(text,/0\s*\/\s*0|展示一个旧策略已结算样例/);
+  if(settled===0){
+   assert.match(text,/尚无已结算单场/);
+   assert.doesNotMatch(text,/历史命中率0\.0%/);
+  }else{
+   assert.match(text,/0 \/ 1历史命中率0\.0%/);
+  }
+  u.unmount();
+ }
+});
+
+test('public fixture history links to the loaded issue only and keeps combo context out of public reads',async()=>{
+ for(const [search,businessDate,target] of [
+  ['?date=2024-02-29&tab=three&q=X&returnTo=invalid','2024-02-29','/review?tab=three&historyDay=2024-02-29'],
+  ['?tab=two','2024-02-28','/review?tab=two&historyDay=2024-02-28'],
+  ['?tab=two&tab=three','2024-02-28','/review?historyDay=2024-02-28'],
+  ['?date=2024-02-29','2024-02-28',null],
+  ['?date=2024-02-29&date=2024-02-22','2024-02-29',null],
+  ['','2024-02-30',null],
+  ['','2999-01-01',null],
+ ]){
+  const data={businessDate,dates:[businessDate],matches:[],sourceAvailable:{native:true,signed:true},latestResultDate:null,incomplete:false};
+  const u=await harness({route:{pathname:'/fixtures/history',search,hash:'',state:null},data});
+  const links=nodes(u.render(),n=>n.type==='a'&&n.props.to.startsWith('/review'));
+  assert.deepEqual(links.map(link=>link.props.to),target?[target]:[]);
+  const date=new URLSearchParams(search).get('date');
+  assert.deepEqual(u.fetches,['/api/public/fixtures/history'+(date?'?date='+date:'')]);
+  u.unmount();
+ }
 });

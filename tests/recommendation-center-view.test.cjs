@@ -386,7 +386,7 @@ function renderedText(data,props,now){
       const component={exports:{}};
       const source=fs.readFileSync(path.join(__dirname,'../src/components/recommendations',id.slice(2)+'.tsx'),'utf8');
       vm.runInNewContext(ts.transpileModule(source,{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,
-        {module:component,exports:component.exports,Date,Intl,URL,require:key=>key==='./ReviewedAnalysis'||key==='../../services/publishedReviewCoverage'?componentRequire(key):key.endsWith('.css')?{}:key==='../../services/recommendationCenterView'?view:['../../services/publishedMatchRecommendation','../../services/reviewedPresentation'].includes(key)?require('../scripts/lib/loadReviewTsForVerification.cjs')(ts,path.resolve(__dirname,'../src/services',key.split('/').pop()+'.ts')):require(key)});
+        {module:component,exports:component.exports,Date,Intl,URL,require:key=>key==='./PublishedReviewCoverage'||key==='./ReviewedAnalysis'||key==='../../services/publishedReviewCoverage'?componentRequire(key):key.endsWith('.css')?{}:key==='../../services/recommendationCenterView'?view:['../../services/publishedMatchRecommendation','../../services/reviewedPresentation'].includes(key)?require('../scripts/lib/loadReviewTsForVerification.cjs')(ts,path.resolve(__dirname,'../src/services',key.split('/').pop()+'.ts')):require(key)});
       return component.exports;
     }
     if(id==='./SelectionQualityNote')return require('./fixtures/selection-quality-note-module.cjs');

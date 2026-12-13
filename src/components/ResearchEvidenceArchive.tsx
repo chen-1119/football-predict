@@ -39,7 +39,7 @@ export function ResearchEvidenceArchive({ userId }: { userId: string }) {
     } catch (cause) { if (stamp === generation.current) setError(`${cause instanceof Error ? cause.message : '结果未确认。'} 已尝试的提交只能独立读回，不会自动重试写入。`); }
     finally { operation.current = null; latch.current = false; setBusy(false); }
   }
-  return <section className="account-card" aria-labelledby="research-evidence-heading">
+  return <><section className="account-card" aria-labelledby="research-evidence-heading">
     <h2 id="research-evidence-heading">研究证据原件归档</h2>
     <p>仅保存已有证据包，不生成方向、不发布推荐、不配置投注或串关，也不替代缺失资料。使用当前运营/管理员登录会话，服务器仍执行原权限、来源和时效门禁。</p>
     <form className="account-form" onSubmit={validateFile}>
@@ -66,5 +66,224 @@ export function ResearchEvidenceArchive({ userId }: { userId: string }) {
     {busy && <p role="status">正在处理… <button type="button" className="account-secondary" disabled={!operation.current} onClick={() => operation.current?.abort()}>停止等待</button>；停止等待不代表服务器已取消，之后请独立读回。</p>}
     {error && <p className="account-error" role="alert">{error}</p>}
     {notice && <p className="account-note" role="status">{notice}</p>}
+  </section>
+  <ResearchReportArchive key={userId} userId={userId} /></>;
+}
+
+
+// Report requests have a separate byte contract and quota. Never rebuild either request body.
+type JsonObject = Record<string, unknown>;
+const reportKinds = new Map([
+  ['morning-1100-review-and-early', '早间复盘与补充'],
+  ['weekday-2000-selected-two', '工作日精选'], ['weekday-2100-full', '工作日完整'],
+  ['weekend-2100-selected-two', '周末精选'], ['weekend-2200-full', '周末完整'],
+]);
+const requestVersion = 'research-broker-request-v1';
+class ReportError extends Error {}
+function check(value: unknown, message: string): asserts value {
+  if (!value) throw new ReportError(message);
+}
+function record(value: unknown, fields?: string): asserts value is JsonObject {
+  check(value && typeof value === 'object' && !Array.isArray(value)
+    && (!fields || Object.keys(value).sort().join(',') === fields), '原件或回执字段不符，已停止。');
+}
+function timestamp(value: unknown) {
+  check(typeof value === 'string' && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString() === value, '时间格式不符。');
+  return Date.parse(value);
+}
+function utf8(value: unknown, limit: number) {
+  check(typeof value === 'string' && value.length <= limit, '请提供未超限的原始 JSON 字符串。');
+  const bytes = new TextEncoder().encode(value);
+  check(bytes.length >= 2 && bytes.length <= limit && new TextDecoder().decode(bytes) === value, '原件编码或字节数不符。');
+  return bytes;
+}
+function original(value: string, fields: string) {
+  utf8(value, 1024 * 1024);
+  const result: unknown = JSON.parse(value);
+  record(result, fields);
+  return result;
+}
+type Report = Readonly<{
+  key: string; businessDate: string; reportKind: string; generatedAt: string; sha256: string;
+  bytes: number; json: string; request: string; readRequest: string;
+}>;
+async function prepareReportBatch(text: string) {
+  check(text.length <= 8 * 1024 * 1024, '请拆分清单。');
+  const input: unknown = JSON.parse(text);
+  record(input, 'entries');
+  check(Array.isArray(input.entries) && input.entries.length >= 1 && input.entries.length <= 2, '每批只能核对 1 至 2 份报告。');
+  const reports: Report[] = [];
+  for (const entry of input.entries) {
+    record(entry, 'readRequest,request');
+    const { request, readRequest } = entry;
+    check(typeof request === 'string' && typeof readRequest === 'string', '请使用两个原始请求字符串。');
+    const write = original(request, 'action,json,sha256,version');
+    const read = original(readRequest, 'action,businessDate,reportKind,sha256,version');
+    check(write.version === requestVersion && read.version === requestVersion && write.action === 'archive'
+      && read.action === 'archive-read' && typeof write.json === 'string', '只接受研究报告归档和读回请求。');
+    const bytes = utf8(write.json, 512 * 1024);
+    const report: unknown = JSON.parse(write.json);
+    record(report, 'businessDate,contents,generatedAt,reportKind,version');
+    record(report.contents);
+    const { businessDate, reportKind, generatedAt } = report;
+    check(report.version === 'cloud-research-report-v1' && typeof businessDate === 'string'
+      && /^\d{4}-\d{2}-\d{2}$/.test(businessDate) && Number.isFinite(Date.parse(businessDate))
+      && new Date(businessDate).toISOString().slice(0, 10) === businessDate
+      && typeof reportKind === 'string' && reportKinds.has(reportKind) && typeof generatedAt === 'string'
+      && timestamp(generatedAt) <= Date.now(),
+    '报告日期、类型或生成时间无效。');
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    const sha256 = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+    check(read.businessDate === businessDate && read.reportKind === reportKind
+      && write.sha256 === sha256 && read.sha256 === sha256, '报告与读回请求的日期、类型或摘要不符。');
+    const key = `research-report-${businessDate}-${reportKind}`;
+    check(!reports.some(r => r.key === key), '同一日期与类型不能重复。');
+    reports.push(Object.freeze({ key, businessDate, reportKind, generatedAt, sha256, bytes: bytes.length,
+      json: write.json, request, readRequest }));
+  }
+  return Object.freeze(reports);
+}
+
+function canSubmitReport(report: Report) {
+  try { return !!navigator.locks && localStorage.getItem('archive-attempt:' + report.key) === null; }
+  catch { return false; }
+}
+function verifyReport(result: JsonObject, report: Report, write: boolean) {
+  check(result.ok === true && result.key === report.key && result.retryWriteAutomatically === false, '回执标识或状态不符。');
+  if (!write && result.state === 'not-observed') {
+    record(result, 'key,ok,retryWriteAutomatically,state');
+    return null;
+  }
+  const fields = 'bytes,generatedAt,key,ok,originalJson,published,readbackVerified,receivedAt,recommendationEligibilityVerified,retryWriteAutomatically,sha256,state,verificationScope';
+  record(result, write ? fields.replace('bytes,generatedAt,', 'bytes,commitAcknowledged,generatedAt,inserted,') : fields);
+  check(result.state === 'report-archived' && result.sha256 === report.sha256 && result.originalJson === report.json
+    && result.bytes === report.bytes && result.generatedAt === report.generatedAt
+    && typeof result.receivedAt === 'string' && timestamp(result.receivedAt) >= timestamp(report.generatedAt) && timestamp(result.receivedAt) <= Date.now()
+    && result.readbackVerified === true && result.verificationScope === 'archive-byte-integrity-only'
+    && result.published === false && result.recommendationEligibilityVerified === false
+    && (!write || (result.commitAcknowledged === true && typeof result.inserted === 'boolean')), '原文或归档回执不符。');
+  return result.receivedAt;
+}
+
+async function runReportBatch(reports: readonly Report[], userId: string, archive: boolean,
+  signal: AbortSignal, progress: (key: string, status: string) => void) {
+  let csrf = '';
+  async function request(path: string, body?: string) {
+    signal.throwIfAborted();
+    const response = await fetch(path, { credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
+      cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]), method: body ? 'POST' : 'GET',
+      headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json', 'x-csrf-token': csrf }) }, body });
+    check(response.status !== 429, '已达到研究接口共享限额，稍后请单独读回核对。');
+    check(response.status === 200 && !response.redirected, '服务器未确认操作。');
+    const bytes = await response.arrayBuffer();
+    signal.throwIfAborted();
+    check(bytes.byteLength <= (body ? 4 * 1024 * 1024 : 16384), '回执超出上限。');
+    const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    record(value);
+    return value;
+  }
+  async function post(report: Report, write = false) {
+    const session = await request('/api/account/me');
+    record(session.user);
+    check(session.ok === true && userId && session.user.id === userId && session.user.status === 'active'
+      && (session.user.role === 'operator' || session.user.role === 'admin') && timestamp(session.sessionExpiresAt) > Date.now()
+      && typeof session.csrfToken === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(session.csrfToken)
+      && (!csrf || csrf === session.csrfToken), '请核对当前运营或管理员登录会话。');
+    csrf = session.csrfToken;
+    if (write) {
+      // Keep only a slot marker. A timeout, cancelled wait or failed reply never unlocks another submission.
+      signal.throwIfAborted();
+      check(canSubmitReport(report), '已有提交尝试或无法锁定原件。');
+      const key = 'archive-attempt:' + report.key;
+      localStorage.setItem(key, 'read-only');
+      check(localStorage.getItem(key) === 'read-only', '未能保存防重复标记。');
+    }
+    const result = write ? await request('/api/operator/research/report', report.request)
+      : await request('/api/operator/research/report-read', report.readRequest);
+    return verifyReport(result, report, write);
+  }
+  for (const report of reports) {
+    progress(report.key, '正在独立读回…');
+    const observed = await post(report);
+    if (observed) {
+      progress(report.key, '原件已核对，归档时间 ' + observed);
+    } else if (!archive) {
+      progress(report.key, '当前未查到，不代表此前提交失败。');
+    } else {
+      progress(report.key, '正在归档并独立读回…');
+      const received = await navigator.locks.request('archive-attempt:' + report.key, { ifAvailable: true }, lock => {
+        check(lock, '另一窗口正在处理该原件。');
+        return post(report, true);
+      });
+      check(received && await post(report) === received, '独立读回与归档回执不符。');
+      progress(report.key, '归档及读回已核对，归档时间 ' + received);
+    }
+  }
+}
+
+export function ResearchReportArchive({ userId }: { userId: string }) {
+  const [text, setText] = useState(''), [file, setFile] = useState<File | null>(null);
+  const [reports, setReports] = useState<readonly Report[]>([]);
+  const [confirmed, setConfirmed] = useState(false), [busy, setBusy] = useState(false);
+  const [error, setError] = useState(''), [status, setStatus] = useState<Record<string, string>>({});
+  const operation = useRef<AbortController | null>(null);
+  useEffect(() => () => operation.current?.abort(), []);
+  const writable = reports.length > 0 && reports.every(canSubmitReport);
+  function reset() {
+    setReports([]); setConfirmed(false); setStatus({}); setError('');
+  }
+  async function run(mode: 'preview' | 'read' | 'archive') {
+    if (operation.current || (mode === 'archive' && (!confirmed || !writable))) return;
+    const controller = new AbortController();
+    operation.current = controller; setBusy(true); setError(''); setConfirmed(false); setStatus({});
+    let current = '';
+    try {
+      if (mode === 'preview') {
+        reset();
+        check(!file || file.size <= 8 * 1024 * 1024, '请拆分清单。');
+        const input = file ? new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer()) : text;
+        setReports(await prepareReportBatch(input));
+      } else {
+        await runReportBatch(reports, userId, mode === 'archive', controller.signal, (key, message) => {
+          current = key;
+          setStatus(previous => ({ ...previous, [key]: message }));
+        });
+      }
+    } catch (cause) {
+      if (current) setStatus(previous => ({ ...previous, [current]: '核对未完成，本批已停止。' }));
+      const message = cause instanceof ReportError ? cause.message : mode === 'preview' ? '无法校验原件，请检查 UTF-8 JSON 格式。' : '操作中断或回执不明。';
+      setError(message + (mode === 'preview' ? '' : ' 已尝试归档的报告仅可独立读回，请勿重复提交。'));
+    } finally { operation.current = null; setBusy(false); }
+  }
+  return <section className="account-card" aria-labelledby="research-report-heading">
+    <h2 id="research-report-heading">研究报告原件归档</h2>
+    <p>仅补存原始报告，不发布推荐。每批 1 至 2 份，正文每份不超过 512 KiB，每个请求不超过 1 MiB。</p>
+    <p className="account-note">研究接口共用每账号 5 分钟 6 次额度。每份新报告需 3 次，请避开其他归档与发布。</p>
+    <div className="account-form">
+      <label htmlFor="research-report-file">选择一个原始操作包（JSON）</label>
+      <input id="research-report-file" type="file" accept=".json,application/json" disabled={busy}
+        onChange={event => { reset(); setText(''); setFile(event.target.files?.[0] ?? null); }} />
+      {!file && <><label htmlFor="research-report-text">或粘贴清单，保留两个原始请求字符串</label>
+        <textarea id="research-report-text" rows={3} value={text} disabled={busy} autoComplete="off" spellCheck={false}
+          placeholder={'{"entries":[{"request":"…","readRequest":"…"}]}'}
+          onChange={event => { reset(); setText(event.target.value); }} /></>}
+      <button type="button" className="account-secondary" disabled={busy || (!file && !text)} onClick={() => void run('preview')}>本地核对并预览报告</button>
+    </div>
+    {reports.length > 0 && <>
+      {reports.map(r => <div key={r.key} style={{ overflowWrap: 'anywhere' }}>
+        <p><strong>{r.businessDate} · {reportKinds.get(r.reportKind)}</strong>（{r.reportKind}） · {r.bytes} 字节</p>
+        <p className="account-note">SHA-256 {r.sha256}</p>
+        <p role="status">{status[r.key] ?? '仅本地校验通过'}</p>
+      </div>)}
+      <button type="button" className="account-secondary" disabled={busy} onClick={() => void run('read')}>仅独立读回报告</button>
+      {writable ? <>
+        <label className="account-check"><input type="checkbox" disabled={busy} checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
+          我已核对原件和摘要，确认此前未尝试提交。仅对当前未查到的报告首次归档，结果不明时只读回。</label>
+        <button type="button" className="account-primary" disabled={busy || !confirmed} onClick={() => void run('archive')}>核对后仅归档报告</button>
+      </> : <p className="account-note">本批已有尝试记录或无法保存防重复标记，仅可读回。其他未尝试的报告请单独核对。</p>}
+    </>}
+    {busy && <p role="status">正在核对，请勿重复操作。</p>}
+    {error && <p className="account-error" role="alert">{error}</p>}
   </section>;
 }
