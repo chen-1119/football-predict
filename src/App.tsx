@@ -15,6 +15,7 @@ import { Footer } from './components/Footer';
 import { GlossaryModal } from './components/GlossaryModal';
 import { useApp } from './context/AppContextCore';
 import { safeAccountReturnTo } from './services/accountApi';
+import { pickPath, reviewFromArchive, reviewPath } from './services/reviewRoute';
 
 const PredictionsList = lazy(() => import('./pages/PredictionsList').then((module) => ({ default: module.PredictionsList })));
 const BestTips = lazy(() => import('./pages/BestTips').then((module) => ({ default: module.BestTips })));
@@ -431,8 +432,18 @@ function RoutedContent() {
       <Navbar
         currentTab={getTabFromPath(sourcePath)}
         setCurrentTab={(tab) => {
-          const next = tabPaths[tab] || '/best';
-          if (next !== listPath) navigate(next === '/auth' ? '/auth?returnTo=' + encodeURIComponent(safeAccountReturnTo(listPath)) : next);
+          const params = new URLSearchParams(location.search);
+          let next = tabPaths[tab] || '/best';
+          if (next === '/auth') {
+            const from = location.pathname === '/review' ? reviewPath(params) : listPath;
+            next = '/auth?returnTo=' + encodeURIComponent(safeAccountReturnTo(from));
+          } else if (location.pathname === '/fixtures/history' && next === '/review') {
+            next = reviewFromArchive(params) ?? pickPath('/review', params);
+          } else if ((location.pathname === '/best' && next === '/review') ||
+                     (location.pathname === '/review' && next === '/best')) {
+            next = pickPath(next, params);
+          }
+          if (next !== listPath) navigate(next);
           window.scrollTo({ top: 0, behavior: 'instant' });
         }}
         openGlossary={() => setIsGlossaryOpen(true)}
@@ -486,7 +497,7 @@ function RoutedContent() {
                   </RequireAccess>
                 )}
               />
-              <Route path="/generator" element={<Navigate to="/betslip" replace />} />
+              <Route path="/generator" element={<Navigate to={pickPath('/betslip', new URLSearchParams(location.search))} replace />} />
               <Route
                 path="/review"
                 element={(
@@ -495,7 +506,9 @@ function RoutedContent() {
                   </RequireAccess>
                 )}
               />
-              <Route path="/hitwin" element={<Navigate to="/review" replace />} />
+              {location.search
+                ? <Route path="/hitwin" element={<Navigate to={reviewPath(new URLSearchParams(location.search))} replace />} />
+                : <Route path="/hitwin" element={<Navigate to="/review" replace />} />}
               <Route
                 path="/tools"
                 element={(

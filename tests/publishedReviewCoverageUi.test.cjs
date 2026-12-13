@@ -23,3 +23,17 @@ test('coverage initial load does not claim that the source is disconnected',()=>
  const html=renderToStaticMarkup(React.createElement(PublishedReviewCoveragePanel,{loading:true,failed:false}));
  a.match(html,/正在读取历史命中率/);a.doesNotMatch(html,/尚未接入|累计独立比赛/);
 });
+
+test('a selected day without publications is distinct from pending settlements and the all-time ledger',()=>{
+ const data=api.parsePublishedReviewCoverage(fixture());
+ const render=(selectedDay,failed=false)=>renderToStaticMarkup(React.createElement(PublishedReviewCoveragePanel,{data,selectedDay,failed}));
+ const empty=render('2026-09-16'),dayOnly=empty.split('<details')[0];
+ a.match(dayOnly,/2026-09-16/);a.match(dayOnly,/暂无可核验的单场发布/);
+ a.doesNotMatch(dayOnly,/已发布 0|0[ /]+0|累计独立比赛/);a.match(empty,/累计独立比赛 1/);
+ const pending=render('2026-09-17').split('<details')[0];
+ a.match(pending,/待核验赛果 1/);a.match(pending,/已结算 0/);a.doesNotMatch(pending,/0\/0|0%|暂无可核验的单场发布/);
+ a.match(render('2026-09-16',true),/发布数据待核验/);
+ data.complete=false;
+ a.match(render('2026-09-16'),/发布数据待核验/);
+ a.doesNotMatch(render('2026-09-16'),/暂无可核验的单场发布/);
+});

@@ -283,7 +283,13 @@ function HandicapCalibrationPanel({profile,language}:{profile?:HandicapCalibrati
     {groups.length?<div className="rc-calibration__grid">{groups.map(g=>{const m=g.metrics;const awayBias=g.bias['2'];return <article key={g.key} className={g.active?'is-active':''}><div className="rc-calibration__top"><strong>{groupLabel(g.key,zh)}</strong><span>{g.active?(zh?'已启用':'Active'):(zh?'观察中':'Observe')}</span></div><div className="rc-calibration__numbers"><span>{zh?'样本':'Samples'} <b>{g.rows}</b></span><span>{zh?'让负偏差':'Hcap-away bias'} <b>{awayBias>=0?'+':''}{(awayBias*100).toFixed(1)}pp</b></span><span>{zh?'实际让负':'Actual hcap-away'} <b>{(g.actualShare['2']*100).toFixed(1)}%</b></span></div>{m&&<div className="rc-calibration__metrics"><span>Brier {m.rawBrier?.toFixed(3)??'—'} → {m.calibratedBrier?.toFixed(3)??'—'}</span><span>{zh?'验证命中':'Holdout hit'} {m.rawHitRate==null?'—':(m.rawHitRate*100).toFixed(1)+'%'} → {m.calibratedHitRate==null?'—':(m.calibratedHitRate*100).toFixed(1)+'%'}</span></div>}<small>{g.active?(zh?'该组偏差会按收缩权重修正新概率，不会硬改方向。':'This group adjusts new probabilities with shrinkage, never a forced pick.'):(zh?'样本不足或样本外表现未改善，暂不改动新预测。':'No live adjustment until sample/holdout checks pass.')}</small></article>;})}</div>:<p className="rc-empty">{zh?'正在积累让球冻结样本；未达到门槛前保持原净胜球模型。':'Collecting frozen handicap samples; the raw goal-margin model remains unchanged until thresholds are met.'}</p>}</section>;
 }
 export function RecommendationCenter({language,onSelectMatch,mode='recommendations',initialTab='single',selectedTab,onTabChange,initialReview,onReviewChange}:Props){
-  const [historyDay,setHistoryDay]=useState(initialReview?.historyDay ?? '');
+  const now=Date.now();
+  const today=new Date(now+8*3600000).toISOString().slice(0,10);
+  const yesterday=new Date(now-16*3600000).toISOString().slice(0,10);
+  const initialDay=initialReview?.historyDay;
+  const isReviewDay=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value) && value<today &&
+    Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
+  const [historyDay,setHistoryDay]=useState(initialDay && isReviewDay(initialDay) ? initialDay : '');
   const {data,loading,failed,authorizationRequired,refresh}=useRecommendationCenter(mode==='review' && historyDay ? historyDay : undefined);
   const [localTab,setLocalTab]=useState(initialReview?.kind ?? initialTab),[,setClockTick]=useState(0);
   const tab=selectedTab??localTab;
@@ -301,7 +307,6 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
   const [qualifiedOnly,setQualifiedOnly]=useState(false);
   // The interval wakes an idle page; every data render must use the actual
   // clock. A saved tick can precede a newly received lane timestamp by seconds.
-  const now=Date.now();
   useEffect(()=>{const timer=window.setInterval(()=>setClockTick(tick=>tick+1),10000);return ()=>window.clearInterval(timer);},[]);
   useEffect(()=>{const timer=window.setTimeout(()=>setDebouncedQuery(filters.query.trim().normalize('NFKC')),250);return ()=>window.clearTimeout(timer);},[filters.query]);
   const zh=language==='zh',review=mode==='review';
@@ -309,23 +314,35 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
   const reviewFilters:ReviewFilters={kind:tab,market:filters.market,date:filters.date,version:filters.version,state:filters.state,q:debouncedQuery,page:filters.page,pageSize:12};
   const reviewPage=useRecommendationReviewPage(reviewFilters,review);
   const coverageRestricted=authorizationRequired || (review && reviewPage.authorizationRequired);
-  const incomingCoverage=review ? reviewPage.data?.publishedCoverage ?? data?.publishedCoverage : data?.publishedCoverage;
+  const ledgerCoverage=review ? reviewPage.data?.publishedCoverage : undefined;
+  const centerCoverage=data?.publishedCoverage;
+  // Filter and publication requests finish independently and can arrive out of order.
+  const incomingCoverage=ledgerCoverage && (!centerCoverage || Date.parse(ledgerCoverage.asOf)>=Date.parse(centerCoverage.asOf))
+    ? ledgerCoverage : centerCoverage;
   const [lastReviewCoverage,setLastReviewCoverage]=useState<typeof incomingCoverage>();
+  const keepPrevious=review && lastReviewCoverage && (!incomingCoverage || Date.parse(incomingCoverage.asOf)<Date.parse(lastReviewCoverage.asOf));
+  const publishedCoverage=coverageRestricted ? undefined : keepPrevious ? lastReviewCoverage : incomingCoverage;
   useEffect(()=>{
     if(!review||coverageRestricted)setLastReviewCoverage(undefined);
-    else if(incomingCoverage)setLastReviewCoverage(incomingCoverage);
-  },[review,coverageRestricted,incomingCoverage]);
-  // The aggregate and its publication-day index have their own as-of time.
-  // A failed date request must not erase the navigation back to a verified day.
-  const publishedCoverage=coverageRestricted ? undefined : incomingCoverage ?? (review ? lastReviewCoverage : undefined);
-  const coverageLoading=!publishedCoverage && loading && !coverageRestricted;
-  const currentBusinessDate=data?.businessDate;
-  const latestManualDay=publishedCoverage?.tracks.manual.days.reduce((latest,day)=>
-    currentBusinessDate && day.businessDate<currentBusinessDate && day.publishedRecords>0 && day.businessDate>latest ? day.businessDate : latest,'');
+    else if(publishedCoverage)setLastReviewCoverage(publishedCoverage);
+  },[review,coverageRestricted,publishedCoverage]);
+  const coverageLoading=!publishedCoverage && (loading || (review && reviewPage.loading)) && !coverageRestricted;
+  const publicationDays=review && publishedCoverage ? [...new Set(
+    (['manual','trained','legacy'] as const).flatMap(track=>(publishedCoverage.tracks[track]?.days??[])
+      .filter(day=>day.businessDate<today && day.publishedRecords>0).map(day=>day.businessDate))
+  )].sort().reverse() : [];
+  const returnedDay=coverageRestricted ? undefined : data?.reviewedAnalysisHistory?.businessDate;
+  if(returnedDay && returnedDay<today && !publicationDays.includes(returnedDay)){
+    publicationDays.push(returnedDay);
+    publicationDays.sort().reverse();
+  }
+  const latestDay=publicationDays[0];
+  const reviewDay=historyDay || latestDay || yesterday;
+  const chooseDay=(day:string)=>{if(isReviewDay(day))setHistoryDay(day);};
   useEffect(()=>{
-    if(review && !historyDay && !loading && !failed && !coverageRestricted && !data?.reviewedAnalysisHistory && latestManualDay)
-      setHistoryDay(latestManualDay);
-  },[review,historyDay,loading,failed,coverageRestricted,data?.reviewedAnalysisHistory,latestManualDay]);
+    if(review && !historyDay && !loading && !failed && !coverageRestricted && latestDay && returnedDay!==latestDay)
+      setHistoryDay(latestDay);
+  },[review,historyDay,loading,failed,coverageRestricted,returnedDay,latestDay]);
   const summary=review?reviewPage.data?.summary.all:data?.review.statistics[tab==='single'?'single':tab];
   const handicapSummary=data?.review.statistics.handicap;
   const currentDay=data?.businessDate===new Date(now+8*3600000).toISOString().slice(0,10);
@@ -355,6 +372,8 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
   const reviewedHistory=reviewedVisible&&reviewedData!.businessDate<new Date(now+8*3600000).toISOString().slice(0,10);
   const trainedTodayVisible=!review&&!failed&&!authorizationRequired&&tab==='single'&&currentDay&&data?.leagueBaseline?.businessDate===data.businessDate&&(data.leagueBaseline.records.length>0);
   const historyHeading=reviewedHistory&&!trainedTodayVisible;
+  const displayDay=review ? reviewDay : historyHeading ? reviewedData!.businessDate : data?.businessDate || '—';
+  const tabQuery=tab==='single'?'':'tab='+tab;
   const maximumTwo=!review&&!failed&&!authorizationRequired&&tab==='two'?highestAvailableReviewedTwo(reviewedData,now):null;
   const reviewedDisplay=maximumTwo&&reviewedData?{...reviewedData,combos:reviewedData.combos.filter(c=>!(c.band===10&&c.legs.length===0))}:reviewedData;
   const activeInputs=tab==='single'?data?.inputAsOf:data?.lanes.combos?.inputAsOf??data?.inputAsOf;
@@ -373,7 +392,7 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
     </section>;
   }
   return <section className="recommendation-center" aria-labelledby="rc-title">
-    <header className="rc-heading"><div><span className="rc-eyebrow">{zh?'比赛日 '+(historyHeading?reviewedData!.businessDate:data?.businessDate||'—'):'MATCH DAY '+(historyHeading?reviewedData!.businessDate:data?.businessDate||'—')}</span><h1 id="rc-title">{review?(zh?'赛后复盘':'Result Review'):historyHeading?(zh?'历史推荐':'Published History'):(zh?'今日推荐':'Today’s Recommendations')}</h1>{(review || historyHeading) && <p>{review?(zh?'查看真实赛果，复盘每一次选择。':'Review every selection against actual results.'):(zh?'查看原竞彩日已冻结记录；不作为今日新推荐。':'Frozen records from their original match day; not new recommendations for today.')}</p>}</div><button type="button" className="rc-refresh" onClick={()=>{refresh();if(review)reviewPage.refresh();}} disabled={loading||reviewPage.loading} aria-label={zh?'刷新推荐与复盘':'Refresh recommendations and review'}><RefreshCw size={16} aria-hidden="true"/>{loading||reviewPage.loading?(zh?'更新中':'Updating'):(zh?'刷新':'Refresh')}</button></header>
+    <header className="rc-heading"><div><span className="rc-eyebrow">{(zh?(review?'复盘竞彩日 ':'比赛日 '):'MATCH DAY ')+displayDay}</span><h1 id="rc-title">{review?(zh?'赛后复盘':'Result Review'):historyHeading?(zh?'历史推荐':'Published History'):(zh?'今日推荐':'Today’s Recommendations')}</h1>{(review || historyHeading) && <p>{review?(zh?'查看真实赛果，复盘每一次选择。':'Review every selection against actual results.'):(zh?'查看原竞彩日已冻结记录；不作为今日新推荐。':'Frozen records from their original match day; not new recommendations for today.')}</p>}</div><button type="button" className="rc-refresh" onClick={()=>{refresh();if(review)reviewPage.refresh();}} disabled={loading||reviewPage.loading} aria-label={zh?'刷新推荐与复盘':'Refresh recommendations and review'}><RefreshCw size={16} aria-hidden="true"/>{loading||reviewPage.loading?(zh?'更新中':'Updating'):(zh?'刷新':'Refresh')}</button></header>
     <div className="rc-tabs" role="group" aria-label={zh?'推荐类型':'Recommendation type'}>
       {(['single','two','three'] as const).map(t => (
         <button key={t} type="button" aria-pressed={tab===t} onClick={event => {
@@ -386,7 +405,21 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
         </button>
       ))}
     </div>
-    {(!data?.strategySwitch||review)&&!(review&&coverageLoading)&&<DailyBulletinPanel data={data?.dailyBulletin} now={now} failed={failed||coverageRestricted} review={review} publishedCoverage={publishedCoverage}/>}
+    {review&&!coverageRestricted&&<nav className="rc-review-days" aria-label={zh?'复盘日期与赛果':'Review dates and results'}>
+      <label>{zh?'竞彩日':'Match day'}<input type="date" value={reviewDay} max={yesterday} onChange={event=>chooseDay(event.target.value)}/></label>
+      <button type="button" aria-pressed={reviewDay===yesterday} onClick={()=>chooseDay(yesterday)}>{zh?'昨日':'Yesterday'} · {yesterday.slice(5)}</button>
+      {latestDay&&latestDay!==yesterday&&<button type="button" aria-pressed={reviewDay===latestDay} onClick={()=>chooseDay(latestDay)}>{zh?'最近发布':'Last published'} · {latestDay.slice(5)}</button>}
+      {publicationDays.length>0&&<select aria-label={zh?'历史推荐竞彩日':'Publication match day'} value={publicationDays.includes(reviewDay)?reviewDay:''} onChange={event=>chooseDay(event.target.value)}>
+        <option disabled value="">{zh?'有发布记录的日期':'Publication dates'}</option>
+        {publicationDays.map(day=><option key={day} value={day}>{day} · {zh?'单场已发布':'Published singles'}</option>)}
+      </select>}
+      <a href={'/fixtures/history?date='+reviewDay+(tabQuery?'&'+tabQuery:'')}>{zh?'当日赛果':'Day’s results'} →</a>
+      <a href={'/best'+(tabQuery?'?'+tabQuery:'')}>{zh?'今日推荐':'Today’s picks'} →</a>
+    </nav>}
+    {!review&&historyHeading&&<a className="rc-link" href={'/review?'+(tabQuery?tabQuery+'&':'')+'historyDay='+reviewedData!.businessDate}>
+      {zh?'查看该竞彩日复盘':'Review these archived picks'} →
+    </a>}
+    {!review&&!data?.strategySwitch&&<DailyBulletinPanel data={data?.dailyBulletin} now={now} failed={failed||coverageRestricted}/>}
     {!review&&<ReviewedAnalysisPanel data={reviewedDisplay} revisions={reviewedHistory?data?.reviewedRevisionsHistory:data?.reviewedRevisions} tab={tab} now={now} failed={failed||authorizationRequired}/>}
     {maximumTwo&&reviewedData&&<section className="rc-paper" aria-label="最高可用2串1" data-reviewed-display-only="highest-available-two">
       <h2>最高可用2串1（目标10倍）</h2>
@@ -401,7 +434,7 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
     {!review&&tab==='single'&&<PrdPaperDirections data={data?.prdPaper} language={language} now={now} loading={loading} failed={failed||authorizationRequired}/>}
     {!review&&data?.strategySwitch&&<p role="status">{zh?'赛前综合分析采用已审核方向；球队模型另列其真实采用记录。旧策略已停止发布。原赛前综合分析可在本页查看历史，赛后复盘保留原策略台账。':'Reviewed editorial directions and actual trained-model records are identified separately. Legacy publishing remains disabled. Reviewed history is shown here; the original strategy ledger remains in Result Review.'}</p>}
     {!review&&!data?.strategySwitch&&<h2 className="rc-legacy-heading" data-legacy-strategy="coherent-market-primary-v1">{zh?'旧策略冻结记录':'Frozen records from the previous strategy'}</h2>}
-    <div className="rc-meta"><span className="rc-reference-label">{zh?'参考推荐 · 模型验证中':'Reference picks · Model unvalidated'}</span><span>{zh?'行情更新':'Inputs updated'} {format(activeInputs,language)}</span><span>{zh?'赛果核对':'Results checked'} {format(data?.resultAsOf,language)}</span></div>
+    <div className="rc-meta"><span className="rc-reference-label">{zh?'参考推荐 · 模型验证中':'Reference picks · Model unvalidated'}</span>{!review&&<span>{zh?'行情更新':'Inputs updated'} {format(activeInputs,language)}</span>}{(!review||data?.resultAsOf)&&<span>{zh?'赛果核对':'Results checked'} {format(data?.resultAsOf,language)}</span>}</div>
     {!review&&tab==='single'&&(data?.strategySwitch?<PublishedDirectionCoverage data={failed||authorizationRequired?undefined:data} now={now} zh={zh}/>:<DayCoverage coverage={data?.coverage} businessDate={data?.businessDate||''} qualifiedOnly={qualifiedOnly} onQualifiedOnlyChange={setQualifiedOnly} onSelectMatch={onSelectMatch} language={language}/>)}
     {!review&&tab==='single'&&sameDirection&&<details className="rc-direction-record-evidence"><summary>{zh?'查看原HAD记录依据':'View frozen HAD record evidence'}</summary><p className="rc-notice rc-notice--concentration" role="note" data-direction-concentration={sameDirection.direction}>{zh?`原冻结HAD记录同向：当前竞彩日 ${sameDirection.count} 场胜平负记录均为${title(sameDirection.direction,true)}，其中可能包含条件分支；这不是当前主方向汇总，也不能据此判断命中率。`:`Frozen HAD records: all ${sameDirection.count} match-day 1X2 records are ${title(sameDirection.direction,false)}, including possible conditional branches. This is not a current-primary aggregate and does not establish accuracy.`}</p></details>}
     {!review&&tab==='single'&&priceUnsupported>0&&<p className="rc-notice rc-notice--price" role="note" data-price-unsupported={priceUnsupported}>{zh?`价格提示：今天 ${priceUnsupported} / ${data?.current.length??0} 场冻结模型方向的“模型概率 × SP − 1”为负。入选不等于价格已验证；这些方向仅供复盘研究。`:`Price check: ${priceUnsupported} / ${data?.current.length??0} frozen model directions have negative model probability × SP − 1. Reference admission does not validate price; these directions remain research references.`}</p>}
@@ -410,8 +443,8 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
       <p>{zh?'同场两个方向按各自 SP 单独记录；玩法由当场实际开放的官方报价决定，可为两项让球方向。研究结果不计入正式推荐或串关。':'Two outcomes of one match are recorded at their own SP. The pair follows whichever official markets are open, including two handicap outcomes. This study is separate from formal picks and parlays.'}</p>
       {data.todayDualResearch?.length?data.todayDualResearch.map(row=><DualResearchV2 key={row.id} row={row} language={language} onSelectMatch={onSelectMatch}/>):<div className="rc-empty"><strong>{zh?'今日暂无合格双选研究':'No eligible dual-choice study today'}</strong><p>{zh?'等待当天比赛的赛前模型证据与新鲜、完整的官方赔率；缺少胜平负不会单独阻止让球双选。':'Awaiting verified pre-match model evidence and fresh complete official SP. Missing 1X2 alone does not block a handicap pair.'}</p></div>}
     </section></details>}
-    {tab==='single'&&<PublishedReviewCoveragePanel data={publishedCoverage} loading={coverageLoading} failed={failed||coverageRestricted} language={language}/>}
-    {review&&!coverageRestricted&&<ReviewedHistoryPanel selectedDay={historyDay} onSelectDay={setHistoryDay} coverage={publishedCoverage}
+    {tab==='single'&&<PublishedReviewCoveragePanel data={publishedCoverage} selectedDay={review?reviewDay:undefined} loading={coverageLoading} failed={failed||coverageRestricted||(review&&reviewPage.failed)} language={language}/>}
+    {review&&!coverageRestricted&&<ReviewedHistoryPanel selectedDay={reviewDay} managedDate onSelectDay={chooseDay} coverage={publishedCoverage}
       history={data?.reviewedAnalysisHistory} revisions={data?.reviewedRevisionsHistory} loading={loading} failed={failed}
       now={now} tab={tab} language={language} retry={refresh}/>}
     <details className="rc-review-insights" data-legacy-statistics="archive">
@@ -430,9 +463,11 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
     {reviewDelayed&&<p className="rc-notice">{zh?'赛果核对正在恢复，新推荐发布不受此任务影响。':'Result verification is recovering; recommendation publication is independent.'}</p>}
     {!review&&tab==='single'&&rows.length>0&&rows.every(row=>!row.decision.handicapAnalysis)&&<p className="rc-notice" role="status">{zh?'让球分析等待包含进球期望与盘口的新数据，更新后自动显示；旧冻结记录保留原内容。':'Handicap analysis will appear automatically when goal estimates and handicap lines arrive. Existing frozen records retain their original content.'}</p>}
     {(data?.excludedCorruptRecords||0)>0&&<p className="rc-notice">{zh?'有记录正在单独核验，当前统计不包含这些记录。':'Some records are quarantined for verification and excluded from these statistics.'}</p>}
-    {review&&<section className="rc-review-tools" aria-label={zh?'复盘明细筛选':'Review detail filters'}><div className="rc-filters">
+    {review&&<section className="rc-review-tools" aria-label={zh?'复盘明细筛选':'Review detail filters'}>
+      <h2 className="rc-ledger-heading">{zh?'旧策略台账':'Legacy ledger'} <small>{zh?'独立筛选 · 默认全部日期':'Separate filters · all dates by default'}</small></h2>
+      <div className="rc-filters">
       <label className="rc-search"><Search size={17} aria-hidden="true"/><span className="rc-sr-only">{zh?'搜索球队或比赛编号':'Search team or match number'}</span><input type="search" value={filters.query} placeholder={zh?'搜索球队或比赛编号':'Search team or match number'} onChange={event=>setFilters(current=>({...current,query:event.target.value,page:1}))}/></label>
-      <label className="rc-status-filter"><span>{zh?'竞彩日':'Match day'}</span><input type="date" value={filters.date} onChange={event=>setFilters(current=>({...current,date:event.target.value,page:1}))}/></label>
+      <label className="rc-status-filter"><span>{zh?'台账日期':'Ledger date'}</span><input type="date" value={filters.date} onChange={event=>setFilters(current=>({...current,date:event.target.value,page:1}))}/></label>
       <label className="rc-status-filter"><span>{zh?'玩法':'Market'}</span><select value={filters.market} onChange={event=>setFilters(current=>({...current,market:event.target.value as ReviewMarket,version:'',page:1}))}><option value="ALL">{tab==='single'?(zh?'胜平负基线':'1X2 baseline'):(zh?'全部玩法':'All markets')}</option>{tab!=='single'&&<option value="HAD">{zh?'胜平负':'1X2'}</option>}<option value="HHAD">{tab==='single'?(zh?'归档让球方向诊断':'Archived handicap diagnostic'):(zh?'让球胜平负':'Handicap 1X2')}</option>{tab!=='single'&&<option value="MIXED">{zh?'混合玩法':'Mixed markets'}</option>}</select></label>
       <label className="rc-status-filter"><span>{zh?'模型版本':'Model version'}</span><select value={filters.version} onChange={event=>setFilters(current=>({...current,version:event.target.value,page:1}))}><option value="">{zh?'全部版本':'All versions'}</option>{reviewPage.data?.versions.map(item=><option key={item.key} value={item.key}>{item.label} ({item.count})</option>)}</select></label>
       <label className="rc-status-filter"><span>{zh?'结算状态':'Result status'}</span><select value={filters.state} onChange={event=>setFilters(current=>({...current,state:event.target.value as ReviewState,page:1}))}><option value="ALL">{zh?'全部状态':'All results'}</option>{(['WON','LOST','PENDING','DISPUTED','VOID'] as const).map(state=><option key={state} value={state}>{resultLabel(state,zh)}</option>)}</select></label>

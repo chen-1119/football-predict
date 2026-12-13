@@ -9,13 +9,23 @@ const {readLiveOfficialSnapshot}=require('./liveOfficialHandicap.cjs');
 const {day}=require('../../src/services/publishedForecastPolicy.cjs');
 const ns=require('../../src/services/prematchV3Clock.cjs').epochNanoseconds;
 const code=e=>/^LEAGUE_MODEL_[A-Z_]+$/.test(e?.code||'')?e.code:'LEAGUE_MODEL_CYCLE_FAILED';
-async function transaction(pool,readOnly,action){
+const RETRY_ACK = Symbol('rolled-back-ack');
+const TRANSIENT_ABORTS = new Set(['40001', '40P01', '55P03']);
+function transaction(pool,readOnly,action){
+  return runTransaction(pool,readOnly,action);
+}
+async function runTransaction(pool,readOnly,action,{ack=false}={}){
   const c=await pool.connect();let committing=false;
   try{await c.query('BEGIN ISOLATION LEVEL SERIALIZABLE'+(readOnly?' READ ONLY':''));
     await c.query('SET LOCAL statement_timeout=10000');await c.query('SET LOCAL lock_timeout=2000');
     const result=await action(c);committing=true;await c.query('COMMIT');return result;
-  }catch(e){try{await c.query('ROLLBACK');}catch{/* retain failure */}
-    if(committing&&!readOnly)throw Object.assign(Error('Commit outcome unconfirmed'),{code:'LEAGUE_MODEL_COMMIT_UNKNOWN'});throw e;
+  }catch(e){
+    let rolledBack=false;
+    try{await c.query('ROLLBACK');rolledBack=true;}catch{/* retain failure */}
+    if(committing&&!readOnly)throw Object.assign(Error('Commit outcome unconfirmed'),{code:'LEAGUE_MODEL_COMMIT_UNKNOWN'});
+    // Only the ACK of this invocation's committed freeze may be attempted again.
+    if(ack&&rolledBack&&TRANSIENT_ABORTS.has(e?.code))return RETRY_ACK;
+    throw e;
   }finally{c.release();}
 }
 async function dbNow(c){
@@ -31,7 +41,20 @@ async function append(pool, candidate, sourceInputs) {
   const stored=await transaction(pool,false,async c=>{
     await c.query('SELECT pg_advisory_xact_lock(hashtext($1))',['football-postgres-projection-sync-v1']);
     const old=(await c.query(registry.SELECT,[key])).rows;
-    if(old.length){const prior=verifyRow(old[0],key);return {prior:true,row:prior};}
+    if(old.length){
+      // Existing forecasts are read-only. A new cycle cannot manufacture a missing ACK.
+      m.check(old.length===1,'FREEZE_BINDING');
+      const receipts=(await c.query(registry.SELECT,[ackKey])).rows;
+      if(!receipts.length){
+        verifyRow(old[0],key);
+        return {prior:true,existingAcknowledged:false};
+      }
+      m.check(receipts.length===1,'ACK_BINDING');
+      const saved=maker.readAcknowledged({recordRow:old[0],ackRow:receipts[0]},
+        {asOf:await dbNow(c),trustRegistry:inputs.trustRegistry});
+      m.check(saved.record.id===key&&saved.record.modelHash===record.modelHash,'ACK_BINDING');
+      return {prior:true,existingAcknowledged:true};
+    }
     const loaded=await registry.load(c,record.createdAt);
     m.check(loaded.packets.some(p=>p.contentHash===record.modelHash),'ACTIVE_MODEL_CHANGED');
     const now=await dbNow(c);within(record,now);
@@ -43,23 +66,31 @@ async function append(pool, candidate, sourceInputs) {
     within(record, await dbNow(c));
     return {prior:false,row};
   });
-  if(stored.prior)return {created:false,acknowledged:false,reason:'existing-first-forecast'};
+  if(stored.prior)return {created:false,acknowledged:false,existingAcknowledged:stored.existingAcknowledged,reason:'existing-first-forecast'};
   // ACK is written in a second transaction only after the original COMMIT.
   // A crash between them leaves an unacknowledged original, never a public pick.
-  await transaction(pool,false,async c=>{
+  const storedAt=ns(stored.row.payload.storedAt);
+  let lastObserved=storedAt;
+  const acknowledge=async c=>{
     const row=verifyRow((await c.query(registry.SELECT,[key])).rows[0],key);
     m.check(row.payloadSha256===stored.row.payloadSha256,'COMMIT_READBACK');
     const observedAt=await dbNow(c);within(record,observedAt);
-    m.check(ns(observedAt)>=ns(row.payload.storedAt)&&ns(observedAt)-ns(row.payload.storedAt)<=30000000000n,'ACK_CLOCK');
+    m.check(ns(observedAt)>=lastObserved&&ns(observedAt)-storedAt<=30000000000n,'ACK_CLOCK');
+    lastObserved=ns(observedAt);
     const ack=m.seal({version:'league-baseline-adoption-ack-v1',createdAt:new Date(observedAt).toISOString(),
       observedAt,recordKey:key,recordHash:record.contentHash,storedSha256:row.payloadSha256,
       modelHash:record.modelHash,parametersHash:record.parametersHash,formalEligible:false});
     await registry.put(c,ackKey,ack,{updatedAt:ack.createdAt});
     const completedAt = await dbNow(c);
     within(record, completedAt);
-    m.check(ns(completedAt) >= ns(observedAt) && ns(completedAt) - ns(row.payload.storedAt) <= 30000000000n, 'ACK_CLOCK');
-  });
-  return {created:true,acknowledged:true,modelHash:record.modelHash,parametersHash:record.parametersHash};
+    m.check(ns(completedAt)>=lastObserved&&ns(completedAt)-storedAt<=30000000000n,'ACK_CLOCK');
+  };
+  // A retry gets a fresh transaction and clock, never a fresh 30-second budget.
+  for(let attempt=0;attempt<3;attempt++){
+    if(await runTransaction(pool,false,acknowledge,{ack:true})!==RETRY_ACK)
+      return {created:true,acknowledged:true,modelHash:record.modelHash,parametersHash:record.parametersHash};
+  }
+  m.check(false,'ACK_RETRY_EXHAUSTED');
 }
 async function run({pool,trustRegistry}={}){
   const trust=loadCollectorTrustRegistry(trustRegistry||process.env.SPORTTERY_COLLECTOR_TRUST_REGISTRY_PATH
@@ -73,7 +104,12 @@ async function run({pool,trustRegistry}={}){
     return {models,matches:inputs.current};
   });
   const report={enabled:true,status:'awaiting-model',created:0,acknowledged:0,blocked:0,reasons:[],
+    existingAcknowledged:0,existingUnacknowledged:0,
     registry:batch.models.receipts,formalEligible:false,adoptedModels:[]};
+  function block(reason){
+    report.blocked++;
+    if(!report.reasons.includes(reason))report.reasons.push(reason);
+  }
   if(!batch.models.packets.length)return report;
   report.status='awaiting-mapped-events';
   const snapshot=readLiveOfficialSnapshot();m.check(snapshot,'SOURCE_MISSING');
@@ -90,10 +126,14 @@ async function run({pool,trustRegistry}={}){
       const record=maker.make({...inputs,asOf:new Date().toISOString()});
       const result=await append(pool,record,inputs);
       report.created+=Number(result.created);report.acknowledged+=Number(result.acknowledged);
+      if(!result.created){
+        if(result.existingAcknowledged)report.existingAcknowledged++;
+        else{report.existingUnacknowledged++;block('LEAGUE_MODEL_ACK_MISSING');}
+      }
       if(result.acknowledged&&!report.adoptedModels.includes(record.modelHash))report.adoptedModels.push(record.modelHash);
-    }catch(e){report.blocked++;if(!report.reasons.includes(code(e)))report.reasons.push(code(e));}
+    }catch(e){block(code(e));}
   }
-  report.status=report.acknowledged?'reference-recorded':report.blocked?'blocked':'awaiting-mapped-events';return report;
+  report.status=report.acknowledged||report.existingAcknowledged?'reference-recorded':report.blocked?'blocked':'awaiting-mapped-events';return report;
 }
 async function projection(c,businessDate,asOf,trustRegistry){
   const rows=(await c.query(`SELECT artifact_key,artifact_version,generated_at,updated_at,payload::text AS payload_json,payload_sha256,payload_bytes

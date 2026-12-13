@@ -8,6 +8,7 @@ import { FollowButton } from '../components/FollowButton';
 import { TeamBadge } from '../components/TeamBadge';
 import { buildApiUrl } from '../services/runtimeUrls';
 import { safeAccountReturnTo } from '../services/accountApi';
+import { pickPath, reviewArchivePath, reviewPath } from '../services/reviewRoute';
 import { createPollingController } from '../services/pollingController';
 import type { Team } from '../services/mockData';
 import '../styles/public-browse.css';
@@ -102,7 +103,8 @@ export function PublicBrowse(){
  const returnTo=location.pathname+location.search+location.hash,example=data?.review.example,summary=data?.review.summary;
  const tracks=data?.review.tracks;
  const hasTracks=verifiedTrackTotals(tracks);
- const cta=`${account.user?'/account':'/auth'}?returnTo=${encodeURIComponent(returnTo)}`;
+ const loginReturn=review?safeAccountReturnTo(reviewPath(params),'/review'):returnTo;
+ const cta=`${account.user?'/account':'/auth'}?returnTo=${encodeURIComponent(loginReturn)}`;
  const accessExpired=Boolean(account.access.expiresAt)&&Date.parse(account.access.expiresAt!)<=checkedAt;
  const accessLabel=!account.user?(zh?'尚未登录':'Sign in required'):account.access.trialAvailable?(zh?'尚未领取体验':'Trial not activated'):accessExpired?(zh?'内容权益已到期':'Content access expired'):(zh?'暂无有效内容权益':'No active content access');
  const accessAction=!account.user?(zh?'登录 / 注册后查看':'Sign in / Register'):account.access.trialAvailable?(zh?'领取3天体验':'Claim a 3-day trial'):(zh?'管理内容权益':'Manage content access');
@@ -222,7 +224,8 @@ export function PublicBrowse(){
   <header className="public-section-title public-heading">
    <div>
     <h1>{heading}</h1>
-    <small>{activeDetail?.archiveResult?(zh?'历史比赛归档':'Historical fixture archive'):zh?'赛程源更新':'Fixture source updated'}{!activeDetail?.archiveResult&&<> · {time(data?.sourceUpdatedAt)} · {zh?'北京时间':'Beijing time'}</>}</small>
+    {review?<small>{zh?'赛果统计更新':'Results updated'} · {time(hasTracks?tracks.asOf:data?.review.updatedAt)} · {zh?'北京时间':'Beijing time'}</small>
+     :<small>{activeDetail?.archiveResult?(zh?'历史比赛归档':'Historical fixture archive'):zh?'赛程源更新':'Fixture source updated'}{!activeDetail?.archiveResult&&<> · {time(data?.sourceUpdatedAt)} · {zh?'北京时间':'Beijing time'}</>}</small>}
    </div>
    <button type="button" onClick={()=>refreshRequest.current()}><RefreshCw size={15}/>{zh?'刷新资料':'Refresh data'}</button>
   </header>
@@ -272,8 +275,9 @@ export function PublicBrowse(){
     {visibleMatches.length<matches.length&&<Link className="public-show-all" to={allPath}>{zh?`查看全部 ${matches.length} 场比赛`:`View all ${matches.length} fixtures`} <ArrowRight size={15}/></Link>}
    </section>}
   {!matchId&&<nav className="public-journey" aria-label={zh?'复盘入口':'Review links'}>
-    <Link to="/fixtures/history">{zh?'历史比赛与赛果':'Historical fixtures and results'} <ArrowRight size={14}/></Link>
-    {!review&&<Link to="/review">{zh?'历史推荐与命中率':'Recommendation history and hit rates'} <ArrowRight size={14}/></Link>}
+    <Link to={review?reviewArchivePath(params):'/fixtures/history'}>{zh?'历史比赛与赛果':'Historical fixtures and results'} <ArrowRight size={14}/></Link>
+    {review?<Link to={pickPath('/best',params)}>{zh?'查看今日推荐':'Today’s picks'} <ArrowRight size={14}/></Link>
+      :<Link to={recommendations?pickPath('/review',params):'/review'}>{zh?'历史推荐与命中率':'Recommendation history and hit rates'} <ArrowRight size={14}/></Link>}
     <Link to="/following?tab=settled"><Bookmark size={15}/>{zh?'我的关注复盘':'My followed results'}</Link>
   </nav>}
    {!matchId&&<section className="public-review"><div className="public-section-title"><h2>{hasTracks?(zh?'历史预测命中率':'Historical hit rates'):(zh?'旧策略单场 · 公开复盘':'Legacy single picks · Public review')}</h2><small>{zh?'赛果统计更新':'Results updated'} · {time(hasTracks?tracks.asOf:data.review.updatedAt)}</small></div>
@@ -281,17 +285,17 @@ export function PublicBrowse(){
       const row=tracks[key];
       return <article key={key}><h3>{trackNames[key][zh?0:1]}</h3>
         <strong>{row.hitRate===null?(zh?'暂无已结算':'No settled picks'):`${(row.hitRate*100).toFixed(1)}%`}</strong>
-        <p>{zh?'命中 / 已结算':'Wins / settled'} {row.won} / {row.settled}</p>
+        {row.settled>0&&<p>{zh?'命中 / 已结算':'Wins / settled'} {row.won} / {row.settled}</p>}
         <small>{zh?'已发布':'Published'} {row.published} · {zh?'待结算':'Pending'} {row.pending}</small>
         {(row.unknown+row.void+row.disputed)>0&&<p>{zh?'未核实':'Unknown'} {row.unknown} · {zh?'作废':'Void'} {row.void} · {zh?'争议':'Disputed'} {row.disputed}</p>}
       </article>;
-    })}</div>:<div className="public-stats"><div><span>{zh?'已结算单场':'Settled singles'}</span><strong>{summary?.settled??'—'}</strong></div><div><span>{zh?'命中 / 已结算':'Won / settled'}</span><strong>{summary?`${summary.won} / ${summary.settled}`:'—'}</strong></div><div><span>{zh?'历史命中率':'Historical hit rate'}</span><strong>{typeof summary?.hitRate==='number'?`${(summary.hitRate*100).toFixed(1)}%`:'—'}</strong></div><div><span>{zh?'待结算':'Pending'}</span><strong>{summary?.pending??'—'}</strong></div></div>}
+    })}</div>:<div className="public-stats"><div><span>{zh?'已结算单场':'Settled singles'}</span><strong>{summary?.settled??'—'}</strong></div><div><span>{zh?'命中 / 已结算':'Won / settled'}</span><strong>{summary&&summary.settled>0?`${summary.won} / ${summary.settled}`:'—'}</strong></div><div><span>{zh?'历史命中率':'Historical hit rate'}</span><strong>{summary&&summary.settled>0&&typeof summary.hitRate==='number'?`${(summary.hitRate*100).toFixed(1)}%`:'—'}</strong></div><div><span>{zh?'待结算':'Pending'}</span><strong>{summary?.pending??'—'}</strong></div></div>}
     <p className="public-caption">{hasTracks ? (zh?'人工审核与训练模型按首个合资格赛前版本统计，旧策略按截止前最后发布版本统计。各组仅以已结算场次计算命中率。':'Editorial and trained records use the first eligible pre-match pick. Legacy records use the last publication before cutoff. Each rate uses its own settled picks.') : (zh?'旧策略按截止前最后发布的单场方向统计，命中率为命中场数除以已结算场数。':'Legacy outcomes use the last single pick published before cutoff. Hit rate is wins divided by settled picks.')}</p>
     {!hasTracks&&!summary&&<p role="status">{zh?'旧策略历史统计暂不可用。':'Legacy statistics are currently unavailable.'}</p>}
     {!hasTracks&&summary?.settled===0&&<p role="status">{zh?'尚无已结算单场可用于计算命中率。':'The hit rate will be available after a single pick has settled.'}</p>}
     {review&&<p className="public-caption">
-      {zh?'公开预览展示一个旧策略已结算样例。开通内容权益后可按竞彩日查看已发布的人工推荐。':'The public preview shows one settled legacy example. Active content access includes editorial publication history by match day.'}
-      {' '}<Link to={account.user?'/account?returnTo=%2Freview':'/auth?returnTo=%2Freview'}>{accessAction}</Link>
+      {zh?'公开预览展示单场历史汇总，不按日期或串关筛选。开通内容权益后可按竞彩日查看已发布的人工推荐。':'The public preview summarizes historical singles across all days. Active content access includes editorial publication history by match day.'}
+      {' '}<Link to={cta}>{accessAction}</Link>
     </p>}
     {example?<article className="public-example"><div><span className="public-eyebrow">{zh?'旧策略最近结算样例 · 按发布时间排序':'LATEST SETTLED LEGACY EXAMPLE · BY PUBLICATION TIME'}</span><h3>{example.homeTeamName} <small>vs</small> {example.awayTeamName}</h3><p>{zh?'赛前方向':'Pre-match pick'}：{({1:zh?'主胜':'Home',X:zh?'平局':'Draw',2:zh?'客胜':'Away'} as Record<string,string>)[example.tipCode]} · SP {example.odds?.toFixed(2)||'—'} · {example.score||'—'} · {({WON:zh?'命中':'Won',LOST:zh?'未命中':'Lost',VOID:zh?'已作废':'Void',DISPUTED:zh?'赛果待核':'Disputed',PENDING:zh?'等待赛果':'Pending'} as Record<string,string>)[example.state]||(zh?'状态待核':'Unverified state')}</p><details><summary>{zh?'查看发布时间与冻结版本':'Publication time & frozen version'}</summary><p>{zh?'发布':'Published'} {time(example.publishedAt)} · {zh?'截止':'Cutoff'} {time(example.cutoffTime)}</p><p>{zh?'SP来源：':'SP source: '}{example.quoteSource||(zh?'来源未标注':'Source unavailable')} · {zh?'采集：':'Observed: '}{time(example.quoteObservedAt)}</p><p>{zh?'发布时胜平负模型概率（参考）':'Published model probabilities (reference)'}</p><div className="public-odds">{(['1','X','2'] as const).map((code,i)=><span key={code}>{(zh?['主胜','平局','客胜']:['Home','Draw','Away'])[i]}<strong>{typeof example.probabilities?.[code]==='number'&&Number.isFinite(example.probabilities[code])&&example.probabilities[code]!>=0&&example.probabilities[code]!<=1?`${(example.probabilities[code]!*100).toFixed(1)}%`:'—'}</strong></span>)}</div><code>{example.decisionId}</code></details></div><FollowButton matchId={example.matchId} decisionId={example.decisionId}/></article>:<div className="public-empty">{zh?'暂时没有可核验的已结算样例，数据到达后展示。':'No verifiable settled example is available yet.'}</div>}
    </section>}

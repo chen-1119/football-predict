@@ -1,1 +1,91 @@
-.published-review-coverage{margin-block:1rem;overflow-wrap:anywhere}.published-review-coverage header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}.published-review-coverage h2{margin-block:0 8px}.published-review-coverage__total{font-size:1.15rem}.published-review-coverage__filters{display:flex;flex-wrap:wrap;gap:14px;margin-block:16px}.published-review-coverage__filters label{display:flex;gap:8px;align-items:center}.published-review-coverage select{max-width:100%;min-height:38px;padding:6px 10px;border:1px solid var(--border-color,#dbe5e9);border-radius:6px;background:var(--card-bg,#fff);color:inherit}.published-review-coverage__grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:12px}.published-review-coverage article{padding:14px;border:1px solid var(--border-color,#dbe5e9);border-radius:10px;min-width:0}.published-review-coverage h3,.published-review-coverage h4{margin-block:4px 8px}.published-review-coverage p{line-height:1.7}.published-review-coverage small,.published-review-coverage time{font-size:.85rem;line-height:1.6}.published-review-coverage details{margin-block:12px}.published-review-coverage summary{cursor:pointer}.published-review-coverage details>div{border-top:1px solid var(--border-color,#dbe5e9);padding-top:12px;margin-top:12px}
+.recommendation-center .rc-review-days,
+.published-review-coverage__filters,
+.published-review-coverage > header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  justify-content: flex-start;
+  font-size: 14px;
+}
+.recommendation-center .rc-review-days label,
+.published-review-coverage__filters label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.recommendation-center .rc-review-days :is(input, select, button, a),
+.recommendation-center .published-review-coverage select {
+  max-width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  border-radius: 9px;
+  padding: 7px 12px;
+  border: 1px solid var(--border-color, #d3e1de);
+  background: var(--card-bg, #fff);
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+.recommendation-center .rc-review-days :is(button[aria-pressed=true], a:hover, button:hover) {
+  border-color: #9bcfbf;
+  background: #e4f5ee;
+  color: #065f50;
+}
+.recommendation-center .rc-review-days a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  text-decoration: none;
+  color: #08705f;
+}
+.rc-review-days a:first-of-type { margin-inline-start: auto; }
+.recommendation-center .published-review-coverage {
+  display: grid;
+  gap: 12px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.recommendation-center .published-review-coverage > header { justify-content: space-between; }
+.recommendation-center .rc-paper h2,
+.recommendation-center .rc-ledger-heading { margin: 0; font-size: 18px; font-weight: 650; line-height: 1.45; }
+.recommendation-center .rc-paper h3,
+.recommendation-center .rc-paper h4 { margin: 0 0 5px; font-size: 15px; font-weight: 650; line-height: 1.45; }
+.recommendation-center .rc-paper article p,
+.recommendation-center .published-review-coverage > p { margin: 2px 0; font-size: 14px; line-height: 1.6; }
+.recommendation-center .rc-ledger-heading small,
+.recommendation-center .published-review-coverage :is(small, time) {
+  font-size: 13px;
+  line-height: 1.55;
+  color: #50675f;
+  font-weight: 400;
+}
+.published-review-coverage__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 12px;
+}
+.published-review-coverage__grid article, .published-review-coverage__empty {
+  min-width: 0;
+  padding: 14px 16px;
+  background: var(--card-bg, #fff);
+  border: 1px solid var(--border-color, #dbe5e9);
+  border-radius: 10px;
+}
+.published-review-coverage summary { cursor: pointer; padding: 7px 0; color: #076c5a; font-weight: 600; }
+.published-review-coverage details > div { border-top: 1px solid var(--border-color, #dbe5e9); padding-top: 10px; margin-top: 8px; }
+.recommendation-center .rc-paper .rc-paper { margin-top: 10px; padding: 0; border: 0; }
+@media (max-width: 600px) {
+  .recommendation-center .rc-review-days { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .rc-review-days :is(label, select) { grid-column: 1 / -1; }
+  .rc-review-days input { flex: 1; }
+  .rc-review-days a:first-of-type { margin-inline-start: 0; }
+  .recommendation-center .rc-review-days :is(input, select, button, a) { padding-inline: 6px; min-height: 44px; }
+  .recommendation-center .rc-ledger-heading small { display: block; }
+}

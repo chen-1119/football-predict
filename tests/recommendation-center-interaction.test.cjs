@@ -330,3 +330,25 @@ test('single and combo badges use frozen team names without substituting current
   assert.deepEqual(badges().map(node=>node.props['data-badge-name']),['历史串关主队0','历史串关客队0','历史串关主队1','历史串关客队1']);
   assert.equal(JSON.stringify({row,combo}),before);
 });
+
+test('review day, verified results, tab navigation and ledger filters have unambiguous scopes',async()=>{
+ const day='2026-08-13',initialReview={kind:'single',historyDay:day,date:'2026-08-03',q:'',market:'ALL',state:'ALL',page:1,version:''};
+ let latest;
+ const h=await harness({initialReview,onReviewChange:value=>{latest=value;}});
+ let tree=h.render();
+ assert.match(words(byClass(tree,'rc-eyebrow')[0]),/复盘竞彩日 2026-08-13/);
+ assert.equal(byClass(tree,'rc-review-days').length,1);
+ assert.equal(nodes(tree,n=>n.props?.href==='/fixtures/history?date='+day).length,1);
+ assert.equal(nodes(tree,n=>n.props?.['aria-label']==='已发布推荐统计').length,1);
+ assert.doesNotMatch(words(tree),/行情更新|每日竞彩复盘/);
+ const input=()=>nodes(byClass(tree,'rc-review-days')[0],n=>n.type==='input')[0];
+ input().props.onChange({target:{value:'2099-09-01'}});tree=h.render();
+ assert.equal(latest.historyDay,day);
+ input().props.onChange({target:{value:'2026-08-07'}});tree=h.render();
+ assert.equal(latest.historyDay,'2026-08-07');assert.equal(latest.date,initialReview.date);
+ button(tree,'2串1SP≥2.50').props.onClick();tree=h.render();
+ assert.equal(nodes(tree,n=>n.props?.href==='/fixtures/history?date=2026-08-07&tab=two').length,1);
+ assert.equal(nodes(tree,n=>n.props?.href==='/best?tab=two').length,1);
+ assert.equal(nodes(tree,n=>n.props?.['aria-label']==='已发布推荐统计').length,0);
+ assert.equal(latest.date,initialReview.date);
+});

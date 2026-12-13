@@ -98,4 +98,128 @@ test('runtime with empty native registry records absence without acquiring match
  assert.equal(result.status,'awaiting-model');assert.equal(result.registry.length,m.LEAGUES.length);assert.equal(result.created,0);
  assert.equal(db.log.some(q=>q.includes('match_snapshots')),false);
 });
+
+// Exercise the actual serializable protocol without a live database or live odds.
+async function ackFixture(){
+ const f=fixture(),db=poolAt(signed.NOW-1000);
+ await reg.install(f.packet,{pool:db.pool,expectedSha256:null});db.setNow(signed.NOW+1000);
+ const record=maker.make(f),key=record.id,ack=key+'-ack',query=db.client.query.bind(db.client);
+ const append=()=>runtime.append(db.pool,record,f);
+ const receipt=()=>JSON.parse(db.rows().get(ack).payload_json);
+ const projection=()=>runtime.projection(db.client,record.businessDate,signed.stamp(signed.NOW+60000),f.trustRegistry);
+ return {db,record,key,ack,query,append,receipt,projection};
+}
+const sqlFailure=code=>Object.assign(new Error('synthetic database failure'),{code});
+for(const state of ['55P03','40001','40P01'])test('only a rolled-back ACK retries under '+state,async()=>{
+ const {db,key,ack,query,append,receipt,projection}=await ackFixture();
+ let originals=0,attempts=0,original;
+ db.client.query=async(sql,args)=>{
+  if(sql.startsWith('INSERT')&&args[0]===key)originals++;
+  if(sql.startsWith('INSERT')&&args[0]===ack&&++attempts===1){
+   original=db.rows().get(key).payload_json;
+   await query(sql,args);db.setNow(signed.NOW+2000);throw sqlFailure(state);
+  }
+  return query(sql,args);
+ };
+ const result=await append();
+ assert.equal(result.acknowledged,true);assert.equal(originals,1);assert.equal(attempts,2);
+ assert.equal(db.rows().get(key).payload_json,original);assert.equal(receipt().observedAt,signed.stamp(signed.NOW+2000));
+ assert.equal((await projection()).records.length,1);
+});
+test('exhausted ACK retries leave an invisible original and later calls never backfill it',async()=>{
+ const {db,key,ack,query,append,projection}=await ackFixture();
+ let attempts=0;
+ db.client.query=async(sql,args)=>{
+  if(sql.startsWith('INSERT')&&args[0]===ack){attempts++;throw sqlFailure('55P03');}
+  return query(sql,args);
+ };
+ await assert.rejects(append(),{code:'LEAGUE_MODEL_ACK_RETRY_EXHAUSTED'});
+ assert.equal(attempts,3);assert(db.rows().has(key));assert(!db.rows().has(ack));
+ db.client.query=query;
+ const result=await append();
+ assert.equal(result.created,false);assert.equal(result.acknowledged,false);assert.equal(result.existingAcknowledged,false);
+ assert(!db.rows().has(ack));assert.equal((await projection()).records.length,0);
+});
+test('a retry cannot restart the original 30 second ACK window',async()=>{
+ const {db,ack,query,append}=await ackFixture();
+ let attempts=0;
+ db.client.query=async(sql,args)=>{
+  if(sql.startsWith('INSERT')&&args[0]===ack){
+   attempts++;db.setNow(signed.NOW+31001);throw sqlFailure('40001');
+  }
+  return query(sql,args);
+ };
+ await assert.rejects(append(),{code:'LEAGUE_MODEL_ACK_CLOCK'});
+ assert.equal(attempts,1);assert(!db.rows().has(ack));
+});
+test('ACK commit uncertainty is never retried and requires verified readback',async()=>{
+ const {db,ack,query,append}=await ackFixture();
+ let commits=0,writes=0;
+ db.client.query=async(sql,args)=>{
+  if(sql.startsWith('INSERT')&&args[0]===ack)writes++;
+  const result=await query(sql,args);
+  if(sql==='COMMIT'&&++commits===2)throw sqlFailure('40001');
+  return result;
+ };
+ await assert.rejects(append(),{code:'LEAGUE_MODEL_COMMIT_UNKNOWN'});
+ assert.equal(commits,2);assert.equal(writes,1);
+ const prior=await append();
+ assert.equal(prior.created,false);assert.equal(prior.acknowledged,false);assert.equal(prior.existingAcknowledged,true);
+ db.rows().get(ack).payload_sha256='f'.repeat(64);
+ await assert.rejects(append(),/SHA-256 mismatch/);assert.equal(writes,1);
+});
+for(const phase of ['original','rollback','non-transient'])test('no ACK retry on '+phase+' failure',async()=>{
+ const {db,key,ack,query,append}=await ackFixture();
+ let attempts=0;
+ const error=sqlFailure(phase==='non-transient'?'23505':'55P03');
+ db.client.query=async(sql,args)=>{
+  if(sql.startsWith('INSERT')&&args[0]===(phase==='original'?key:ack)){attempts++;throw error;}
+  if(phase==='rollback'&&sql==='ROLLBACK')throw sqlFailure('08006');
+  return query(sql,args);
+ };
+ await assert.rejects(append(),e=>e===error);assert.equal(attempts,1);assert(!db.rows().has(ack));
+});
+test('ACK retried after a conflict checks the original cutoff again after a lock wait',async()=>{
+ const f=fixture(),db=poolAt(signed.NOW-1000);
+ await reg.install(f.packet,{pool:db.pool,expectedSha256:null});db.setNow(signed.NOW+1000);
+ f.match.cutoffAt=signed.stamp(signed.NOW+2000);
+ const record=maker.make(f),ack=record.id+'-ack',query=db.client.query.bind(db.client);
+ let writes=0;
+ db.client.query=async(sql,args)=>{
+  if(sql.startsWith('INSERT')&&args[0]===ack){
+   if(++writes===1)throw sqlFailure('55P03');
+   db.setNow(signed.NOW+2000);
+  }
+  return query(sql,args);
+ };
+ await assert.rejects(runtime.append(db.pool,record,f),{code:'LEAGUE_MODEL_COMMIT_DEADLINE'});
+ assert.equal(writes,2);assert(db.rows().has(record.id));assert(!db.rows().has(ack));
+});
+test('trained cycle distinguishes verified existing references from missing ACKs without new publication',async()=>{
+ const f=fixture(),db=poolAt(signed.NOW-1000);
+ await reg.install(f.packet,{pool:db.pool,expectedSha256:null});db.setNow(signed.NOW+1000);
+ const record=maker.make(f);await runtime.append(db.pool,record,f);
+ const file=require.resolve('../scripts/recommendationPlatform/leagueBaselineRuntime.cjs');
+ const native=require('node:module').createRequire(file),mod={exports:{}};
+ const deps={
+  './repository.cjs':{Repository:class{async currentInputs(){return {current:[f.match]};}}},
+  './liveOfficialHandicap.cjs':{readLiveOfficialSnapshot:()=>f.snapshot},
+ };
+ class FixtureDate extends Date {
+  constructor(...args){super(...(args.length?args:[signed.NOW]));}
+  static now(){return signed.NOW;}
+ }
+ require('node:vm').runInNewContext(require('node:fs').readFileSync(file,'utf8'),{
+  module:mod,require:id=>deps[id]||native(id),structuredClone,Date:FixtureDate,
+ });
+ const run=()=>mod.exports.run({pool:db.pool,trustRegistry:f.trustRegistry});
+ const writes=()=>db.log.filter(s=>s.startsWith('INSERT')).length,before=writes(),old=await run();
+ assert.equal(old.status,'reference-recorded');assert.equal(old.existingAcknowledged,1);
+ assert.equal(old.created,0);assert.equal(old.acknowledged,0);assert.equal(old.blocked,0);
+ db.rows().delete(record.id+'-ack');
+ const missing=await run();
+ assert.equal(missing.status,'blocked');assert.equal(missing.existingUnacknowledged,1);
+ assert.equal(missing.blocked,1);assert.equal(missing.acknowledged,0);
+ assert.ok(missing.reasons.includes('LEAGUE_MODEL_ACK_MISSING'));assert.equal(writes(),before);
+});
 module.exports={fixture,poolAt};
