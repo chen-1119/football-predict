@@ -41,13 +41,13 @@ const {
 
 const collectorCycleId = "sporttery-relay:decision-snapshot-self-test";
 const collectorContext = createCollectorAttestationTestContext({ keyId: "decision-snapshot-test-ed25519" });
-const marketProvenance = (poolCode, providerObservedAt, receivedAt) => (
+const marketProvenance = (poolCode, providerObservedAt, receivedAt, drawOdds = 2.05) => (
   collectorContext.buildSignedMarketProvenance({
     poolCode,
     sourceMatchId: "snapshot_self_test",
     odds: poolCode === "HAD"
       ? { "1": 1.8, X: 3.4, "2": 4.2 }
-      : { "1": 2.7, X: 2.05, "2": 2.15 },
+      : { "1": 2.7, X: drawOdds, "2": 2.15 },
     handicapLine: poolCode === "HHAD" ? -1 : 0,
     sourceUrl: "https://webapi.sporttery.cn/gateway/test.qry",
     providerObservedAt,
@@ -219,6 +219,27 @@ assert.equal(selfTestSnapshot.sourceTimestamps.hadReceivedAt, mockMatch.oddsRece
 assert.equal(selfTestSnapshot.sourceTimestamps.hhadObservedAt, mockMatch.handicapOddsObservedAt);
 assert.equal(selfTestSnapshot.sourceTimestamps.hhadReceivedAt, mockMatch.handicapOddsReceivedAt);
 assert.equal(selfTestSnapshot.exposure.localEvidenceEligible, true);
+assert.deepEqual(selfTestSnapshot.probabilities.HAD, { "1": 0.55, X: 0.25, "2": 0.20 });
+assert.deepEqual(selfTestSnapshot.probabilities.HHAD.outcomes, { "1": 0.17, X: 0.58, "2": 0.25 });
+
+// The less-supported handicap draw has a valid clock and signed quote.
+// It still cannot be counted as locally eligible or published.
+const unsupportedDraw = clone(mockMatch);
+unsupportedDraw.handicapOdds.oddsX = 3.25;
+unsupportedDraw.handicapOddsMarketProvenance = marketProvenance(
+  "HHAD", unsupportedDraw.handicapOddsObservedAt, unsupportedDraw.handicapOddsReceivedAt, 3.25,
+);
+unsupportedDraw.probabilityModel.handicap.unifiedPosterior = { home: 30, draw: 45, away: 25 };
+for (const candidate of unsupportedDraw.probabilityModel.unifiedPosterior.candidates) {
+  if (candidate.market !== "HHAD") continue;
+  if (candidate.code === "X") Object.assign(candidate, { probability: 45, odds: 3.25 });
+  if (candidate.code === "1") candidate.probability = 30;
+}
+const rejectedDraw = buildCandidateDecisionSnapshot(unsupportedDraw, "2026-07-12T10:00:00.000Z");
+assert.equal(rejectedDraw.selectedCandidateKey, "HHAD:X:-1");
+assert.equal(rejectedDraw.clockAudit.eligible, true);
+assert.equal(rejectedDraw.exposure.localEvidenceEligible, false);
+assert.equal(rejectedDraw.exposure.publicEligible, false);
 assert.equal(selfTestSnapshot.lambdas.independentHome, 1.7);
 assert.equal(selfTestSnapshot.probabilities.HHAD.line, -1);
 assert.ok(selfTestSnapshot.exposure.shadowTracks?.HHAD_COMPANION);
