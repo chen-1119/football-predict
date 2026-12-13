@@ -12,6 +12,7 @@ const {
   readPointer,
   readGenerationFile,
   resolveCurrentGeneration,
+  resolveCurrentProjectionGeneration,
   resolveGeneration,
   resolvePreviousGeneration,
   sha256File,
@@ -631,14 +632,30 @@ const bundleSemanticHash = (payloads) => {
 
 const inspectRowsObjectFile = (filePath, relativePath, {
   semanticHasher = null, expectedBytes, expectedSha256,
-} = {}) => {
+} = {}, projection = null) => {
   const { streamJsonObjectArrays } = require("./streamedJsonObjectArrays.cjs");
   const { readSelectedJsonObjectFile } = require("./selectedJsonObjectFile.cjs");
   const before = fs.lstatSync(filePath);
-  const inspection = streamJsonObjectArrays(filePath, {
-    keys: semanticHasher ? [] : ["rows"], allowNonArrays: true,
-    inventoryFields: Boolean(semanticHasher), expectedBytes, expectedSha256, onItem: () => {},
-  });
+  let inspection;
+  if (projection) {
+    // Only this resolution's store-owned pass is eligible. Never reuse an
+    // inventory for the canonical semantic writer or another context.
+    const pass = projection.reads.get(relativePath);
+    if (semanticHasher || !pass || pass.filePath !== filePath || pass.inventory.bytes !== expectedBytes
+      || pass.inventory.sha256 !== expectedSha256 || !before.isFile() || before.isSymbolicLink()
+      || pass.before.dev !== before.dev || pass.before.ino !== before.ino
+      || pass.before.size !== before.size || pass.before.mtimeMs !== before.mtimeMs
+      || pass.before.ctimeMs !== before.ctimeMs) {
+      fail("GENERATION_FILE_CHANGED", relativePath + " changed after projection admission");
+    }
+    projection.reads.delete(relativePath);
+    inspection = pass.inventory;
+  } else {
+    inspection = streamJsonObjectArrays(filePath, {
+      keys: semanticHasher ? [] : ["rows"], allowNonArrays: true,
+      inventoryFields: Boolean(semanticHasher), expectedBytes, expectedSha256, onItem: () => {},
+    });
+  }
   const binding = { expectedBytes: inspection.bytes, expectedSha256: inspection.sha256 };
   let rows = inspection.counts.rows;
   let metadata = null;
@@ -692,7 +709,7 @@ const inspectRowsObjectFile = (filePath, relativePath, {
   return { rows, metadata, bytes: inspection.bytes, sha256: inspection.sha256 };
 };
 
-const generationPayloadReader = (context) => {
+const generationPayloadReader = (context, projection = null) => {
   const manifestPaths = new Set(context.manifest.files.map((entry) => entry.path));
   return {
     hasPayload: (relativePath) => manifestPaths.has(relativePath),
@@ -708,7 +725,7 @@ const generationPayloadReader = (context) => {
       const filePath = path.join(context.generationDir, ...relativePath.split("/"));
       return inspectRowsObjectFile(filePath, relativePath, {
         ...options, expectedBytes: entry.bytes, expectedSha256: entry.sha256,
-      });
+      }, projection);
     },
     reportedFiles: FILE_DEFINITIONS.filter((definition) => manifestPaths.has(definition.path)).length,
   };
@@ -1000,6 +1017,7 @@ const resolveActivePublication = ({
   storeDir,
   publicDataDir,
   validatePayloadSemantics = true,
+  prepareProjectionRows = false,
 }) => {
   const paths = storePaths(storeDir);
   if (!fs.existsSync(paths.currentPointer)) return legacyPublication(publicDataDir);
@@ -1013,8 +1031,17 @@ const resolveActivePublication = ({
     // defer the additional whole-bundle JSON/schema materialization until it
     // has proved the SQLite clone already carries this exact identity. Normal
     // callers retain semantic validation by default.
-    context = resolveCurrentGeneration({ storeDir });
-    if (validatePayloadSemantics) validateGenerationBundle(context);
+    if (typeof prepareProjectionRows !== "boolean" || (prepareProjectionRows && !validatePayloadSemantics)) {
+      fail("PUBLICATION_OPTION_INVALID", "projection rows require semantic validation");
+    }
+    if (prepareProjectionRows) {
+      const projection = resolveCurrentProjectionGeneration({ storeDir });
+      context = projection.context;
+      validateBundleReader({ ...generationPayloadReader(context, projection), sourceCycleId: context.sourceCycleId });
+    } else {
+      context = resolveCurrentGeneration({ storeDir });
+      if (validatePayloadSemantics) validateGenerationBundle(context);
+    }
   } catch (error) {
     fail("ACTIVE_GENERATION_INVALID", "active data generation is invalid", {
       causeCode: error?.code || null,

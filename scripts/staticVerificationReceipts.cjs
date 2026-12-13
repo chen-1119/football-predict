@@ -34,7 +34,7 @@ const PROFILES = Object.freeze({
     // Re-audited 2026-10-17: bounded scalar runs, arrays and 64-item boundaries.
     // Imports and complete 494 MB / 128 MiB heap evidence remain unchanged.
     auditedSha256: "f3dc560ea85e10d9a8f91cb3de00af672a3f6e4831ef17d7fa1c7c0f5636af65",
-    files: ["server/selectedJsonObjectFile.cjs", "server/selectedJsonFullHashWorker.cjs", "server/dataGenerationStore.cjs", "server/chunkedJsonFile.cjs"],
+    files: ["server/selectedJsonObjectFile.cjs", "server/selectedJsonFullHashWorker.cjs", "server/dataGenerationStore.cjs", "server/chunkedJsonFile.cjs", "server/streamedJsonObjectArrays.cjs"],
     trees: [],
     // These CJS modules execute; pin their audited code as well as hashing
     // actual input bytes. A newly introduced dependency requires a new audit.
@@ -44,7 +44,10 @@ const PROFILES = Object.freeze({
       // UTF-8/size/hash checks and the two-pass owned full-hash worker contract.
       "server/selectedJsonObjectFile.cjs": "678efdb2c68e0436a5695ba42c4bc170140fb01b399f847e55a56c82a619b053",
       "server/selectedJsonFullHashWorker.cjs": "95d7da747a18362bea6b457c2da1531c831afa6eceb98b55e5e4ad4a2b788b5c",
-      "server/dataGenerationStore.cjs": "aa682894ffc3d010d4c5aed5728c5d5bd500cbb7adb8845a607a35b6ee56e27e",
+      // 2026-12-13. Bind the projection reader and store together. The lease
+      // and ordinary generation paths still independently hash each file.
+      "server/dataGenerationStore.cjs": "a2b383d93409d409a9024e9b8b2b3069f5be1eba0482d04d008391374d474648",
+      "server/streamedJsonObjectArrays.cjs": "d1af6e932195bf9856f607f0b3aa15e9c46fdc68e17fe2164375b7f1adc0d27c",
       "server/chunkedJsonFile.cjs": "da65cde36f12868209d29f830d49c2ba37c27e6931e3a46dfac1a02d799705c3",
     }),
     absentEnvironment: ["VERIFY_SELECTED_JSON_SKIP_LARGE"],

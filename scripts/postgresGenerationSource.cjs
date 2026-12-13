@@ -223,7 +223,7 @@ function createPostgresGenerationSource(options = {}) {
   const root = path.resolve(__dirname, "..");
   const storeDir = path.resolve(options.storeDir || process.env.SERVER_STORE_DIR || process.env.DATA_STORE_DIR || path.join(root, "server-data"));
   const publicDataDir = path.resolve(options.publicDataDir || path.join(root, "public/data"));
-  const active = resolveActivePublication({ storeDir, publicDataDir });
+  const active = resolveActivePublication({ storeDir, publicDataDir, prepareProjectionRows: true });
   if (active.mode !== "active-generation") throw new Error("native PostgreSQL projection requires a validated immutable generation");
   const partition = require("../server/referenceIntegrityPartition.cjs");
   const hasIntegrity = active.context.manifest.files.some(entry => entry.path === partition.FILE_NAME);

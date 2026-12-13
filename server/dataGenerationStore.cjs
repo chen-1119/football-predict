@@ -325,13 +325,16 @@ const assertPlainFile = (filePath, relativePath) => {
   return stat;
 };
 
-const validateGenerationDirectory = ({
+// Public and lease validators always perform their own ordinary hash pass.
+// Only the dedicated projection resolver below can supply a new collection.
+const validateGenerationDirectory = options => verifyGenerationDirectory(options);
+const verifyGenerationDirectory = ({
   generationDir,
   expectedGenerationId,
   expectedManifestHash,
   expectedSourceCycleId,
   requireDirectoryName = true,
-}) => {
+}, projection = null) => {
   const resolvedDir = path.resolve(generationDir);
   const manifest = parseJsonFile(
     path.join(resolvedDir, MANIFEST_FILE),
@@ -404,7 +407,21 @@ const validateGenerationDirectory = ({
         actual: stat.size,
       });
     }
-    const actualHash = sha256File(absolutePath);
+    let actualHash;
+    const predictions = relativePath === "prediction-snapshots.json";
+    if (projection && (predictions || relativePath === "odds-history.json")) {
+      // This reader hashes the whole file, including unselected arrays. Only
+      // the store opens the file and decides which digest is authoritative.
+      const { streamJsonObjectArrays } = require("./streamedJsonObjectArrays.cjs");
+      const inventory = streamJsonObjectArrays(absolutePath, {
+        keys: ["rows"], allowNonArrays: true, expectedBytes: entry.bytes, expectedSha256: entry.sha256,
+        onItem: () => {},
+      });
+      actualHash = inventory.sha256;
+      projection.reads.set(relativePath, { filePath: absolutePath, before: stat, inventory });
+    } else {
+      actualHash = sha256File(absolutePath);
+    }
     if (actualHash !== entry.sha256) {
       fail("FILE_HASH_MISMATCH", `generation file hash mismatch: ${relativePath}`, {
         relativePath,
@@ -436,13 +453,13 @@ const validateGenerationDirectory = ({
   });
 };
 
-const resolvePointer = ({ paths, pointer, pointerPath }) => {
-  const context = validateGenerationDirectory({
+const resolvePointer = ({ paths, pointer, pointerPath }, projection = null) => {
+  const context = verifyGenerationDirectory({
     generationDir: path.join(paths.generationsDir, pointer.generationId),
     expectedGenerationId: pointer.generationId,
     expectedManifestHash: pointer.manifestHash,
     expectedSourceCycleId: pointer.sourceCycleId,
-  });
+  }, projection);
   return Object.freeze({
     ...context,
     pointer: Object.freeze({ ...pointer }),
@@ -457,6 +474,27 @@ const resolveCurrentGeneration = ({ storeDir }) => {
     pointer: readPointer(paths.currentPointer),
     pointerPath: paths.currentPointer,
   });
+};
+
+// All state belongs to this synchronous resolution. Neither the input nor
+// any externally supplied cache can substitute for a verified traversal.
+const resolveCurrentProjectionGeneration = ({ storeDir }) => {
+  const paths = storePaths(storeDir);
+  const reads = new Map();
+  const target = { paths, pointer: readPointer(paths.currentPointer), pointerPath: paths.currentPointer };
+  try {
+    const context = resolvePointer(target, { reads });
+    return { context, reads };
+  } catch (error) {
+    // A parser can fail before it reaches the digest at EOF. Preserve the
+    // original priority of byte errors anywhere in this same generation.
+    // Do not reread the pointer, retry the parser or admit a failed pass.
+    if (error instanceof SyntaxError || error instanceof RangeError || [
+      "FILE_JSON_INVALID", "STREAM_JSON_DEPTH_LIMIT", "STREAM_JSON_FIELDS_LIMIT",
+      "STREAM_JSON_FILE_LIMIT", "STREAM_JSON_ITEM_LIMIT",
+    ].includes(error?.code)) resolvePointer(target);
+    throw error;
+  }
 };
 
 const resolvePreviousGeneration = ({ storeDir }) => {
@@ -1190,6 +1228,7 @@ module.exports = {
   readGenerationSelectedObject,
   readPointer,
   resolveCurrentGeneration,
+  resolveCurrentProjectionGeneration,
   resolveGeneration,
   resolvePreviousGeneration,
   sha256,
