@@ -1,9 +1,50 @@
 "use strict";
 
-const payloadRowKey = (row, label) => label === "predictionSnapshots"
-  ? [row?.sourceMatchId || row?.matchId || "", row?.phase || "", row?.signature || "",
+// A rescheduled fixture can reuse the provider ID, signature and capture
+// bucket. Keep its rows out of the other event's bounded input window.
+const eventInstant = (value) => {
+  if (!value) return null;
+  const instant = Date.parse(value);
+  return Number.isFinite(instant) ? instant : "invalid";
+};
+
+// Only the two internal aliases can share an official source ID. Unknown
+// prefixes must not consume that event's slots before exact event matching.
+const distinctMatchId = (matchId, source) => {
+  const id = String(matchId || "").trim();
+  if (!source || id === `sporttery_${source}` || id === `fivehundred_${source}`) return "";
+  return id;
+};
+
+const inputEventKey = (row) => {
+  const source = String(row?.sourceMatchId || "").trim();
+  const id = source || String(row?.matchId || "").trim();
+  if (!id) return "";
+  const decision = row.decisionSnapshot;
+  const kickoff = eventInstant(row.kickoffTime || decision?.kickoffTime);
+  const version = eventInstant(row.eventVersion || decision?.eventVersion) ?? kickoff;
+  const key = [id, kickoff, version];
+  const outerId = distinctMatchId(row.matchId, source);
+  const innerId = distinctMatchId(decision?.matchId, source);
+  if (outerId || innerId) key.push(outerId, innerId);
+  // An envelope can be refreshed while retaining the original decision.
+  // Keep a conflicting inner identity separate before either can evict a
+  // valid row. Equivalent instants and optional versions share one cap.
+  if (decision) {
+    const innerKickoff = eventInstant(decision.kickoffTime) ?? kickoff;
+    const innerVersion = eventInstant(decision.eventVersion) ?? version;
+    const innerSource = String(decision.sourceMatchId || source).trim();
+    if (innerKickoff !== kickoff || innerVersion !== version || innerSource !== source) {
+      key.push(innerSource, innerKickoff, innerVersion);
+    }
+  }
+  return JSON.stringify(key);
+};
+
+const payloadRowKey = (row, label, eventKey = inputEventKey(row)) => label === "predictionSnapshots"
+  ? [eventKey, row?.phase || "", row?.signature || "",
     row?.featureSnapshotHash || row?.featureSnapshot?.hash || "legacy", row?.capturedAt || row?.firstSeenAt || ""].join("|")
-  : [row?.sourceMatchId || row?.matchId || "", row?.poolCode || row?.oddsPoolCode || "HAD",
+  : [eventKey, row?.poolCode || row?.oddsPoolCode || "HAD",
     row?.handicapLine ?? 0, row?.stateSignature || row?.captureBucket || row?.capturedAt || ""].join("|");
 
 const createModelInputCollector = (table, options = {}) => {
@@ -23,13 +64,13 @@ const createModelInputCollector = (table, options = {}) => {
       if (typeof options.acceptPayload === "function" && options.acceptPayload(payload) !== true) {
         audit.filteredRows += 1; return;
       }
-      const key = payloadRowKey(payload, label);
+      const matchKey = inputEventKey(payload);
+      const key = payloadRowKey(payload, label, matchKey);
       if (rowsByKey.has(key)) {
         audit.duplicateRows += 1;
         if (options.preferLatestRows === true) return;
       }
       if (maxRowsPerMatch > 0) {
-        const matchKey = String(payload.sourceMatchId || payload.matchId || "").trim();
         if (matchKey && !rowsByKey.has(key)) {
           const retainedKeys = retainedKeysByMatch.get(matchKey) || [];
           if (retainedKeys.length >= maxRowsPerMatch) {

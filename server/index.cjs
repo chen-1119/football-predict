@@ -5087,6 +5087,8 @@ const compactPredictionMetaForList = (meta, match) => {
   };
 };
 
+const { evaluationHealth, evidenceFloor, recommendationEvidence } = require("./modelReliability.cjs");
+
 const recommendationRiskTierRank = Object.freeze({
   stable: 0,
   watch: 1,
@@ -5151,23 +5153,35 @@ const applyRecommendationRiskFloor = (evaluation, globalRiskTier) => {
   };
 };
 
+const readPublishedEvaluation = (basePublication) =>
+  readStablePublicationMetadata(basePublication, "model-evaluation.json", null);
+
 const readGlobalRecommendationRiskTier = async (
   basePublication = null,
   latestEvaluationOverride = undefined,
 ) => {
   const effectiveBasePublication = basePublication || resolveBasePublication();
-  const publicationEvaluation = effectiveBasePublication?.context
-    ? readStablePublicationMetadata(effectiveBasePublication, "model-evaluation.json", null)
-    : await readJsonFile(path.join(dataDir, "model-evaluation.json"), null);
   const latestEvaluation = latestEvaluationOverride !== undefined
     ? latestEvaluationOverride
-    : effectiveBasePublication?.context
-      ? await readJsonFile(path.join(dataDir, "model-evaluation.json"), null)
-      : publicationEvaluation;
-  return mostConservativeRecommendationRiskTier(
+    : await readJsonFile(path.join(dataDir, "model-evaluation.json"), null);
+  const publicationEvaluation = effectiveBasePublication?.context
+    ? readPublishedEvaluation(effectiveBasePublication)
+    : latestEvaluation;
+  const reportedTier = mostConservativeRecommendationRiskTier(
     publicationEvaluation?.riskTiers?.overall?.tier,
     latestEvaluation?.riskTiers?.overall?.tier,
   );
+  return reportedTier === "stable"
+    ? evidenceFloor(publicationEvaluation, latestEvaluation, Date.now(), process.env)
+    : reportedTier;
+};
+
+// Use the same latest payload and immutable risk floor as /model/evaluation.
+// Never mutate the object cached by publication identity.
+const readHealthEvaluation = async (basePublication) => {
+  const latestEvaluation = await readJsonFile(path.join(dataDir, "model-evaluation.json"), null);
+  const globalRiskTier = await readGlobalRecommendationRiskTier(basePublication, latestEvaluation);
+  return applyRecommendationRiskFloor(latestEvaluation, globalRiskTier);
 };
 
 const enforceCurrentRecommendationEvidence = (match, prediction, globalRiskTier = "unknown") => {
@@ -7549,9 +7563,7 @@ const getPublicV1HealthBase = async () => {
   const meta = basePublication.context
     ? readStablePublicationMetadata(basePublication, "sync-meta.json", null)
     : await readJsonFile(path.join(dataDir, "sync-meta.json"), null);
-  const modelEvaluationPromise = basePublication.context
-    ? Promise.resolve(readStablePublicationMetadata(basePublication, "model-evaluation.json", null))
-    : readJsonFile(path.join(dataDir, "model-evaluation.json"), null);
+  const modelEvaluationPromise = readHealthEvaluation(basePublication);
   const [sources, sqlite, postgres, rawSyncWorkerStatus, modelEvaluationRaw, fastResultIntegrityRaw] = await Promise.all([
     getSourceHealth(),
     getCachedSqliteReadStatus(meta, basePublication.identity || null),
@@ -8048,63 +8060,63 @@ const numericOrZero = (value) => {
   return Number.isFinite(number) ? number : 0;
 };
 
-const coverageRatio = (coveredRows, totalRows) => {
-  const covered = numericOrZero(coveredRows);
-  const total = numericOrZero(totalRows);
-  if (total <= 0) return null;
-  return Number(Math.min(1, Math.max(0, covered / total)).toFixed(4));
-};
-
-const buildModelEvaluationHealth = (evaluation, sqlite) => {
-  const sample = evaluation?.sample && typeof evaluation.sample === "object" ? evaluation.sample : {};
-  const dataSources = sample.dataSources && typeof sample.dataSources === "object" ? sample.dataSources : {};
-  const oddsSource = dataSources.oddsHistory || {};
-  const predictionSource = dataSources.predictionSnapshots || {};
-  const modelOddsRows = numericOrZero(oddsSource.warehouseRows ?? oddsSource.sqliteRows ?? sample.oddsHistoryRows);
-  const modelPredictionRows = numericOrZero(predictionSource.warehouseRows ?? predictionSource.sqliteRows ?? sample.predictionSnapshots);
-  const sqliteOddsRows = numericOrZero(sqlite?.counts?.oddsSnapshots);
-  const sqlitePredictionRows = numericOrZero(sqlite?.counts?.predictionSnapshots);
-  const minOddsRows = Math.floor(sqliteOddsRows * modelEvaluationCoverageMinRatio);
-  const minPredictionRows = Math.floor(sqlitePredictionRows * modelEvaluationCoverageMinRatio);
-  const oddsCoverageOk = sqliteOddsRows <= 0 || modelOddsRows >= minOddsRows;
-  const predictionCoverageOk = sqlitePredictionRows <= 0 || modelPredictionRows >= minPredictionRows;
-  const generatedAt = evaluation?.generatedAt || null;
-  const inputAuditOk = evaluation?.inputAudit?.ok === true;
-  const riskTier = evaluation?.riskTiers?.overall?.tier || null;
-  const coverageOk = Boolean(evaluation)
-    && oddsCoverageOk
-    && predictionCoverageOk
-    && modelOddsRows > 0
-    && modelPredictionRows > 0;
+// Equal warehouse totals can come from two different full windows. Compare
+// the identities already recorded by the single model-input transaction.
+// A previous input does not by itself imply that eligible rows were missed.
+const describeEvaluationInputs = (evaluation, storage) => {
+  const count = (value) => Number.isSafeInteger(value) && value >= 0 ? value : null;
+  const instant = (value) => {
+    if (typeof value !== "string" || value.length !== 24) return null;
+    const ms = Date.parse(value);
+    return Number.isFinite(ms) && new Date(ms).toISOString() === value ? value : null;
+  };
+  const complete = (identity) => identity?.mode === "active-generation"
+    && typeof identity.manifestHash === "string" && /^[a-f0-9]{64}$/.test(identity.manifestHash)
+    && identity.generationId === `g-${identity.manifestHash}`
+    && typeof identity.sourceCycleId === "string" && identity.sourceCycleId.trim().length > 0
+    && instant(identity.committedAt) !== null;
+  const sample = evaluation.sample;
+  const sources = sample?.dataSources;
+  const snapshots = sources?.predictionSnapshots;
+  const input = sources?.matches?.publication;
+  const consistentInput = complete(input) && [sources.matches, snapshots, sources.oddsHistory].every(
+    (source) => source?.selectedSource === "postgres" && sqlitePublicationMatches(source.publication, input)
+  );
+  const postgres = storage?.primary === "postgres" ? storage.postgres : null;
+  const current = postgres?.available === true && postgres.baseReady === true && complete(postgres.publication)
+    ? postgres.publication : null;
+  let generationRelation = "unknown";
+  if (consistentInput && current) {
+    if (sqlitePublicationMatches(input, current)) generationRelation = "same-generation";
+    else if (input.generationId !== current.generationId) {
+      generationRelation = input.committedAt < current.committedAt ? "earlier-generation" : "different-generation";
+    }
+  }
+  const readRows = count(snapshots?.selectedRows);
+  const limit = count(snapshots?.limit);
+  const audit = evaluation.inputAudit;
   return {
-    ok: Boolean(evaluation?.ok !== false && generatedAt && coverageOk && inputAuditOk),
-    generatedAt,
-    version: evaluation?.version || null,
-    source: evaluation?.source || null,
-    coverageOk,
-    minCoverageRatio: modelEvaluationCoverageMinRatio,
-    odds: {
-      modelRows: modelOddsRows,
-      warehouseRows: sqliteOddsRows,
-      ...(storageMode.postgresOnly ? { postgresRows: sqliteOddsRows } : { sqliteRows: sqliteOddsRows }),
-      minRows: minOddsRows,
-      coverageRatio: coverageRatio(modelOddsRows, sqliteOddsRows),
-      ok: oddsCoverageOk
-    },
-    predictionSnapshots: {
-      modelRows: modelPredictionRows,
-      warehouseRows: sqlitePredictionRows,
-      ...(storageMode.postgresOnly ? { postgresRows: sqlitePredictionRows } : { sqliteRows: sqlitePredictionRows }),
-      minRows: minPredictionRows,
-      coverageRatio: coverageRatio(modelPredictionRows, sqlitePredictionRows),
-      ok: predictionCoverageOk
-    },
-    inputAuditOk,
-    riskTier,
-    probabilityRows: numericOrZero(sample.probabilityRows),
-    marketBaselineRows: numericOrZero(sample.marketBaselineRows)
+    coverageBasis: "row-count",
+    generationRelation,
+    inputCommittedAt: consistentInput ? input.committedAt : null,
+    currentCommittedAt: current?.committedAt ?? null,
+    snapshotRowsRead: readRows,
+    snapshotLimitReached: limit > 0 && readRows !== null && readRows <= limit ? readRows === limit : null,
+    retainedSnapshotRows: count(sample?.predictionSnapshots),
+    consideredRows: count(audit?.coverage?.probabilitySelection?.consideredRows),
+    excludedRows: count(audit?.coverage?.probabilitySelection?.excludedRows),
+    probabilityRows: count(sample?.probabilityRows),
+    promotionEligibleRows: count(audit?.coverage?.promotionEligibleRows),
+    marketBaselineRows: count(sample?.marketBaselineRows),
+    recommendationRows: count(sample?.predictionRows),
+    lastForecastTime: instant(audit?.timeWindow?.lastForecastTime),
+    lastKickoffTime: instant(audit?.timeWindow?.lastKickoffTime)
   };
 };
+
+const buildModelEvaluationHealth = (evaluation, warehouse) => evaluationHealth(evaluation, warehouse, {
+  ratio: modelEvaluationCoverageMinRatio, postgres: storageMode.postgresOnly, now: Date.now(), env: process.env
+});
 
 const compactErrorList = (items, limit = 10) => {
   if (!items) return [];
@@ -8585,30 +8597,8 @@ const buildPublicV1Health = async () => {
     fastResultIntegrityOk
     && (sourceDataFresh || fallbackDataFresh || emptyScheduleFresh)
   );
-  const minRecommendationRows = Number(process.env.MODEL_RELIABILITY_MIN_ROWS || 30);
-  const minPromotionBaselineRows = Number(process.env.MODEL_PROMOTION_MIN_BASELINE_ROWS || 500);
-  const minPromotionRollingPassRate = Number(process.env.MODEL_PROMOTION_MIN_ROLLING_PASS_RATE || 0.6);
-  const calibrationSample = Number(health.meta?.modelCalibration?.sample?.recommendationPool || 0);
-  const modelStrategy = health.meta?.modelStrategy || null;
-  const modelStrategyActivation = modelStrategy?.activation || null;
-  const promotionGate = modelStrategyActivation?.promotionGate || null;
-  const promotionSample = promotionGate?.sample || {};
-  const promotionMetrics = promotionGate?.metrics || {};
-  const promotionBaselineRows = Number(promotionSample.marketBaselineRows || 0);
-  const promotionRollingPassRate = Number(promotionMetrics.rollingPassRate);
-  const promotionModelSignalReady = promotionGate?.modelSignal?.readyForGuardedUse === true
-    && promotionGate?.modelSignal?.onlineEffect === "guarded-active"
-    && promotionGate?.eligibleScope === "model-signal";
-  const strategyRecommendationSample = Math.max(
-    Number(modelStrategy?.sample?.recommendationRows || 0),
-    Number(modelStrategy?.sample?.bestRows || 0),
-    promotionBaselineRows
-  );
-  const promotionGateReliable = modelStrategyActivation?.onlineEffect === "guarded-active"
-    && promotionGate?.status === "eligible"
-    && promotionModelSignalReady
-    && promotionBaselineRows >= minPromotionBaselineRows
-    && (!Number.isFinite(promotionRollingPassRate) || promotionRollingPassRate >= minPromotionRollingPassRate);
+  const modelStrategyActivation = health.meta?.modelStrategy?.activation;
+  const promotionGate = modelStrategyActivation?.promotionGate;
   const modelEvaluationHealth = buildModelEvaluationHealth(
     modelEvaluationRaw,
     health.storage?.primary === "postgres"
@@ -8627,10 +8617,64 @@ const buildPublicV1Health = async () => {
     && trainingAsset?.sourceKind === "signed-release-asset"
     && trainingAsset?.entry === ".release-model-assets/historical-training-index.json"
     && /^[a-f0-9]{64}$/i.test(String(trainingAsset?.sha256 || ""));
-  const recommendationReliable = dataFresh && modelEvaluationHealth.ok && modelRiskStable && (
-    calibrationSample >= minRecommendationRows
-    || promotionGateReliable
+  const {
+    calibrationSample, strategyRecommendationSample, calibrationReady, ledgerOk, minRecommendationRows,
+    promotionBaselineRows, promotionRollingPassRate, promotionModelSignalReady, promotionMatched, promotionReady
+  } = recommendationEvidence(health.meta, modelEvaluationHealth, process.env,
+    modelEvaluationRaw?.promotionEvidenceAudit?.manifest?.manifestHash);
+  const evaluationInputs = modelEvaluationRaw ? describeEvaluationInputs(modelEvaluationRaw, health.storage) : null;
+  const inputGenerationOk = health.storage?.primary !== "postgres" || (
+    ["same-generation", "earlier-generation"].includes(evaluationInputs?.generationRelation)
+    && Date.parse(evaluationInputs.inputCommittedAt) <= Date.parse(modelEvaluationHealth.generatedAt)
   );
+  const recommendationChecksOk = recommendationCoverage.coverageOk === true && recommendationCoverage.projectionParity.ok === true;
+  const blockers = [
+    ...(!dataFresh ? ["data-not-fresh"] : []),
+    ...(!modelEvaluationHealth.ok ? ["evaluation-not-ready"] : []),
+    ...(!inputGenerationOk ? ["evaluation-input-generation-unverified"] : []),
+    ...(!modelRiskStable ? ["model-risk-not-stable"] : []),
+    ...(!signedTrainingAssetOk ? ["signed-training-asset-unverified"] : []),
+    ...(!recommendationChecksOk ? ["recommendation-coverage-unverified"] : []),
+    ...(!calibrationReady && !promotionReady ? ["neither-calibration-nor-promotion-ready"] : [])
+  ];
+  const recommendationReliable = blockers.length === 0;
+  // Explain the exact decision above from this generation only. In particular,
+  // market baseline rows are not settled, publication-bound calibration rows.
+  // Never forward free-form reasons, candidate IDs or ledger errors publicly.
+  const riskCodes = new Set([
+    "publication-risk-floor", "input-audit-failed", "input-audit-promotion-blocked",
+    "probability-sample-critical", "probability-sample-small",
+    "market-baseline-critical", "market-baseline-small",
+    "current-model-trails-market", "market-comparison-missing",
+    "shadow-candidate-missing", "shadow-candidate-not-ready",
+    "calibration-buckets-missing", "calibration-error-high", "calibration-error-watch",
+    "clv-sample-critical", "clv-sample-small", "clv-rate-watch",
+    "recommendation-sample-missing", "recommendation-buckets-degraded", "recommendation-buckets-watch"
+  ]);
+  const riskReasons = modelEvaluationRaw?.riskTiers?.overall?.reasons;
+  const riskBlockers = new Set();
+  if (!modelRiskStable && Array.isArray(riskReasons)) {
+    for (const reason of riskReasons) {
+      if (reason?.tier === "watch" || reason?.tier === "degraded") {
+        riskBlockers.add(riskCodes.has(reason.code) ? reason.code : "other-model-risk");
+      }
+    }
+  }
+  const publicationLedger = health.meta?.recommendationPublicationLedger;
+  const reliabilityDiagnostics = {
+    blockers,
+    riskBlockers: [...riskBlockers],
+    calibrationMinimumRows: minRecommendationRows,
+    calibrationReady, promotionReady, promotionMatched, inputGenerationOk, ledgerOk,
+    evaluationInputs,
+    formalLedgerRows: publicationLedger?.valid === true
+      && Number.isSafeInteger(publicationLedger.rows) && publicationLedger.rows >= 0
+      && (publicationLedger.missing === false || publicationLedger.rows === 0)
+      ? publicationLedger.rows : null,
+    formalLedgerState: publicationLedger?.missing === true ? "missing"
+      : publicationLedger?.valid === false ? "invalid"
+        : publicationLedger?.valid === true ? "valid" : "unknown"
+  };
   return {
     ok: Boolean(dataFresh),
     apiVersion: "v1",
@@ -8715,8 +8759,9 @@ const buildPublicV1Health = async () => {
       marketBaselineRows: promotionBaselineRows,
       rollingPassRate: Number.isFinite(promotionRollingPassRate) ? promotionRollingPassRate : null,
       evaluation: modelEvaluationHealth,
+      reliabilityDiagnostics,
       reliabilitySource: recommendationReliable
-        ? (calibrationSample >= minRecommendationRows ? "calibration-sample" : "promotion-gate")
+        ? (calibrationReady ? "calibration-sample" : "promotion-gate")
         : null
     },
     sources: publicSourceHealth(health.sources)
@@ -8728,6 +8773,8 @@ const getPublicV1Health = async () => {
   if (
     publicV1HealthCache
     && sourceHealthEvidenceCurrent(publicV1HealthCache.value.sources, now)
+    && (!publicV1HealthCache.value.status?.modelEvaluationFresh
+      || now <= Date.parse(publicV1HealthCache.value.model?.evaluation?.validUntil))
     && now - publicV1HealthCache.createdAt <= publicV1HealthCacheTtlMs
   ) {
     return publicV1HealthCache.value;

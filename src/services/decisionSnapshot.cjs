@@ -231,33 +231,9 @@ const normalizeProbability = (value) => {
   return rounded(decimal);
 };
 
-const normalizeTriplet = (value) => {
-  if (!value || typeof value !== "object") return null;
-  const home = normalizeProbability(value.home ?? value["1"]);
-  const draw = normalizeProbability(value.draw ?? value.X);
-  const away = normalizeProbability(value.away ?? value["2"]);
-  if (![home, draw, away].every((item) => item !== null)) return null;
-  const total = home + draw + away;
-  if (!Number.isFinite(total) || total <= 0) return null;
-  return {
-    "1": rounded(home / total),
-    X: rounded(draw / total),
-    "2": rounded(away / total),
-  };
-};
-
-const normalizeTwoWay = (value, firstKey, secondKey) => {
-  if (!value || typeof value !== "object") return null;
-  const first = normalizeProbability(value[firstKey]);
-  const second = normalizeProbability(value[secondKey]);
-  if (first === null || second === null) return null;
-  const total = first + second;
-  if (!Number.isFinite(total) || total <= 0) return null;
-  return {
-    [firstKey]: rounded(first / total),
-    [secondKey]: rounded(second / total),
-  };
-};
+const { probabilityTripletFromFinal, probabilityPair } = require("./probabilityVector.cjs");
+const normalizeTriplet = (value) => probabilityTripletFromFinal(value, rounded);
+const normalizeTwoWay = (value, firstKey, secondKey) => probabilityPair(value, firstKey, secondKey, rounded);
 
 const normalizeOdds = (value) => {
   if (!value || typeof value !== "object") return null;

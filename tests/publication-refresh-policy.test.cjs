@@ -22,7 +22,7 @@ test('a fresh source cannot renew an older served generation', async () => {
   const when = secondsAgo => new Date(now - secondsAgo * 1000).toISOString();
   const health = {
     meta: { updatedAt: when(1), api:{transport:'direct',currentFreshnessTime:when(0),currentStale:false},
-      fastResultPublication:{publishedAt:when(0)}, files:{current:63} }, sources: { ok: true, sourceScores: {
+      fastResultPublication:{publishedAt:when(0)}, files:{current:63} }, sources: { ok: true, officialSourceRedundancy: { validUntil: when(-60) }, sourceScores: {
       sporttery: { updatedAt: when(1), stale: false }, 'five-hundred': { updatedAt: when(1), stale: false }
     }, fallbackCoverage: { usable: true, primaryStale: true, updatedAt: when(1) } },
     currentRead: { count: 63, stale: false, fileUpdatedAt:when(0), checkedAt: when(0), dbUpdatedAt: when(0) },
@@ -33,6 +33,8 @@ test('a fresh source cannot renew an older served generation', async () => {
     currentMetaTime: meta => Date.parse(meta.updatedAt), currentPublicationAgeSeconds: require('../server/publicationRefreshPolicy.cjs').currentPublicationAgeSeconds,
     boundedRuntimeEnv: (_env, _name, config) => config.fallback, Date: class extends Date { static now() { return now; } },
     timestampMs: value => Date.parse(value || '') || 0, buildModelEvaluationHealth: () => ({}),
+    sourceHealthFailure: null, ...require('../server/collectorQuorumEvidence.cjs'),
+    recommendationEvidence: require('../server/modelReliability.cjs').recommendationEvidence,
     installedSignedTrainingAsset: null, publicSourceHealth: x => x, process: { env: {} },
     require: name => { assert.equal(name, '../scripts/predictionExecutionCapture.cjs'); return { predictionCaptureStorageHealth: () => ({}) }; }
   });
@@ -117,7 +119,13 @@ test('resolver polls only identity before commit, then validates the advanced ge
   const message=await new Promise((resolve,reject)=>{
    vm.runInNewContext(code,{require(name){
     if(name==='node:worker_threads')return {parentPort:{postMessage:resolve},workerData:{requirePostgresPair:true,cachedPostgresIdentity:cached,ownerPid:1}};
-    if(name==='./dataGenerationBundle.cjs')return {sqlitePublicationMatches:(a,b)=>a.generationId===b.generationId&&a.manifestHash===b.manifestHash,resolveCommittedPostgresPublication:()=>{validations++;return {identity:current,context:{generationId:current.generationId}};},acquireGenerationReadLease:()=>{leases++;return {path:'temporary-test-lease'};}};
+    if(name==='./dataGenerationBundle.cjs')return {
+      acquireCommittedPostgresPublicationReadLease({postgresIdentity}){
+        assert.equal(postgresIdentity,current);leases++;
+        return {lease:{path:'temporary-test-lease',generationId:current.generationId,expiresAt:new Date(Date.now()+60000).toISOString()},publication:{identity:current,context:{generationId:current.generationId}}};
+      },
+      validateGenerationBundle(context){assert.equal(context.generationId,current.generationId);validations++;},
+      sqlitePublicationMatches:(a,b)=>a.generationId===b.generationId&&a.manifestHash===b.manifestHash,resolveCommittedPostgresPublication:()=>{validations++;return {identity:current,context:{generationId:current.generationId}};},acquireGenerationReadLease:()=>{leases++;return {path:'temporary-test-lease'};}};
     if(name==='./sqliteStore.cjs')return {};
     if(name==='./postgresStore.cjs')return {postgresEnabled:()=>true,createPostgresPool:()=>({end:async()=>{}})};
     if(name==='./postgresProjectionStore.cjs')return {readPostgresPublicationIdentity:async()=>({available:true,publication:current})};

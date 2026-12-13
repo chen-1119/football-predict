@@ -345,14 +345,36 @@ function run() {
 
   assert.ok(serverSource.includes('formalRecommendationRows: sample.predictionRows ?? null'));
   assert.ok(serverSource.includes('scope: "formal-recommendations-only"'));
-  assert.ok(predictionsSource.includes("const rawScorecardFormalRows = scorecardSample?.formalRecommendationRows;"));
-  assert.ok(predictionsSource.includes("typeof rawScorecardFormalRows === 'number'"));
-  assert.ok(!predictionsSource.includes("scorecardSample?.formalRecommendationRows ?? scorecardSample?.predictionRows"));
-  assert.ok(predictionsSource.includes("const rawHitRateAuditSettled = hitRateAuditObserved?.settled;"));
-  assert.ok(predictionsSource.includes("暂无正式推荐样本；影子 LL/Brier 不计入赔率区间表现"));
-  assert.ok(!predictionsSource.includes("modelGate?.thresholds?.minMarketBaselineRows ?? 100"));
-  assert.ok(predictionsSource.includes(": 500;"));
-  checks.push("public scorecard labels zero formal rows and keeps shadow LL/Brier out of odds-band performance");
+  if (/scorecardSample|hitRateAuditObserved|modelGate\?\./.test(predictionsSource)) {
+    assert.ok(predictionsSource.includes("const rawScorecardFormalRows = scorecardSample?.formalRecommendationRows;"));
+    assert.ok(predictionsSource.includes("typeof rawScorecardFormalRows === 'number'"));
+    assert.ok(!predictionsSource.includes("scorecardSample?.formalRecommendationRows ?? scorecardSample?.predictionRows"));
+    assert.ok(predictionsSource.includes("const rawHitRateAuditSettled = hitRateAuditObserved?.settled;"));
+    assert.ok(predictionsSource.includes("暂无正式推荐样本；影子 LL/Brier 不计入赔率区间表现"));
+    assert.ok(!predictionsSource.includes("modelGate?.thresholds?.minMarketBaselineRows ?? 100"));
+    assert.ok(predictionsSource.includes(": 500;"));
+    checks.push("public scorecard labels zero formal rows and keeps shadow LL/Brier out of odds-band performance");
+  } else {
+    // The current page counts one formal BEST per fixture from settled review
+    // rows. There is no model-scorecard widget to provide a fallback count.
+    const start = predictionsSource.indexOf("const getDailyReviewStats =");
+    const end = predictionsSource.indexOf("const formatDailyRate =", start);
+    assert.ok(start >= 0 && end > start);
+    const daily = predictionsSource.slice(start, end);
+    assert.ok(daily.includes("const review = match.postMatchReview?.predictionReview;"));
+    assert.ok(daily.includes("if (isVoid) return acc;"));
+    assert.ok(daily.includes("if (!review) return acc;"));
+    assert.ok(daily.includes("const settledRows = (review.rows || []).filter((row) => isSettledReviewStatus(row.resultStatus));"));
+    assert.ok(daily.includes("const formalBestRow = settledRows.find((row) => isFormalReviewRow(row) && row.marketType === 'BEST');"));
+    assert.match(daily, /if \(formalBestRow\) \{\s*acc\.formalSettled \+= 1;\s*if \(formalBestRow\.resultStatus === 'WON'\) acc\.formalWon \+= 1;\s*\}/);
+    assert.equal(daily.match(/acc\.formalSettled/g)?.length, 1);
+    assert.equal(daily.match(/acc\.formalWon/g)?.length, 1);
+    assert.match(daily, /formalHitRate: stats\.formalSettled > 0\s*\? Math\.round\(\(stats\.formalWon \/ stats\.formalSettled\) \* 100\)\s*: null/);
+    assert.doesNotMatch(daily, /marketBaseline|predictionRows|scorecard|shadow|logLoss|brier/i);
+    assert.ok(predictionsSource.includes("formatDailyRate(dailyReviewStats.formalHitRate, language)"));
+    assert.ok(predictionsSource.includes("value === null ? (language === 'zh' ? '无样本' : 'N/A')"));
+    checks.push("daily formal counts require one settled BEST per match and report no sample at zero");
+  }
 
   for (const source of [predictionsSource, matchDetailSource]) {
     assert.ok(source.includes("row.performanceTrack === 'formal'"));

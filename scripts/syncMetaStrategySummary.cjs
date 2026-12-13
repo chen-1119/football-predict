@@ -15,7 +15,8 @@ function summarizeStrategyForSyncMeta(strategy) {
   const gate = summary.activation.promotionGate;
   if (!record(gate)) return summary;
   const nextGate = pick(gate, ["version", "status", "onlineEffect", "eligibleScope", "checkedAt",
-    "sourceEvaluationVersion", "thresholds", "sample", "metrics", "modelSignal", "riskGuard", "reasons", "policy"]);
+    "sourceEvaluationVersion", "sourceEvaluationGeneratedAt", "sourceEvidenceHash",
+    "thresholds", "sample", "metrics", "modelSignal", "riskGuard", "reasons", "policy"]);
   if (record(gate.metrics)) nextGate.metrics = pick(gate.metrics, ["logLossImprovement", "brierImprovement",
     "accuracyDelta", "rollingPassRate", "rollingSource", "currentModelLogLossImprovement",
     "currentModelBrierImprovement", "bestModelLogLossImprovement", "bestModelBrierImprovement", "bestModelRollingPassRate"]);

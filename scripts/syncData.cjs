@@ -6129,7 +6129,7 @@ function dedupeAnalysisMatches(matches) {
   return [...byId.values()];
 }
 
-function buildPredictionHealth(existingMatches, publicationIndex = null) {
+function buildPredictionHealth(existingMatches, publicationIndex = null, verifiedRows = null) {
   const summarize = (rows, minSettled = 24, minHitRate = 0.38) => {
     const settledRows = rows.filter((row) => row.resultStatus === "WON" || row.resultStatus === "LOST");
     const won = settledRows.filter((row) => row.resultStatus === "WON").length;
@@ -6161,32 +6161,13 @@ function buildPredictionHealth(existingMatches, publicationIndex = null) {
     return Object.fromEntries(Object.entries(output).map(([key, group]) => [key, summarize(group, minSettled, minHitRate)]));
   };
 
-  const rows = [];
-  for (const match of dedupeAnalysisMatches(existingMatches || [])) {
-    if (!isTrustedFinishedForSettlement(match)) continue;
-    for (const prediction of match.predictions || []) {
-      if (!prediction || prediction.tipCode === "WATCH") continue;
-      if (!isFormalMainPredictionForMetrics(match, prediction, publicationIndex)) continue;
-      if (prediction.resultStatus !== "WON" && prediction.resultStatus !== "LOST") continue;
-      const profileKey = predictionProfileKey(match);
-      const odds = Number(prediction.odds || 0);
-      const marketType = predictionGameplayMarket(prediction);
-      rows.push({
-        marketType,
-        roleMarketType: normText(prediction.marketType).toUpperCase(),
-        tipCode: prediction.tipCode,
-        odds,
-        oddsBucket: predictionOddsBucket(odds),
-        profileKey,
-        matchDay: matchReviewDate(match),
-        isSidePick: prediction.tipCode === "1" || prediction.tipCode === "2",
-        isHomePick: prediction.tipCode === "1",
-        isAwayPick: prediction.tipCode === "2",
-        isLowSpSide: (prediction.tipCode === "1" || prediction.tipCode === "2") && odds > 0 && odds <= 1.7,
-        resultStatus: prediction.resultStatus,
-      });
-    }
-  }
+  const rows = (verifiedRows ?? predictionRowsFromMatches(existingMatches, publicationIndex)).map((row) => ({
+    ...row,
+    isSidePick: row.tipCode === "1" || row.tipCode === "2",
+    isHomePick: row.tipCode === "1",
+    isAwayPick: row.tipCode === "2",
+    isLowSpSide: (row.tipCode === "1" || row.tipCode === "2") && row.odds > 0 && row.odds <= 1.7,
+  }));
 
   const byMarket = Object.fromEntries(
     ["1X2", "HHAD", "GOALS"].map((marketType) => [
@@ -6262,54 +6243,80 @@ function hardCoolingBucket(bucket, minSettled = 5, maxHitRate = 0.42) {
   return settled >= minSettled && hitRate !== null && hitRate < maxHitRate;
 }
 
-function predictionRowsFromMatches(existingMatches, publicationIndex = null) {
-  const rows = [];
-  for (const match of dedupeAnalysisMatches(existingMatches || [])) {
-    if (!isTrustedFinishedForSettlement(match)) continue;
-    if (!Number.isFinite(match.scoreHome) || !Number.isFinite(match.scoreAway)) continue;
-    const actual = match.scoreHome > match.scoreAway ? "1" : match.scoreHome < match.scoreAway ? "2" : "X";
-    const totalGoals = match.scoreHome + match.scoreAway;
-    const finalProbabilities = match.probabilityModel?.oneXTwo?.final;
-    const marketProbabilities = match.probabilityModel?.oneXTwo?.market;
-    const profileKey = predictionProfileKey(match);
+// Read the publication binding and settlement from the SAME original copy.
+// Retain metric fields only. A merged public match can combine a prediction
+// from one file with a score from another and is not evidence of a settlement.
+function createCalibrationCollector(publicationIndex) {
+  const settlements = require("./verifiedSettlementIndex.cjs").createVerifiedSettlementIndex();
+  const candidates = [];
+  function add(existingMatches) {
+    for (const match of existingMatches || []) {
+      if (!isTrustedFinishedForSettlement(match)) continue;
+      if (!Number.isFinite(match.scoreHome) || !Number.isFinite(match.scoreAway)) continue;
+      const actual = match.scoreHome > match.scoreAway ? "1" : match.scoreHome < match.scoreAway ? "2" : "X";
+      const totalGoals = match.scoreHome + match.scoreAway;
+      const finalProbabilities = match.probabilityModel?.oneXTwo?.final;
+      const marketProbabilities = match.probabilityModel?.oneXTwo?.market;
+      const profileKey = predictionProfileKey(match);
 
-    for (const prediction of match.predictions || []) {
-      if (!prediction || prediction.tipCode === "WATCH") continue;
-      if (!isFormalMainPredictionForMetrics(match, prediction, publicationIndex)) continue;
-      if (prediction.resultStatus !== "WON" && prediction.resultStatus !== "LOST") continue;
-      const marketType = predictionGameplayMarket(prediction);
-      const isOneXTwo = marketType === "1X2";
-      const probability = isOneXTwo && finalProbabilities
-        ? prediction.tipCode === "1"
-          ? finalProbabilities.home
-          : prediction.tipCode === "X"
-            ? finalProbabilities.draw
-            : prediction.tipCode === "2"
-              ? finalProbabilities.away
-              : null
-        : null;
-      rows.push({
-        sourceMatchId: normText(match.sourceMatchId || String(match.id || "").replace(/^sporttery_/, "")),
-        marketType,
-        roleMarketType: normText(prediction.marketType).toUpperCase(),
-        tipCode: prediction.tipCode,
-        odds: Number(prediction.odds || 0),
-        oddsBucket: predictionOddsBucket(prediction.odds),
-        profileKey,
-        policyVersion: match.predictionMeta?.policyVersion || "unknown",
-        promptVersion: match.predictionMeta?.promptVersion || "unknown",
-        resultStatus: prediction.resultStatus,
-        kickoffTime: match.kickoffTime,
-        matchDay: matchReviewDate(match),
-        actual,
-        totalGoals,
-        probability,
-        finalProbabilities: isOneXTwo ? finalProbabilities : null,
-        marketProbabilities: isOneXTwo ? marketProbabilities : null,
-      });
+      for (const prediction of match.predictions || []) {
+        if (!prediction || prediction.tipCode === "WATCH") continue;
+        if (!isFormalMainPredictionForMetrics(match, prediction, publicationIndex)) continue;
+        if (prediction.resultStatus !== "WON" && prediction.resultStatus !== "LOST") continue;
+        const publication = resolvePublishedRecommendation(match, prediction, publicationIndex);
+        if (!settlements.observe(match, prediction, publication)) continue;
+        const marketType = predictionGameplayMarket(prediction);
+        const isOneXTwo = marketType === "1X2";
+        const probability = isOneXTwo && finalProbabilities
+          ? prediction.tipCode === "1"
+            ? finalProbabilities.home
+            : prediction.tipCode === "X"
+              ? finalProbabilities.draw
+              : prediction.tipCode === "2"
+                ? finalProbabilities.away
+                : null
+          : null;
+        candidates.push({
+          id: publication.publicationId, scoreHome: match.scoreHome, scoreAway: match.scoreAway,
+          quality: analysisMatchQuality(match),
+          row: {
+            sourceMatchId: normText(match.sourceMatchId || String(match.id || "").replace(/^sporttery_/, "")),
+            marketType,
+            roleMarketType: normText(prediction.marketType).toUpperCase(),
+            tipCode: prediction.tipCode,
+            odds: Number(prediction.odds || 0),
+            oddsBucket: predictionOddsBucket(prediction.odds),
+            profileKey,
+            policyVersion: match.predictionMeta?.policyVersion || "unknown",
+            promptVersion: match.predictionMeta?.promptVersion || "unknown",
+            resultStatus: prediction.resultStatus,
+            kickoffTime: match.kickoffTime,
+            matchDay: matchReviewDate(match),
+            actual,
+            totalGoals,
+            probability,
+            finalProbabilities: isOneXTwo ? finalProbabilities : null,
+            marketProbabilities: isOneXTwo ? marketProbabilities : null,
+          }
+        });
+      }
     }
   }
-  return rows;
+  function finish() {
+    const selected = new Map();
+    for (const { id, scoreHome, scoreAway, quality, row } of candidates) {
+      if (!settlements.accepts(id, row.resultStatus, scoreHome, scoreAway)) continue;
+      if (!selected.has(id) || selected.get(id).quality < quality) selected.set(id, { quality, row });
+    }
+    return Array.from(selected.values(), (value) => value.row);
+  }
+  return { add, finish };
+}
+
+function predictionRowsFromMatches(existingMatches, publicationIndex = null) {
+  const collector = createCalibrationCollector(publicationIndex);
+  collector.add(existingMatches);
+  return collector.finish();
 }
 
 function summarizeCalibrationRows(rows) {
@@ -6745,8 +6752,8 @@ function calibrationGateForProfile(summary, profileKey) {
   };
 }
 
-function buildModelCalibration(existingMatches, publicationIndex = null) {
-  const rows = predictionRowsFromMatches(existingMatches, publicationIndex);
+function buildModelCalibration(existingMatches, publicationIndex = null, verifiedRows = null) {
+  const rows = verifiedRows ?? predictionRowsFromMatches(existingMatches, publicationIndex);
   const oneXTwoRows = rows.filter((row) => row.marketType === "1X2");
   const hhadRows = rows.filter((row) => row.marketType === "HHAD");
   const bestRows = rows.filter((row) => row.roleMarketType === "BEST");
@@ -14962,7 +14969,8 @@ function loadUnresolvedMatchArchive() {
   }
 }
 
-function loadExistingMatchStore() {
+function loadExistingMatchStore(publicationIndex = null) {
+  const formal = createCalibrationCollector(publicationIndex);
   const publicDir = path.join(__dirname, "..", "public");
   const historyFile = path.join(publicDir, "data", "matches-history.json");
   const files = [
@@ -14974,6 +14982,7 @@ function loadExistingMatchStore() {
   let historyRows = 0;
   for (const file of files) {
     const rows = readJsonArray(file);
+    formal.add(rows);
     if (file === historyFile) historyRows = rows.length;
     for (const match of rows) {
       const key = matchStoreKey(match);
@@ -14982,7 +14991,9 @@ function loadExistingMatchStore() {
       byId.set(key, existing ? mergeStoredPublishedMatch(existing, match) : bindCanonicalMatchIdentity(match, key));
     }
   }
-  for (const match of loadUnresolvedMatchArchive()) {
+  const archive = loadUnresolvedMatchArchive();
+  formal.add(archive);
+  for (const match of archive) {
     const key = matchStoreKey(match);
     if (!key) continue;
     const existing = byId.get(key);
@@ -14991,6 +15002,7 @@ function loadExistingMatchStore() {
   return {
     matches: Array.from(byId.values()),
     historyRows,
+    verifiedRows: formal.finish(),
   };
 }
 
@@ -17994,7 +18006,9 @@ async function sync() {
   }
   fs.mkdirSync(publicDir, { recursive: true });
   const existingUnresolvedArchive = loadUnresolvedMatchArchive();
-  const existingStore = loadExistingMatchStore();
+  let publicationLedgerLoad = loadPublicationLedger(RECOMMENDATION_PUBLICATION_LEDGER_PATH);
+  let publicationIndex = buildPublicationLedgerIndex(publicationLedgerLoad);
+  const existingStore = loadExistingMatchStore(publicationIndex);
   // Old builds could transiently settle predictions from a 500.com score
   // before lifecycle reconciliation rejected the non-official FINISHED state.
   // Scrub that legacy contamination before any health/calibration input reads.
@@ -18034,8 +18048,6 @@ async function sync() {
     path.join(__dirname, "..", "server-data", "model-strategy.json"),
   ]);
   const existingTeamIndex = loadExistingJsonObject(path.join(dataDir, "team-index.json"));
-  let publicationLedgerLoad = loadPublicationLedger(RECOMMENDATION_PUBLICATION_LEDGER_PATH);
-  let publicationIndex = buildPublicationLedgerIndex(publicationLedgerLoad);
   const externalSignals = loadExternalSignals(publicDir);
   const preMatchSignals = loadPreMatchSignals(publicDir);
   const uefaOfficialResults = loadUefaOfficialResults(path.join(dataDir, "uefa-official-results.json"));
@@ -18052,7 +18064,7 @@ async function sync() {
   const worldCupKimiDataset = loadWorldCupKimiDataset();
   const worldCupKimiSummary = worldCupDatasetSummary(worldCupKimiDataset);
   const predictionHealth = {
-    ...buildPredictionHealth(existingMatches, publicationIndex),
+    ...buildPredictionHealth(existingMatches, publicationIndex, existingStore.verifiedRows),
     dataSources: {
       worldCupKimi: {
         status: worldCupKimiSummary?.modelingStatus || "rejected",
@@ -18065,7 +18077,7 @@ async function sync() {
     },
   };
   const modelCalibration = preserveRootTimestamps(
-    applyModelStrategyToCalibration(buildModelCalibration(existingMatches, publicationIndex), existingModelStrategy),
+    applyModelStrategyToCalibration(buildModelCalibration(existingMatches, publicationIndex, existingStore.verifiedRows), existingModelStrategy),
     existingModelCalibration,
     ["generatedAt"]
   );

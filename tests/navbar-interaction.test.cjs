@@ -58,11 +58,11 @@ test('opening another disclosure or moving focus outside dismisses the previous 
 });
 
 test('the status panel separates publication age from source time and reports independent risk blockers',()=>{
-  const h=mount(), version='2026-12-13T00:00:00Z';
+  const h=mount(), version='2025-12-13T00:00:00Z';
   const data=h.app.dataSync;
   Object.assign(data,{currentPublicationFresh:false,primarySourceFresh:true,publicationAgeSeconds:1930,
-    modelRiskStable:false,modelEvaluationFresh:true,modelHealth:{evaluation:{generatedAt:version,riskTier:'watch'}},
-    modelEvaluation:{ok:true,generatedAt:version,backtest:{riskTiers:{generatedAt:version,overall:{tier:'watch',reasons:[
+    modelRiskStable:false,modelEvaluationFresh:true,modelHealth:{evaluation:{ok:true,coverageOk:true,generatedAt:version,riskTier:'watch'}},
+    modelEvaluation:{ok:true,generatedAt:version,backtest:{generatedAt:version,riskTiers:{generatedAt:version,overall:{tier:'watch',reasons:[
       {code:'probability-sample-small',evidence:{probabilityRows:486,targetRows:500}},
       {code:'market-baseline-small',evidence:{marketBaselineRows:382,targetRows:500}},
       {code:'input-audit-promotion-blocked',evidence:{promotionBlockers:['promotion-cohort-rows:303<500']}},
@@ -74,7 +74,7 @@ test('the status panel separates publication age from source time and reports in
   const zh=panel();
   for(const detail of ['主数据源已更新','32 分 10 秒','486/500','382/500','303/500','市场基准','独立验证','实际命中率','收盘价','已结算正式推荐'])assert.ok(zh.includes(detail),detail);
   h.app.language='en';assert.match(panel(),/32m 10s old/);assert.match(panel(),/Probability sample below target/);
-  data.modelHealth.evaluation.generatedAt='2026-12-13T01:00:00Z';
+  data.modelHealth.evaluation.generatedAt='2025-12-13T01:00:00Z';
   assert.doesNotMatch(panel(),/486\/500/);assert.match(panel(),/Matching details are pending/);
   data.modelEvaluationFresh=false;data.publicationAgeSeconds=null;
   assert.doesNotMatch(panel(),/32m|0m 0s/);assert.match(panel(),/Older details are hidden/);
