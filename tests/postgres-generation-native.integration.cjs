@@ -21,6 +21,11 @@ async function verify(pool){
  const snapshot={updatedAt:auditAt,retentionDays:31,rows:[],publicReferenceDecisions:fixtures.map(f=>f.record),publicReferenceEvidence:fixtures.map(f=>f.entry)};
  const meta={source:'sporttery',sourceCycleId:'native-pg-reference',updatedAt:auditAt},external={updatedAt:auditAt,source:'external',matches:{}};
  const payloads={'matches-current.json':[fixtures[1].match],'matches-history.json':[],'sync-meta.json':meta,'external-signals.json':external,'odds-history.json':{rows:[]},'prediction-snapshots.json':snapshot,'model-calibration.json':{version:'qa',generatedAt:auditAt}};
+ const oddsBatchFixture=Array.from({length:130},(_,i)=>({
+  sourceMatchId:String(771000+i),matchId:'sporttery_'+(771000+i),poolCode:'HAD',
+  capturedAt:auditAt,odds1:1.8,oddsX:3.3,odds2:4.1,seenCount:1,
+ }));
+ payloads['odds-history.json'].rows=oddsBatchFixture;
  const publish=()=>{for(const[name,payload]of Object.entries(payloads))fs.writeFileSync(path.join(publicDataDir,name),JSON.stringify(payload));return commitCurrentDataGeneration({storeDir,publicDataDir,sourceCycleId:meta.sourceCycleId,committedAt:auditAt});};
  const source=()=>createPostgresGenerationSource({storeDir,publicDataDir});
  const sync=(options={})=>syncPostgresProjectionFromSource(source(),{pool:mapped,mode:'incremental',aiArenaPath:path.join(temp,'absent-arena.json'),...options});
@@ -49,15 +54,18 @@ async function verify(pool){
   snapshot.publicReferenceEvidence[1].evidence.probabilityModel.version='synthetic-model';
   const lateFailureFixture=fixture({id:'887105'});
   snapshot.publicReferenceDecisions.push(lateFailureFixture.record);snapshot.publicReferenceEvidence.push(lateFailureFixture.entry);
+  oddsBatchFixture[0].seenCount=3;
   meta.sourceCycleId+='-late-failure';publish();
   let assembled=false;const temporaryNames=[];
   const failingPool={query:q,async connect(){const client=await mapped.connect();return{release:()=>client.release(),async query(sql,args){
    if(sql.includes('string_agg(piece'))assembled=true;
    if(sql.startsWith('CREATE TEMP TABLE projection_json_parts_'))temporaryNames.push(sql.match(/CREATE TEMP TABLE (projection_json_parts_[a-f0-9]+(?:_text|_json)?)/)[1]);
-   if(sql.includes('SELECT id, state_key, captured_at, first_seen_at, last_seen_at, seen_count FROM football.prediction_snapshots'))throw new Error('injected-after-streamed-source');
+   if(sql.includes('SELECT id, state_key, captured_at, first_seen_at, last_seen_at, seen_count') && sql.includes('FROM football.prediction_snapshots ORDER BY id'))throw new Error('injected-after-streamed-source');
    return client.query(sql,args);
   }};}};
   await assert.rejects(syncPostgresProjectionFromSource(source(),{pool:failingPool,mode:'incremental',aiArenaPath:path.join(temp,'absent-arena.json')}),/injected-after-streamed-source/);
+  const oddsState=async()=> (await q("SELECT count(*)::int AS total, max(seen_count) AS observations FROM football.odds_snapshots")).rows[0];
+  assert.deepEqual(await oddsState(),{total:130,observations:1});
   assert.equal(assembled,true);assert.deepEqual(await state(),before);
   assert.equal((await q("SELECT count(*)::int AS count FROM pg_class WHERE relname=ANY($1::text[]) AND relpersistence='t'",[temporaryNames])).rows[0].count,0);
   passed.push('failure after real segmented JSON assembly rolls back source rows, metadata, receipts and temporary parts');
@@ -86,7 +94,9 @@ async function verify(pool){
   await assert.rejects(sync({beforeCommit:async(client,context)=>{await verifyPending(client,context);throw new Error('injected-frozen-validation-before-commit');}}),/injected-frozen-validation-before-commit/);
   assert.equal(verified,1);assert.deepEqual(await state(),before);
   passed.push('actual archive/index/shards, frozen decisions, publication and receipt validate before COMMIT; callback rejection rolls them all back');
+  assert.deepEqual(await oddsState(),{total:130,observations:1});
   const accepted=await sync({beforeCommit:verifyPending});assert.equal(accepted.skipped,false);assert.equal(verified,2);assert.equal((await state()).frozen.length,2);
+  assert.deepEqual(await oddsState(),{total:130,observations:3});
   let skippedVerified=false;
   const skipped=await sync({beforeCommit:async(client,context)=>{assert.equal(context.skipped,true);assert.equal(context.previousRunId,accepted.runId);assert.equal((await client.query('SELECT count(*)::int AS count FROM football.frozen_recommendations')).rows[0].count,2);skippedVerified=true;}});
   assert.equal(skipped.skipped,true);assert.equal(skippedVerified,true);

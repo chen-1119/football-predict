@@ -165,6 +165,57 @@ function spoolGenerationRows(context, name, limitRows, tempDir, complete = false
   } catch (error) { close(); throw error; }
 }
 
+// Match the projection writer's byte budget. A single large snapshot is read
+// alone, never as part of a page holding many large JSON documents.
+const STATE_PAGE_ROWS = 128;
+const STATE_PAGE_BYTES = 4 * 1024 * 1024;
+const STATE_SINGLE_BYTES = 128 * 1024 * 1024;
+
+function* statePages(descriptors, keep) {
+  let page = [], bytes = 0;
+  for (const descriptor of descriptors) {
+    if (!keep.has(descriptor.id)) continue;
+    if (page.length && (page.length === STATE_PAGE_ROWS || bytes + descriptor.item.bytes > STATE_PAGE_BYTES)) {
+      yield page;
+      page = [];
+      bytes = 0;
+    }
+    page.push(descriptor);
+    bytes += descriptor.item.bytes;
+  }
+  if (page.length) yield page;
+}
+
+// Use the caller's SERIALIZABLE transaction and the exact inventory versions.
+// CASE keeps large JSON out of the wire response before node-postgres buffers
+// it. Explicit columns also avoid parsing a second (JSON-typed) payload.
+async function readStoredStates(client, kind, ids, inventory) {
+  const stored = new Map();
+  if (!ids.length) return stored;
+  const table = kind === "odds" ? "odds_snapshots" : "prediction_snapshots";
+  const fields = kind === "odds" ? "pool, bookmaker, handicap_line" : "phase";
+  const limitBytes = ids.length === 1 ? STATE_SINGLE_BYTES : Math.floor(STATE_PAGE_BYTES / ids.length);
+  const { rows } = await client.query(`
+    SELECT id, state_key, match_id, source_match_id, ${fields}, captured_at,
+      first_seen_at, last_seen_at, seen_count, xmin::text AS row_version,
+      CASE WHEN octet_length(payload::text) <= $2::integer THEN payload::text END AS payload
+    FROM football.${table} WHERE id = ANY($1::text[])`, [ids, limitBytes]);
+  const expected = new Set(ids);
+  for (const { row_version, ...row } of rows) {
+    const previous = inventory.get(row.id);
+    if (!expected.delete(row.id) || !previous || row_version !== previous.row_version || row.state_key !== previous.state_key) {
+      throw new Error("native projection state inventory changed");
+    }
+    if (row.payload === null && ids.length === 1) throw new Error("native projection state exceeds single-row byte limit");
+    if (row.payload !== null && (typeof row.payload !== "string" || Buffer.byteLength(row.payload) > limitBytes)) {
+      throw new Error("native projection state exceeds page byte limit");
+    }
+    stored.set(row.id, normalizeStoredRow(row));
+  }
+  if (expected.size) throw new Error("native projection state inventory changed");
+  return stored;
+}
+
 // Real immutable generation reader. No node:sqlite, SQLite database, or SQL
 // compatibility facade is used. Existing PG state is read under the writer's
 // SERIALIZABLE transaction/advisory lock; old states survive input retention.
@@ -336,33 +387,44 @@ function createPostgresGenerationSource(options = {}) {
       candidates.set(candidate.id, { id: candidate.id, lastSeenAt: merged.lastSeenAt, capturedAt: merged.capturedAt, item: input.append(merged) });
     }
     // Small metadata inventory only; do not load the multi-GB warehouse into V8.
-    const old = (await client.query(`SELECT id, state_key, captured_at, first_seen_at, last_seen_at, seen_count FROM football.${table} ORDER BY id`)).rows.map(normalizeStoredRow);
+    const old = (await client.query(`SELECT id, state_key, captured_at, first_seen_at, last_seen_at, seen_count, xmin::text AS row_version FROM football.${table} ORDER BY id`)).rows.map(normalizeStoredRow);
     const oldById = new Map(old.map(row => [row.id, row]));
     const mergedTimes = new Map(old.map(row => [row.id, row.last_seen_at || row.captured_at]));
     for (const state of candidates.values()) mergedTimes.set(state.id, latestIso(mergedTimes.get(state.id), state.lastSeenAt, state.capturedAt));
     const retained = [...mergedTimes].sort((a, b) => (Date.parse(b[1]) || 0) - (Date.parse(a[1]) || 0)
       || Buffer.compare(Buffer.from(b[0]), Buffer.from(a[0]))).slice(0, kind === "odds" ? oddsStateLimit : predictionStateLimit).map(([id]) => id);
     inventories.set(table, retained); const keep = new Set(retained);
-    for (const descriptor of sorted(candidates.values())) {
-      if (!keep.has(descriptor.id)) continue;
-      const state = input.read(descriptor.item);
-      const previous = oldById.get(state.id);
-      if (!previous) { yield rowFromState(state, kind); continue; }
-      if (String(previous.state_key || "") !== String(state.stateKey || "")) throw new Error("native projection state id collision");
-      // Match the legacy prediction metadata-first path exactly. Repeated
-      // observations must not rewrite original payloads or manufacture samples.
-      if (kind === "prediction") {
-        const first = earliestIso(previous.first_seen_at, previous.captured_at, state.firstSeenAt, state.capturedAt);
-        const last = latestIso(previous.last_seen_at, previous.captured_at, state.lastSeenAt, state.capturedAt) || first;
-        const count = Math.max(1, Number(previous.seen_count || 1), state.seenCount || 1);
-        if (!(Date.parse(state.lastSeenAt || state.capturedAt) > Date.parse(previous.last_seen_at || previous.captured_at))
-          && previous.captured_at === first && previous.first_seen_at === first && previous.last_seen_at === last && previous.seen_count === count) continue;
+    for (const page of statePages(sorted(candidates.values()), keep)) {
+      const pending = [], ids = [];
+      for (const descriptor of page) {
+        const state = input.read(descriptor.item);
+        const previous = oldById.get(state.id);
+        if (previous) {
+          if (String(previous.state_key || "") !== String(state.stateKey || "")) throw new Error("native projection state id collision");
+          // Preserve the metadata-only fast path for unchanged predictions.
+          if (kind === "prediction") {
+            const first = earliestIso(previous.first_seen_at, previous.captured_at, state.firstSeenAt, state.capturedAt);
+            const last = latestIso(previous.last_seen_at, previous.captured_at, state.lastSeenAt, state.capturedAt) || first;
+            const count = Math.max(1, Number(previous.seen_count || 1), state.seenCount || 1);
+            if (!(Date.parse(state.lastSeenAt || state.capturedAt) > Date.parse(previous.last_seen_at || previous.captured_at))
+              && previous.captured_at === first && previous.first_seen_at === first && previous.last_seen_at === last && previous.seen_count === count) continue;
+          }
+          ids.push(state.id);
+        }
+        pending.push(state);
       }
-      const stored = (await client.query(`SELECT *, payload::text AS payload FROM football.${table} WHERE id=$1`, [state.id])).rows[0];
-      if (!stored) throw new Error("native projection state inventory changed");
-      // Malformed legacy raw rows follow the legacy exporter: a noncanonical
-      // prior state is not promoted to a canonical forecast by migration.
-      yield rowFromState(merge(canonical(normalizeStoredRow(stored)), state), kind);
+      const stored = await readStoredStates(client, kind, ids, oldById);
+      assertUnchanged();
+      // PostgreSQL need not return ANY results in the canonical byte order.
+      for (const state of pending) {
+        let prior = stored.get(state.id);
+        if (prior?.payload === null) {
+          prior = (await readStoredStates(client, kind, [state.id], oldById)).get(state.id);
+          assertUnchanged();
+        }
+        // Legacy noncanonical rows remain noncanonical, as in the exporter.
+        yield rowFromState(prior ? merge(canonical(prior), state) : state, kind);
+      }
     }
     } finally { input.close(); scratch.delete(input); if (input === archiveRows) archiveRows = null; }
   }

@@ -84,3 +84,113 @@ test('unique bound evidence over 256 MiB materializes and validates with bounded
  const program=`const fs=require('node:fs');const {readPostgresReferenceSnapshot:read}=require(${JSON.stringify(require.resolve('../scripts/postgresGenerationSource.cjs'))});const {buildPublicReferenceArchive:archive,buildPublicReferenceIndex:index}=require(${JSON.stringify(require.resolve('../server/publicReferenceArchive.cjs'))});const value=read(JSON.parse(fs.readFileSync(process.argv[1],'utf8'))),a=archive(value),i=index(a);process.stdout.write(JSON.stringify({records:value.publicReferenceDecisions.length,evidence:value.publicReferenceEvidence.length,archiveHash:a.contentHash,evidenceHash:a.evidenceContentHash,indexRows:i.manifest.rowCount,archiveVersion:i.manifest.archiveContentHash,evidenceVersion:i.manifest.evidenceContentHash}));`;
  const child=spawnSync(process.execPath,['--max-old-space-size=1536','-e',program,contextPath],{encoding:'utf8',timeout:180000,windowsHide:true,maxBuffer:1024*1024});assert.equal(child.status,0,child.stderr);const expectedHash=sha(JSON.stringify(records)),expectedEvidence=evidenceHash.digest('hex');assert.deepEqual(JSON.parse(child.stdout),{records:130,evidence:130,archiveHash:expectedHash,evidenceHash:expectedEvidence,indexRows:130,archiveVersion:expectedHash,evidenceVersion:expectedEvidence});
 });
+
+// Feed the actual immutable reader, including the spool, with a deterministic
+// snapshot client. PostgreSQL integration also exercises the SQL itself.
+async function projectStatePage(kind, records, previous, change, options = {}) {
+  const base = fs.mkdtempSync(path.join(dir, 'state-page-'));
+  const publicDataDir = path.join(base, 'public'), storeDir = path.join(base, 'store');
+  fs.mkdirSync(publicDataDir);
+  const files = {
+    'matches-current.json': [], 'matches-history.json': [],
+    'sync-meta.json': { sourceCycleId: 'state-page', updatedAt: auditAt },
+    'external-signals.json': { updatedAt: auditAt, matches: {} },
+    'odds-history.json': { rows: kind === 'odds' ? records : [] },
+    'prediction-snapshots.json': { rows: kind === 'prediction' ? records : [] },
+    'model-calibration.json': { version: 'qa', generatedAt: auditAt },
+  };
+  for (const [name, data] of Object.entries(files)) fs.writeFileSync(path.join(publicDataDir, name), JSON.stringify(data));
+  const publish = sourceCycleId => {
+    if (sourceCycleId === 'replacement') fs.writeFileSync(path.join(publicDataDir, 'odds-history.json'), JSON.stringify({ rows: [fixturePrice(9999)] }));
+    fs.writeFileSync(path.join(publicDataDir, 'sync-meta.json'), JSON.stringify({ sourceCycleId, updatedAt: auditAt }));
+    return commitCurrentDataGeneration({ publicDataDir, storeDir, sourceCycleId, committedAt: auditAt });
+  };
+  publish('state-page');
+  const source = createPostgresGenerationSource({ publicDataDir, storeDir, referenceTempDir: base, ...options });
+  const table = kind + '_snapshots', pages = [], actual = [];
+  const inventory = new Map(previous.map(row => [row.id, { ...row, row_version: '100' }]));
+  const client = { async query(sql, args) {
+    if (!sql.includes('FROM football.' + table)) return { rows: [] };
+    assert.match(sql, /xmin::text AS row_version/);
+    if (!args) return { rows: [...inventory.values()].map(({ payload, ...row }) => row) };
+    assert.match(sql, /WHERE id = ANY\(\$1::text\[\]\)/);
+    assert.match(sql, /CASE WHEN octet_length\(payload::text\) <= \$2::integer THEN payload::text END/);
+    const [ids, max] = args;
+    assert(ids.length <= 128 && ids.length > 0);
+    assert(ids.length === 1 ? max === 128 * 1024 * 1024 : max * ids.length <= 4 * 1024 * 1024);
+    pages.push(ids);
+    const rows = ids.map(id => {
+      const row = inventory.get(id);
+      return { ...row, payload: Buffer.byteLength(row.payload) > max ? null : row.payload };
+    }).reverse();
+    if (change) change(rows, pages.length, publish);
+    return { rows };
+  } };
+  try {
+    await source.prepare(client, { mode: 'incremental' });
+    for await (const row of source.tableRows(table)) actual.push(row);
+    return { actual, pages, activeIds: source.activeIds(table) };
+  } finally {
+    source.close();
+    assert.equal(fs.readdirSync(base).some(name => name.startsWith('football-pg-')), false);
+  }
+}
+const warehouse = require('../scripts/sqliteWarehouse.cjs');
+const asRow = require('../scripts/postgresGenerationSource.cjs').rowFromState;
+const fixturePrice = id => ({
+  sourceMatchId: String(id), matchId: 'sporttery_' + id, capturedAt: '2026-09-09T01:00:00.000Z',
+  poolCode: 'HAD', odds1: 2, oddsX: 3.6, odds2: 3.1,
+});
+const byId = (a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id));
+
+test('native odds batch reads preserve serial merge, retention and byte order across mixed pages', async () => {
+  const { canonicalOddsState: canonical, mergeCanonicalOddsStates: merge } = warehouse;
+  const records = Array.from({ length: 1020 }, (_, i) => fixturePrice(i + 101));
+  const previous = records.slice(0, 1011).map(row => asRow(canonical({
+    ...row, capturedAt: '2026-09-09T00:00:00.000Z', seenCount: 2, note: '旧记录',
+  }), 'odds'));
+  const prior = new Map(previous.map(row => [row.id, row]));
+  const { actual, pages, activeIds } = await projectStatePage('odds', records, previous, null,
+    { oddsLimit: 1100, oddsStateLimit: 1000 });
+  const expected = records.map(record => {
+    const state = canonical(record);
+    return asRow(merge(canonical(prior.get(state.id)), state), 'odds');
+  }).sort(byId).slice(-1000);
+  assert.deepEqual(actual, expected);
+  assert.deepEqual(activeIds, expected.map(row => row.id).reverse());
+  assert.equal(pages.length, 8);
+  assert.deepEqual(pages.flat(), expected.filter(row => prior.has(row.id)).map(row => row.id));
+});
+
+test('native prediction pages skip unchanged metadata and isolate large UTF-8 payloads', async () => {
+  const { canonicalPredictionState: canonical, mergeCanonicalPredictionStates: merge } = warehouse;
+  const records = Array.from({ length: 96 }, (_, i) => ({
+    matchId: 'sporttery_' + i, sourceMatchId: String(i), phase: 'pre-match', signature: 'original',
+    capturedAt: '2026-09-09T01:00:00.000Z', tipCode: 'X',
+  }));
+  const previous = records.map((row, i) => asRow(canonical({
+    ...row, note: i === 1 ? '原始记录'.repeat(20000) : '原始记录',
+    capturedAt: i ? '2026-09-09T00:00:00.000Z' : row.capturedAt,
+  }), 'prediction'));
+  const { actual, pages } = await projectStatePage('prediction', records, previous);
+  assert.deepEqual(actual, records.slice(1).map((row, i) =>
+    asRow(merge(canonical(previous[i + 1]), canonical(row)), 'prediction')).sort(byId));
+  assert.equal(pages.length, 2);
+  assert(!pages.flat().includes(previous[0].id));
+  assert.deepEqual(pages[1], [previous[1].id]);
+});
+
+test('native pages fail closed on missing, duplicate, unexpected or changed state and pointer changes', async () => {
+  const records = [fixturePrice(990), fixturePrice(991)];
+  const previous = records.map(row => asRow(warehouse.canonicalOddsState(row), 'odds'));
+  for (const change of [
+    rows => rows.pop(),
+    rows => { rows[1] = rows[0]; },
+    rows => { rows[0].id = 'unrequested'; },
+    rows => { rows[0].state_key += '-different'; },
+    rows => { rows[0].row_version = '101'; },
+  ]) await assert.rejects(projectStatePage('odds', records, previous, change), /inventory changed/);
+  await assert.rejects(projectStatePage('odds', records, previous, rows => { rows[0].payload = null; }), /single-row byte limit/);
+  await assert.rejects(projectStatePage('odds', records, previous, (rows, n, publish) => publish('replacement')),
+    { code: 'DATA_GENERATION_POINTER_CHANGED' });
+});
