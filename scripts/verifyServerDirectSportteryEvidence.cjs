@@ -74,7 +74,11 @@ assert.ok(
   syncSource.indexOf("process.env.ADMIN_TOKEN") < syncSource.indexOf("process.env.FOOTBALL_CLOUD_ADMIN_TOKEN"),
   "the local admin endpoint token must take precedence over unrelated cloud tokens",
 );
-assert.ok(serverSource.includes("collectorEvidenceStoreSummary.independenceDomains"));
+// Retain the evidence index for diagnosis, never splice older rows into the
+// official lane count. The HTTP suite also exercises conflicting signed rows.
+assert.ok(serverSource.includes("collectorEvidenceStore: collectorEvidenceStoreSummary"));
+assert.match(serverSource, /independentMarketDomains\(\s*\[fastCollector, fullCollector\],\s*trustRegistry,?\s*\)/);
+assert.ok(serverSource.includes("trustedCollectorCount: collectorIndependenceDomains.length"));
 
 const fastLane = buildFastLaneSnapshot({
   sourceCycleId: "new-server-sporttery:test-cycle",
@@ -271,7 +275,7 @@ const verifyCollection = async () => {
 verifyCollection().then((extraChecks) => console.log(JSON.stringify({
   ok: true,
   checkedAt: new Date().toISOString(),
-  checks: 14 + extraChecks.length,
+  checks: 16 + extraChecks.length,
   trustedCollectorCount: summary.trustedCollectorCount,
   independenceDomains: summary.independenceDomains,
   resultCollectionChecks: extraChecks,
