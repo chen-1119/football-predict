@@ -122,7 +122,7 @@ test('resolver polls only identity before commit, then validates the advanced ge
     if(name==='./dataGenerationBundle.cjs')return {
       acquireCommittedPostgresPublicationReadLease({postgresIdentity}){
         assert.equal(postgresIdentity,current);leases++;
-        return {lease:{path:'temporary-test-lease'},publication:{identity:current,context:{generationId:current.generationId}}};
+        return {lease:{path:'temporary-test-lease',generationId:current.generationId,expiresAt:new Date(Date.now()+60000).toISOString()},publication:{identity:current,context:{generationId:current.generationId}}};
       },
       validateGenerationBundle(context){assert.equal(context.generationId,current.generationId);validations++;},
       sqlitePublicationMatches:(a,b)=>a.generationId===b.generationId&&a.manifestHash===b.manifestHash,resolveCommittedPostgresPublication:()=>{validations++;return {identity:current,context:{generationId:current.generationId}};},acquireGenerationReadLease:()=>{leases++;return {path:'temporary-test-lease'};}};
