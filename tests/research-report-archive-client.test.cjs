@@ -42,9 +42,9 @@ const flatten = node => Array.isArray(node) ? node.flatMap(flatten) : node && ty
   ? [node, ...flatten(node.props.children)] : [];
 const words = node => Array.isArray(node) ? node.map(words).join('') : node && typeof node === 'object'
   ? words(node.props.children) : node == null || typeof node === 'boolean' ? '' : String(node);
-function mount({ markers = new Map(), rows = new Map(), role = 'operator', respond = (_, value) => value, locked = false } = {}) {
+function mount({ markers = new Map(), rows = new Map(), role = 'operator', admit, respond = (_, value) => value, locked = false } = {}) {
   const calls = [], states = [], refs = [], service = inMemoryService(rows);
-  let index, tree, cancel;
+  let index, tree, cancel, held;
   const react = { useState(initial) {
     const i = index++; if (!(i in states)) states[i] = initial;
     return [states[i], v => { states[i] = typeof v === 'function' ? v(states[i]) : v; }];
@@ -57,12 +57,18 @@ function mount({ markers = new Map(), rows = new Map(), role = 'operator', respo
     if (name.endsWith('/researchEvidenceArchiveClient')) return {};
     throw Error(name);
   }, crypto: crypto.webcrypto, TextEncoder, TextDecoder, AbortController, AbortSignal,
-  localStorage: { getItem: key => markers.get(key) ?? null, setItem: (k, v) => markers.set(k, v) },
-  navigator: { locks: { request: (key, options, callback) => callback(locked ? null : { name: key }) } },
+  location: { origin: 'https://football.example' },
+  localStorage: { getItem: key => markers.get(key) ?? null, setItem: (k, v) => markers.set(k, v),
+    removeItem(key) { assert.equal(held?.name, key); assert.equal(held?.mode, 'exclusive'); markers.delete(key); } },
+  navigator: { locks: { async request(key, options, callback) {
+    held = locked ? null : { name: key, mode: 'exclusive' };
+    try { return await callback(held); } finally { held = null; }
+  } } },
   fetch: async (url, init) => {
     calls.push({ url, ...init });
     assert.equal(init.mode, 'same-origin'); assert.equal(init.credentials, 'same-origin');
     assert.equal(init.redirect, 'error'); assert.equal(init.cache, 'no-store');
+    if (url !== '/api/operator/research/report') assert.equal(init.headers['x-archive-attempt'], undefined);
     let value;
     if (url === '/api/account/me') {
       assert.equal(init.method, 'GET');
@@ -73,6 +79,12 @@ function mount({ markers = new Map(), rows = new Map(), role = 'operator', respo
       const raw = Buffer.from(init.body), { action } = decodeRequest(raw);
       assert.ok(['archive', 'archive-read'].includes(action));
       assert.equal(url, '/api/operator/research/' + (action === 'archive' ? 'report' : 'report-read'));
+      if (action === 'archive') {
+        const id = init.headers['x-archive-attempt'];
+        assert.match(id, /^[a-f0-9]{32}$/); assert.equal(markers.get(held.name), 'read-only:' + id);
+        const refusal = await admit?.(init, held);
+        if (refusal) return refusal;
+      }
       value = { ok: true, ...await service.execute(raw) };
     }
     const output = await respond(url, value, calls.length);
@@ -121,7 +133,9 @@ test('file preview binds all bytes, keeps both original requests and submits at 
   assert.equal(ui.calls.length, 12); assert.equal(ui.rows.size, 2);
   assert.deepEqual(ui.posts(), entries.flatMap(e => [e.readRequest, e.request, e.readRequest]));
   assert.equal(ui.text().match(/归档及读回已核对/g).length, 2);
-  assert.deepEqual([...ui.markers.values()], ['read-only', 'read-only']);
+  const ids = ui.calls.filter(c => c.url.endsWith('/report')).map(c => c.headers['x-archive-attempt']);
+  assert.equal(new Set(ids).size, 2);
+  assert.deepEqual([...ui.markers.values()], ids.map(id => 'read-only:' + id));
   const fresh = mount({ rows: ui.rows });
   await fresh.preview(data); await fresh.submit();
   assert.deepEqual(fresh.posts(), entries.map(e => e.readRequest));
@@ -190,4 +204,84 @@ test('unmount after dispatch stops all follow-on operations without clearing the
   await ui.preview(JSON.stringify({ entries: [e, entry('2026-10-15')] })); await ui.submit();
   assert.deepEqual(ui.posts(), [e.readRequest, e.request]); assert.equal(ui.markers.size, 1);
   assert.equal(ui.button('核对后仅归档报告'), undefined);
+});
+
+// The only reversible case is a pre-broker refusal bound to this exact dispatch.
+function refusal(init, fields = {}, options = {}) {
+  const { json, sha256 } = JSON.parse(init.body);
+  const key = store.prepare(Buffer.from(json), sha256).key;
+  const reply = { ok: false, error: 'REPORT_ARCHIVE_NOT_ADMITTED_BUSY', key, requestSha256: hash(init.body),
+    attempt: init.headers['x-archive-attempt'], admitted: false, submitted: false, retryWriteAutomatically: false, ...fields };
+  const text = JSON.stringify(reply);
+  const response = new Response(options.body?.(text) ?? text, { status: options.status ?? 409,
+    headers: { 'Content-Type': options.type ?? 'application/json; charset=utf-8' } });
+  Object.defineProperties(response, { url: { value: options.url ?? 'https://football.example/api/operator/research/report' },
+    redirected: { value: options.redirected ?? false } });
+  return response;
+}
+test('explicit bound 409 stops the batch and requires fresh manual confirmation, pre-read and nonce', async () => {
+  const e = entry(), other = entry('2026-10-15');
+  let calls = 0;
+  const ui = mount({ admit(init) { return calls++ === 0 ? refusal(init) : null; } });
+  await ui.preview(JSON.stringify({ entries: [e, other] })); await ui.submit(true);
+  assert.equal(ui.rows.size, 0); assert.equal(ui.markers.size, 0); assert.equal(calls, 1);
+  assert.deepEqual(ui.posts(), [e.readRequest, e.request]);
+  assert.match(ui.text(), /未受理/); assert.match(ui.text(), /重新手动确认/);
+  assert.equal(ui.button('核对后仅归档报告').props.disabled, true);
+  await ui.submit();
+  assert.deepEqual(ui.posts(), [e.readRequest, e.request, e.readRequest, e.request, e.readRequest,
+    other.readRequest, other.request, other.readRequest]);
+  const attempts = ui.calls.filter(c => c.url.endsWith('/report')).map(c => c.headers['x-archive-attempt']);
+  assert.equal(new Set(attempts).size, 3); assert.equal(ui.rows.size, 2);
+});
+test('a refusal replayed for the same exact request from an earlier attempt cannot clear a newer marker', async () => {
+  const e = entry();
+  let previous;
+  const ui = mount({ admit(init) { previous ??= init.headers['x-archive-attempt']; return refusal(init, { attempt: previous }); } });
+  await ui.preview(JSON.stringify({ entries: [e] })); await ui.submit();
+  assert.equal(ui.markers.size, 0);
+  await ui.submit();
+  assert.equal(ui.markers.size, 1); assert.equal(ui.button('核对后仅归档报告'), undefined);
+  assert.equal(ui.rows.size, 0); assert.deepEqual(ui.posts(), [e.readRequest, e.request, e.readRequest, e.request]);
+  await ui.read(); assert.equal(ui.button('核对后仅归档报告'), undefined);
+});
+test('wrong refusal bindings, ambiguous JSON, status, origin or redirect always leave the slot read-only', async () => {
+  const e = entry(), data = JSON.stringify({ entries: [e] });
+  for (const [fields, options] of [
+    [{ ok: true }], [{ error: 'REPORT_BUSY' }], [{ key: 'different' }], [{ requestSha256: hash(e.request.trim()) }],
+    [{ requestSha256: hash(JSON.parse(e.request).json) }], [{ attempt: 'e'.repeat(64) }], [{ attempt: undefined }],
+    [{ admitted: true }], [{ submitted: true }], [{ retryWriteAutomatically: true }], [{ submitted: 0 }],
+    [{ extra: 'unexpected' }], [{}, { status: 200 }], [{}, { status: 429 }], [{}, { status: 503 }],
+    [{}, { type: 'text/html' }], [{}, { redirected: true }], [{}, { url: 'https://other.example/api/operator/research/report' }],
+    [{}, { url: 'https://football.example/api/operator/research/report-read' }],
+    [{}, { body: text => text.replace('{', '{"submitted":true,') }], [{}, { body: () => '{' }],
+  ]) {
+    const ui = mount({ admit: init => refusal(init, fields, options) });
+    await ui.preview(data); await ui.submit();
+    assert.equal(ui.markers.size, 1); assert.equal(ui.rows.size, 0);
+    assert.equal(ui.button('核对后仅归档报告'), undefined);
+    assert.deepEqual(ui.posts(), [e.readRequest, e.request]); assert.doesNotMatch(ui.text(), /重新手动确认/);
+  }
+});
+test('prior read-only markers, another owner, lock loss and abort cannot be undone by a 409', async () => {
+  const e = entry(), data = JSON.stringify({ entries: [e] }), { json, sha256 } = JSON.parse(e.request);
+  const key = 'archive-attempt:' + store.prepare(Buffer.from(json), sha256).key;
+  const old = mount({ markers: new Map([[key, 'read-only']]) });
+  await old.preview(data); assert.equal(old.button('核对后仅归档报告'), undefined);
+  await old.read(); assert.equal(old.markers.get(key), 'read-only'); assert.deepEqual(old.posts(), [e.readRequest]);
+  for (const scenario of ['another-owner', 'old-marker', 'lock-lost', 'cancelled']) {
+    const markers = new Map();
+    let expected;
+    const ui = mount({ markers, admit(init, lock) {
+      if (scenario === 'another-owner') markers.set(key, 'read-only:' + 'b'.repeat(32));
+      if (scenario === 'old-marker') markers.set(key, 'read-only');
+      if (scenario === 'lock-lost') lock.mode = 'shared';
+      if (scenario === 'cancelled') ui.cancel();
+      expected = markers.get(key);
+      return refusal(init);
+    } });
+    await ui.preview(data); await ui.submit();
+    assert.ok(expected); assert.equal(markers.get(key), expected);
+    assert.equal(ui.button('核对后仅归档报告'), undefined); assert.equal(ui.rows.size, 0);
+  }
 });

@@ -80,6 +80,13 @@ const reportKinds = new Map([
 ]);
 const requestVersion = 'research-broker-request-v1';
 class ReportError extends Error {}
+class ReportNotAdmitted extends ReportError {}
+const archivePath = '/api/operator/research/report';
+type ArchiveAttempt = { id: string; report: Report; lock: Lock | null };
+async function sha256Hex(bytes: ReturnType<typeof utf8>) {
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  return Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+}
 function check(value: unknown, message: string): asserts value {
   if (!value) throw new ReportError(message);
 }
@@ -133,8 +140,7 @@ async function prepareReportBatch(text: string) {
       && typeof reportKind === 'string' && reportKinds.has(reportKind) && typeof generatedAt === 'string'
       && timestamp(generatedAt) <= Date.now(),
     '报告日期、类型或生成时间无效。');
-    const digest = await crypto.subtle.digest('SHA-256', bytes);
-    const sha256 = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
+    const sha256 = await sha256Hex(bytes);
     check(read.businessDate === businessDate && read.reportKind === reportKind
       && write.sha256 === sha256 && read.sha256 === sha256, '报告与读回请求的日期、类型或摘要不符。');
     const key = `research-report-${businessDate}-${reportKind}`;
@@ -169,12 +175,36 @@ function verifyReport(result: JsonObject, report: Report, write: boolean) {
 async function runReportBatch(reports: readonly Report[], userId: string, archive: boolean,
   signal: AbortSignal, progress: (key: string, status: string) => void) {
   let csrf = '';
-  async function request(path: string, body?: string) {
+  async function request(path: string, body?: string, attempt?: ArchiveAttempt) {
     signal.throwIfAborted();
+    const active = AbortSignal.any([signal, AbortSignal.timeout(90000)]);
     const response = await fetch(path, { credentials: 'same-origin', mode: 'same-origin', redirect: 'error',
-      cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(90000)]), method: body ? 'POST' : 'GET',
-      headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json', 'x-csrf-token': csrf }) }, body });
+      cache: 'no-store', signal: active, method: body ? 'POST' : 'GET',
+      headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json', 'x-csrf-token': csrf }),
+        ...(attempt && { 'x-archive-attempt': attempt.id }) }, body });
     check(response.status !== 429, '已达到研究接口共享限额，稍后请单独读回核对。');
+    if (response.status === 409 && attempt && path === archivePath && body === attempt.report.request) {
+      // Only this exact pre-broker refusal may release this operation's own marker.
+      const refused = '无法确认本次请求是否受理。';
+      check(response.redirected === false && response.url === location.origin + archivePath
+        && /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get('Content-Type') ?? ''), refused);
+      const raw = await response.arrayBuffer();
+      check(raw.byteLength <= 4096, refused);
+      const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+      const result: unknown = JSON.parse(text);
+      record(result, 'admitted,attempt,error,key,ok,requestSha256,retryWriteAutomatically,submitted');
+      check(text === JSON.stringify(result) && result.ok === false && result.error === 'REPORT_ARCHIVE_NOT_ADMITTED_BUSY'
+        && result.admitted === false && result.submitted === false && result.retryWriteAutomatically === false
+        && result.attempt === attempt.id && result.key === attempt.report.key
+        && result.requestSha256 === await sha256Hex(new TextEncoder().encode(body)), refused);
+      active.throwIfAborted();
+      const key = 'archive-attempt:' + attempt.report.key;
+      check(attempt.lock?.name === key && attempt.lock.mode === 'exclusive'
+        && localStorage.getItem(key) === 'read-only:' + attempt.id, refused);
+      localStorage.removeItem(key);
+      check(localStorage.getItem(key) === null, refused);
+      throw new ReportNotAdmitted('数据库繁忙，本次归档未受理。请稍后单独核对该报告并重新手动确认。');
+    }
     check(response.status === 200 && !response.redirected, '服务器未确认操作。');
     const bytes = await response.arrayBuffer();
     signal.throwIfAborted();
@@ -183,7 +213,7 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
     record(value);
     return value;
   }
-  async function post(report: Report, write = false) {
+  async function post(report: Report, attempt?: ArchiveAttempt) {
     const session = await request('/api/account/me');
     record(session.user);
     check(session.ok === true && userId && session.user.id === userId && session.user.status === 'active'
@@ -191,17 +221,18 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
       && typeof session.csrfToken === 'string' && /^[a-zA-Z0-9_-]{43}$/.test(session.csrfToken)
       && (!csrf || csrf === session.csrfToken), '请核对当前运营或管理员登录会话。');
     csrf = session.csrfToken;
-    if (write) {
-      // Keep only a slot marker. A timeout, cancelled wait or failed reply never unlocks another submission.
+    if (attempt) {
       signal.throwIfAborted();
-      check(canSubmitReport(report), '已有提交尝试或无法锁定原件。');
       const key = 'archive-attempt:' + report.key;
-      localStorage.setItem(key, 'read-only');
-      check(localStorage.getItem(key) === 'read-only', '未能保存防重复标记。');
+      check(attempt.lock?.name === key && attempt.lock.mode === 'exclusive' && canSubmitReport(report),
+        '已有提交尝试或无法锁定原件。');
+      const marker = 'read-only:' + attempt.id;
+      localStorage.setItem(key, marker);
+      check(localStorage.getItem(key) === marker, '未能保存防重复标记。');
     }
-    const result = write ? await request('/api/operator/research/report', report.request)
+    const result = attempt ? await request(archivePath, report.request, attempt)
       : await request('/api/operator/research/report-read', report.readRequest);
-    return verifyReport(result, report, write);
+    return verifyReport(result, report, !!attempt);
   }
   for (const report of reports) {
     progress(report.key, '正在独立读回…');
@@ -212,10 +243,13 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
       progress(report.key, '当前未查到，不代表此前提交失败。');
     } else {
       progress(report.key, '正在归档并独立读回…');
+      const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
+      const attempt: ArchiveAttempt = { report, id, lock: null };
       const received = await navigator.locks.request('archive-attempt:' + report.key, { ifAvailable: true }, lock => {
         check(lock, '另一窗口正在处理该原件。');
-        return post(report, true);
-      });
+        attempt.lock = lock;
+        return post(report, attempt);
+      }).finally(() => { attempt.lock = null; });
       check(received && await post(report) === received, '独立读回与归档回执不符。');
       progress(report.key, '归档及读回已核对，归档时间 ' + received);
     }
@@ -251,6 +285,11 @@ export function ResearchReportArchive({ userId }: { userId: string }) {
         });
       }
     } catch (cause) {
+      if (cause instanceof ReportNotAdmitted) {
+        setStatus(previous => ({ ...previous, [current]: '本次未受理，本批已停止。' }));
+        setError(cause.message);
+        return;
+      }
       if (current) setStatus(previous => ({ ...previous, [current]: '核对未完成，本批已停止。' }));
       const message = cause instanceof ReportError ? cause.message : mode === 'preview' ? '无法校验原件，请检查 UTF-8 JSON 格式。' : '操作中断或回执不明。';
       setError(message + (mode === 'preview' ? '' : ' 已尝试归档的报告仅可独立读回，请勿重复提交。'));

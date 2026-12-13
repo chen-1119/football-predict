@@ -11524,6 +11524,7 @@ const buildPublicProduct = async () => {
 };
 const researchArchiveModule = require('./researchArchiveRead.cjs');
 const researchHttpHandler = require('./researchHttp.cjs').createResearchHttp({
+  archivePool: postgresPool,
   accounts: accountSystem,
   readiness: postgresPool ? require('./researchPublishReadiness.cjs').createReadiness({pool:postgresPool}) : null,
   reader: postgresPool ? researchArchiveModule.createResearchArchiveRead({
