@@ -5153,19 +5153,20 @@ const applyRecommendationRiskFloor = (evaluation, globalRiskTier) => {
   };
 };
 
+const readPublishedEvaluation = (basePublication) =>
+  readStablePublicationMetadata(basePublication, "model-evaluation.json", null);
+
 const readGlobalRecommendationRiskTier = async (
   basePublication = null,
   latestEvaluationOverride = undefined,
 ) => {
   const effectiveBasePublication = basePublication || resolveBasePublication();
-  const publicationEvaluation = effectiveBasePublication?.context
-    ? readStablePublicationMetadata(effectiveBasePublication, "model-evaluation.json", null)
-    : await readJsonFile(path.join(dataDir, "model-evaluation.json"), null);
   const latestEvaluation = latestEvaluationOverride !== undefined
     ? latestEvaluationOverride
-    : effectiveBasePublication?.context
-      ? await readJsonFile(path.join(dataDir, "model-evaluation.json"), null)
-      : publicationEvaluation;
+    : await readJsonFile(path.join(dataDir, "model-evaluation.json"), null);
+  const publicationEvaluation = effectiveBasePublication?.context
+    ? readPublishedEvaluation(effectiveBasePublication)
+    : latestEvaluation;
   const reportedTier = mostConservativeRecommendationRiskTier(
     publicationEvaluation?.riskTiers?.overall?.tier,
     latestEvaluation?.riskTiers?.overall?.tier,
