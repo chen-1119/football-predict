@@ -81,12 +81,17 @@ const {
   candidateHeartbeatPreemptiveSchedule,
 } = require("./candidateHeartbeatSchedule.cjs");
 const { assessOfficialSourceRedundancy } = require("./sourceRedundancy.cjs");
+const { loadCollectorTrustRegistry } = require("../src/services/collectorAttestation.cjs");
 const {
   summarizeTrustedMarketCollectorEvidence,
 } = require("./relayCollectorEvidence.cjs");
 const {
   appendCollectorEvidenceUpload,
+  independentMarketDomains,
+  sourceHealthEvidenceExpiryMs,
   summarizeRecentCollectorEvidenceStore,
+  verifiedPagedRelayRestored,
+  verifiedRelayMarketCollector,
   validateCollectorEvidenceUpload,
 } = require("./collectorQuorumEvidence.cjs");
 const { publicLiveRecommendationSummary } = require("./publicSyncMeta.cjs");
@@ -2055,6 +2060,8 @@ const readRelaySnapshotStatus = async (filePath, { lane, validate }) => {
     maxAgeMinutes: summary.maxAgeMinutes,
     stale: summary.stale,
     validation,
+    // Internal only. Public responses use summary, never the raw signed file.
+    snapshot: payload,
     summary
   };
 };
@@ -6596,6 +6603,10 @@ const buildSourceHealth = async (generation) => {
     await fileMtimeMs(sportteryRelaySnapshotPath),
     await fileMtimeMs(sportteryRelayFastLaneSnapshotPath),
     await fileMtimeMs(sportteryRelayStatePath),
+    await fileMtimeMs(sportteryCollectorEvidenceStorePath),
+    process.env.SPORTTERY_COLLECTOR_TRUST_REGISTRY_PATH
+      ? await fileMtimeMs(process.env.SPORTTERY_COLLECTOR_TRUST_REGISTRY_PATH)
+      : 0,
     requireExternalSignals ? "require" : "optional",
     requirePreMatchSignals ? "prematch-required" : "prematch-optional",
     maxAgeMinutes,
@@ -6609,7 +6620,7 @@ const buildSourceHealth = async (generation) => {
     skipSportteryDirectFetch ? "direct-disabled" : "direct-enabled"
   ].join(":");
 
-  if (sourceHealthCache?.key === cacheKey) {
+  if (sourceHealthCache?.key === cacheKey && Date.now() <= sourceHealthCache.validUntilMs) {
     if (sourceHealthCacheGeneration === generation) {
       sourceHealthCache.createdAt = Date.now();
     }
@@ -6841,17 +6852,18 @@ const buildSourceHealth = async (generation) => {
       }
     : syncMetaCurrentFreshness;
   const sportteryCurrentStale = relayCurrentFresh ? false : syncMetaCurrentStale;
+  const trustRegistry = loadCollectorTrustRegistry();
+  const collectorOptions = { trustRegistry, now: nowIso(), maxAgeMinutes, minCurrentMatches };
   const collectorEvidenceStoreSummary = summarizeRecentCollectorEvidenceStore({
+    ...collectorOptions,
     evidenceStore: collectorEvidenceStore,
-    now: nowIso(),
-    maxAgeMinutes,
   });
-  const collectorIndependenceDomains = [...new Set([
-    ...(Array.isArray(relaySnapshotSummary?.collectorAttestation?.independenceDomains)
-      ? relaySnapshotSummary.collectorAttestation.independenceDomains
-      : []),
-    ...collectorEvidenceStoreSummary.independenceDomains,
-  ])].sort();
+  const fullCollector = verifiedRelayMarketCollector(relaySnapshotFileStatus, collectorOptions);
+  const fastCollector = verifiedRelayMarketCollector(relayFastLaneFileStatus, collectorOptions);
+  const collectorIndependenceDomains = independentMarketDomains(
+    [fastCollector, fullCollector, ...collectorEvidenceStoreSummary.domains],
+    trustRegistry,
+  );
   const officialSourceRedundancy = {
     ...assessOfficialSourceRedundancy({
     skipSportteryDirectFetch,
@@ -6860,9 +6872,7 @@ const buildSourceHealth = async (generation) => {
     sportteryEgress,
     relaySnapshot: relaySnapshotSummary,
     relayCollectorState,
-    trustedCollectorCount: collectorIndependenceDomains.length > 0
-      ? collectorIndependenceDomains.length
-      : null,
+    trustedCollectorCount: collectorIndependenceDomains.length,
     egressProofMaxAgeMinutes: boundedRuntimeEnv(
       process.env,
       "SPORTTERY_EGRESS_PROOF_MAX_AGE_MINUTES",
@@ -6870,6 +6880,11 @@ const buildSourceHealth = async (generation) => {
     )
     }),
     independenceDomains: collectorIndependenceDomains,
+    collectorSources: {
+      full: fullCollector?.independenceDomain || null,
+      fast: fastCollector?.independenceDomain || null,
+      evidenceStore: collectorEvidenceStoreSummary.independenceDomains,
+    },
     collectorEvidenceStore: collectorEvidenceStoreSummary,
   };
   const relayHistoryKnown = Boolean(relayFullSnapshotSummary);
@@ -7048,7 +7063,11 @@ const buildSourceHealth = async (generation) => {
     warnings.push("sporttery relay collector recently WAF-blocked");
   }
   if (relayCollectorState?.lastUploadTrustLevel === "partial-live" && relayCollectorState?.effectiveTrustLevel !== "trusted-fallback") {
-    warnings.push("sporttery relay is publishing partial live/current snapshots; trusted paged snapshot not restored");
+    if (!relayHistoryFresh || !verifiedPagedRelayRestored(
+      relaySnapshotFileStatus, fullCollector, trustRegistry, relayCollectorStateTimestampMs(relayCollectorState),
+    )) {
+      warnings.push("sporttery relay is publishing partial live/current snapshots; trusted paged snapshot not restored");
+    }
   } else if (relayCollectorState?.effectiveTrustLevel === "trusted-fallback") {
     warnings.push("sporttery relay is using the last trusted fallback snapshot; partial live snapshots are not overwriting the source");
   }
@@ -7363,6 +7382,10 @@ const buildSourceHealth = async (generation) => {
   if (sourceHealthCacheGeneration === generation) {
     sourceHealthCache = {
       key: cacheKey,
+      // File mtimes alone cannot expire a stopped collector's last evidence.
+      validUntilMs: sourceHealthEvidenceExpiryMs(
+        collectorOptions.now, collectorEvidenceStoreSummary, fastCollector, fullCollector,
+      ),
       value: health,
       cachedValue: { ...health, cached: true },
       createdAt: Date.now()
@@ -7375,6 +7398,7 @@ const getSourceHealth = async () => {
   const now = Date.now();
   if (
     sourceHealthCache
+    && now <= sourceHealthCache.validUntilMs
     && now - Number(sourceHealthCache.createdAt || 0) <= sourceHealthCacheTtlMs
   ) {
     return sourceHealthCache.cachedValue || sourceHealthCache.value;

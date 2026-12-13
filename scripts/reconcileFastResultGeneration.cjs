@@ -17,6 +17,7 @@ const {
 const {
   attachPostMatchReviews,
   attachResultAuditTimestamps,
+  compactHistoryFile,
   postMatchReviewComparable,
   stripOfficialResultOnlyPredictionContent,
   validArchivedPreMatchPrediction,
@@ -71,7 +72,8 @@ function stageJson(staged, filePath, payload) {
   const fd = fs.openSync(temporaryPath, "wx");
   staged.push({ temporaryPath, filePath });
   try {
-    fs.writeFileSync(fd, `${JSON.stringify(payload, null, 2)}\n`, "utf8");
+    const indent = compactHistoryFile(filePath) ? undefined : 2;
+    fs.writeFileSync(fd, `${JSON.stringify(payload, null, indent)}\n`, "utf8");
   } finally {
     fs.closeSync(fd);
   }

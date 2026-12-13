@@ -14,6 +14,7 @@ const {
   resultFingerprint,
 } = require("./sportteryFastResultLane.cjs");
 const {
+  SPORTTERY_BASE,
   SPORTTERY_CALCULATOR_URL,
   SPORTTERY_CURRENT_URL,
   SPORTTERY_RESULT_URL,
@@ -232,7 +233,7 @@ const signFastSnapshot = (value, signer) => {
   return value;
 };
 
-const signedOfficialFastEndpoint = ({ method, page = null, observedMs, cycleId, signer }) => {
+const signedOfficialEndpoint = ({ method, page = null, observedMs, cycleId, signer }) => {
   const requestedAt = iso(observedMs - 250);
   const receivedAt = iso(observedMs);
   const beijing = new Date(observedMs + 8 * 60 * 60 * 1000).toISOString();
@@ -284,6 +285,7 @@ const signedOfficialFastEndpoint = ({ method, page = null, observedMs, cycleId, 
     current: SPORTTERY_CURRENT_URL,
     calculator: SPORTTERY_CALCULATOR_URL,
     result: SPORTTERY_RESULT_URL,
+    all: SPORTTERY_BASE + "/gateway/uniform/fb/getMatchDataPageListV1.qry?method=all&pageSize=80",
   }[method];
   const sourceRequest = { url, method: "GET", page, role: method };
   const response = {
@@ -340,19 +342,19 @@ const signedOfficialFastEndpoint = ({ method, page = null, observedMs, cycleId, 
 const watcherEligibleFastSnapshot = (observedMs, signer) => {
   const companionCycleId = "watcher-handler-companion-cycle";
   const probeCycleId = "watcher-handler-result-cycle";
-  const current = signedOfficialFastEndpoint({
+  const current = signedOfficialEndpoint({
     method: "current",
     observedMs,
     cycleId: companionCycleId,
     signer,
   });
-  const calculator = signedOfficialFastEndpoint({
+  const calculator = signedOfficialEndpoint({
     method: "calculator",
     observedMs: observedMs + 10,
     cycleId: companionCycleId,
     signer,
   });
-  const result = signedOfficialFastEndpoint({
+  const result = signedOfficialEndpoint({
     method: "result",
     page: 1,
     observedMs: observedMs + 20,
@@ -409,7 +411,12 @@ const main = async () => {
     keyId: "dual-lane-server-test-collector",
     independenceDomain: "dual-lane-server-test-runtime",
   });
-  await fsp.writeFile(collectorRegistryPath, `${JSON.stringify(collectorSigner.registry, null, 2)}\n`, "utf8");
+  const archiveSigner = createCollectorKeyPair({
+    keyId: "dual-lane-archive-collector",
+    independenceDomain: "dual-lane-archive-runtime",
+  });
+  const registry = { ...collectorSigner.registry, keys: [...collectorSigner.registry.keys, ...archiveSigner.registry.keys] };
+  await fsp.writeFile(collectorRegistryPath, `${JSON.stringify(registry, null, 2)}\n`, "utf8");
   const port = await allocatePort();
   const baseUrl = `http://127.0.0.1:${port}`;
   let stdout = "";
@@ -438,6 +445,9 @@ const main = async () => {
         SPORTTERY_RELAY_SNAPSHOT: fullPath,
         SPORTTERY_RELAY_FAST_LANE_SNAPSHOT: fastPath,
         SPORTTERY_COLLECTOR_TRUST_REGISTRY_PATH: collectorRegistryPath,
+        SPORTTERY_RELAY_STATE_PATH: path.join(storeDir, "sporttery-relay-state.json"),
+        SPORTTERY_COLLECTOR_EVIDENCE_STORE_PATH: path.join(storeDir, "sporttery-collector-evidence.json"),
+        SOURCE_MIN_CURRENT_MATCHES: "1",
         SPORTTERY_RELAY_MIN_TRUSTED_ROWS: "4",
         SPORTTERY_RELAY_MIN_TRUSTED_ENDPOINTS: "2",
         SPORTTERY_RELAY_MAX_AGE_MINUTES: "20",
@@ -787,6 +797,24 @@ const main = async () => {
       publicationEligibility: watcherContractUpload.body?.publicationEligibility || null,
     });
 
+    const marketHealth = await request(baseUrl, "GET", "/api/v1/source-health", null, false);
+    const marketRelay = marketHealth.body?.sportteryRelaySnapshot;
+    check("health counts one verified market collector without claiming redundancy", (
+      marketRelay?.collectorAttestation?.trustedCollectorCount === 1
+      && marketRelay?.collectorAttestation?.trustedKeyCount === 1
+      && marketRelay?.collectorAttestation?.trustedEndpoints === 2
+      && marketRelay?.collectorAttestation?.independenceDomains?.[0] === "dual-lane-server-test-runtime"
+      && marketRelay?.collectorAttestation?.unassignedKeyIds?.length === 0
+      && marketHealth.body?.officialSourceRedundancy?.trustedCollectorCount === 1
+      && marketHealth.body?.officialSourceRedundancy?.requiredTrustedCollectors === 2
+      && marketHealth.body?.officialSourceRedundancy?.officialSourceSinglePoint === true
+      && marketHealth.body?.officialSourceRedundancy?.mode === "single-collector"
+      && marketHealth.body?.officialSourceRedundancy?.collectorProof === "current-cryptographically-attested-market-lane"
+    ), {
+      collectorAttestation: marketRelay?.collectorAttestation || null,
+      officialSourceRedundancy: marketHealth.body?.officialSourceRedundancy || null,
+    });
+
     const signedFast = signFastSnapshot(
       atomicFastSnapshot(Date.now() - 5_000, "signed-attested"),
       collectorSigner,
@@ -854,21 +882,75 @@ const main = async () => {
     });
     check("public health exposes both physical lane summaries", health.body?.sportteryRelayFullSnapshot?.fileName === path.basename(fullPath)
       && health.body?.sportteryRelayFastLaneSnapshot?.fileName === path.basename(fastPath));
-    check("health counts one verified market collector without claiming redundancy", (
-      relay?.collectorAttestation?.trustedCollectorCount === 1
-      && relay?.collectorAttestation?.trustedKeyCount === 1
-      && relay?.collectorAttestation?.trustedEndpoints === 2
-      && relay?.collectorAttestation?.independenceDomains?.[0] === "dual-lane-server-test-runtime"
-      && relay?.collectorAttestation?.unassignedKeyIds?.length === 0
-      && health.body?.officialSourceRedundancy?.trustedCollectorCount === 1
-      && health.body?.officialSourceRedundancy?.requiredTrustedCollectors === 2
+    check("signed verifier URLs and marker-only payloads cannot prove market redundancy", (
+      relay?.collectorAttestation?.trustedEndpoints === 2
+      && health.body?.officialSourceRedundancy?.trustedCollectorCount === 0
       && health.body?.officialSourceRedundancy?.officialSourceSinglePoint === true
-      && health.body?.officialSourceRedundancy?.mode === "single-collector"
-      && health.body?.officialSourceRedundancy?.collectorProof === "current-cryptographically-attested-market-lane"
-    ), {
-      collectorAttestation: relay?.collectorAttestation || null,
-      officialSourceRedundancy: health.body?.officialSourceRedundancy || null,
-    });
+      && health.body?.officialSourceRedundancy?.collectorProof === "none"
+    ), { officialSourceRedundancy: health.body?.officialSourceRedundancy || null });
+
+    // The active fast lane must not mask the independently signed full file.
+    // A historical partial-live state alone cannot prove or disprove recovery.
+    const partialAt = iso(Date.now() - 24 * 60 * 60_000);
+    const signedFull = (ageMs, unsignedMethod = null) => {
+      const observedMs = Date.now() - ageMs;
+      const cycleId = "full-handler-" + observedMs;
+      const endpoints = ["current", "calculator", "result", "all"].map((method, index) => {
+        const item = signedOfficialEndpoint({
+          method, cycleId, signer: archiveSigner, observedMs: observedMs + index,
+          page: ["result", "all"].includes(method) ? 1 : null,
+        });
+        if (method === unsignedMethod) {
+          delete item.collectorAttestation;
+          delete item.collectorProvenance.collectorAttestation;
+        }
+        return item;
+      });
+      return snapshot({
+        observedMs, cycleId, endpoints,
+        producer: { collectorState: {
+          updatedAt: partialAt, lastPartialLiveUploadAt: partialAt, lastUploadTrustLevel: "partial-live",
+        } },
+        summary: { pageDepth: 1, resultPageDepth: 1 },
+      });
+    };
+    const upload = async (lane, value) => {
+      const route = lane === "fast" ? "sporttery-relay-fast-lane" : "sporttery-relay-snapshot";
+      const result = await request(baseUrl, "POST", "/api/admin/" + route + "?runSync=0", { snapshot: value });
+      if (result.status !== 200 || result.body?.storedValidation?.ok !== true) {
+        throw new Error("signed " + lane + " fixture storage failed: " + result.status);
+      }
+    };
+    const verifyCoverage = async (label, count, expectPartialWarning) => {
+      const { status, body } = await request(baseUrl, "GET", "/api/v1/source-health", null, false);
+      const coverage = body?.officialSourceRedundancy;
+      const partialWarning = body?.warnings?.some((warning) => warning.includes("trusted paged snapshot not restored"));
+      check(label, status === 200
+        && body?.sportteryRelaySnapshot?.currentSource === "fast-lane-file"
+        && body?.sportteryRelaySnapshot?.collectorState?.lastUploadTrustLevel === "partial-live"
+        && coverage?.requiredTrustedCollectors === 2
+        && coverage?.trustedCollectorCount === count
+        && coverage?.independenceDomains?.length === count
+        && coverage?.officialSourceSinglePoint === (count === 1)
+        && coverage?.mode === (count === 2 ? "multi-collector" : "single-collector")
+        && coverage?.collectorSources?.fast === "dual-lane-server-test-runtime"
+        && coverage?.collectorSources?.full === (count === 2 ? "dual-lane-archive-runtime" : null)
+        && partialWarning === expectPartialWarning, {
+        status, coverage, partialWarning, state: body?.sportteryRelaySnapshot?.collectorState?.lastUploadTrustLevel,
+      });
+    };
+
+    await upload("fast", watcherEligibleFastSnapshot(Date.now() - 1_000, collectorSigner));
+    await upload("full", signedFull(30_000, "all"));
+    await verifyCoverage("two market signatures cannot clear a missing archive signature", 2, true);
+    await upload("full", signedFull(25_000));
+    await verifyCoverage("independent full and fast files prove 2/2 and newer signed pages clear the old alert", 2, false);
+    await upload("full", signedFull(20_000, "calculator"));
+    await verifyCoverage("a missing calculator signature returns market redundancy to 1/2", 1, true);
+    // Model a retained file aging out without admitting a stale admin upload.
+    await fsp.writeFile(fullPath, JSON.stringify(signedFull(21 * 60_000)), "utf8");
+    await upload("fast", watcherEligibleFastSnapshot(Date.now() - 250, collectorSigner));
+    await verifyCoverage("a fresh fast heartbeat cannot renew an expired full collector", 1, true);
 
     console.log(JSON.stringify({
       ok: true,

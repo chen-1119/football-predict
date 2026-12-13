@@ -58,7 +58,8 @@ const withFileRetry = (operation, label) => {
 const writeJson = (filePath, value) => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const temporary = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  withFileRetry(() => fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, "utf8"), `write ${temporary}`);
+  const compact = filePath === EXTERNAL_SIGNALS_FILE && process.env.WRITE_LEGACY_STATIC_PAYLOADS === "0";
+  withFileRetry(() => fs.writeFileSync(temporary, `${JSON.stringify(value, null, compact ? undefined : 2)}\n`, "utf8"), `write ${temporary}`);
   try {
     withFileRetry(() => fs.renameSync(temporary, filePath), `replace ${filePath}`);
   } catch (error) {
