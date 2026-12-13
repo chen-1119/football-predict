@@ -27,7 +27,8 @@ const readJson = (file, fallback) => {
 const writeJsonAtomic = (file, value) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const temporary = `${file}.${process.pid}.${Date.now()}.tmp`;
-  fs.writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  const compact = file === EXTERNAL_FILE && process.env.WRITE_LEGACY_STATIC_PAYLOADS === "0";
+  fs.writeFileSync(temporary, `${JSON.stringify(value, null, compact ? undefined : 2)}\n`, "utf8");
   try {
     fs.renameSync(temporary, file);
   } catch (error) {

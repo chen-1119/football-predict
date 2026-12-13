@@ -17176,9 +17176,17 @@ function shouldUseStreamingJson(payload) {
   return Boolean(rows && rows.length >= STREAMING_JSON_MIN_ROWS);
 }
 
+// The worker re-reads and hashes these large derived files throughout a
+// generation. Leave static exports, sync metadata and original inputs alone.
+function compactHistoryFile(file) {
+  if (process.env.WRITE_LEGACY_STATIC_PAYLOADS !== "0") return false;
+  const name = path.basename(file);
+  return name === "matches-history.json" || name === "post-match-reviews.json";
+}
+
 function writeJson(file, payload) {
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  const compact = path.basename(file) === "prediction-snapshots.json";
+  const compact = path.basename(file) === "prediction-snapshots.json" || compactHistoryFile(file);
   const useStreamingWrite = compact || shouldUseStreamingJson(payload);
 
   if (!useStreamingWrite) {
@@ -19192,6 +19200,7 @@ if (require.main === module) {
     staleOrPartialFetchReason,
     shouldUseStreamingJson,
     writeJson,
+    compactHistoryFile,
     writePrettyJsonStreaming,
     filesHaveSameBytes,
     applyContextGoalAdjustments,

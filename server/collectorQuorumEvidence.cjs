@@ -6,13 +6,17 @@ const {
   collectorIndependenceDomain,
   loadCollectorTrustRegistry,
   marketExtractionCommitmentsFromPayload,
+  publicKeyFingerprint,
   verifyCollectorAttestation,
 } = require("../src/services/collectorAttestation.cjs");
 const {
   expectedCollectorCommitment,
+  officialFastEndpointUrl,
+  relayPage,
   relayEntries,
   relayMethod,
 } = require("./relayCollectorEvidence.cjs");
+const { SPORTTERY_BASE } = require("../scripts/sportteryEndpointContract.cjs");
 
 const COLLECTOR_EVIDENCE_UPLOAD_VERSION = "sporttery-collector-evidence-upload-v1";
 const COLLECTOR_EVIDENCE_STORE_VERSION = "sporttery-collector-evidence-store-v1";
@@ -80,6 +84,7 @@ const summarizeRecentCollectorEvidenceStore = ({
   const floorMs = nowMs - ageMs;
   const byDomain = new Map();
   let recentRows = 0;
+  let nextExpiryMs = Infinity;
   for (const row of normalizedStore(evidenceStore).rows) {
     const receivedMs = instantMs(row?.receivedAt);
     const acceptedMs = instantMs(row?.acceptedAt);
@@ -96,6 +101,7 @@ const summarizeRecentCollectorEvidenceStore = ({
       || acceptedMs > nowMs + MAX_FUTURE_SKEW_MS
     ) continue;
     recentRows += 1;
+    nextExpiryMs = Math.min(nextExpiryMs, receivedMs + ageMs, acceptedMs + ageMs);
     const current = byDomain.get(domain) || {
       independenceDomain: domain,
       keyIds: new Set(),
@@ -123,6 +129,7 @@ const summarizeRecentCollectorEvidenceStore = ({
     trustRegistryAvailable: Boolean(trustRegistry),
     maxAgeMinutes: Number(maxAgeMinutes),
     recentRows,
+    nextExpiryAt: Number.isFinite(nextExpiryMs) ? new Date(nextExpiryMs).toISOString() : null,
     trustedCollectorCount: domains.length,
     independenceDomains: domains.map((row) => row.independenceDomain),
     keyIds: [...new Set(domains.flatMap((row) => row.keyIds))].sort(),
@@ -205,6 +212,155 @@ const evidenceRowFromEndpoint = (entry, {
       }),
     },
   };
+};
+
+// A selected display lane may hide a second, independently signed file. Admit a
+// physical file only as a whole market pair. Never join endpoints across files.
+const verifiedRelayMarketCollector = ({ snapshot, validation }, {
+  trustRegistry, now, maxAgeMinutes, minCurrentMatches = 1,
+}) => {
+  const lane = validation?.currentLane;
+  if (!validation?.ok || lane?.stale !== false || lane.usableEndpoints !== 2) return null;
+  const market = relayEntries(snapshot).filter((entry) => MARKET_METHODS.has(relayMethod(entry)));
+  if (market.length !== 2 || new Set(market.map(relayMethod)).size !== 2) return null;
+
+  const nowMs = instantMs(now);
+  const ageMs = Math.min(maxAgeMinutes, lane.maxAgeMinutes) * 60_000;
+  if (!nowMs || !Number.isFinite(ageMs) || ageMs <= 0) return null;
+  let proof = null;
+  let rowCount = 0;
+  for (const entry of market) {
+    const method = relayMethod(entry);
+    const days = entry?.payload?.value?.matchInfoList;
+    if (entry?.ok !== true || entry.payload?.success === false || !Array.isArray(days)
+      || relayPage(entry) !== null || !officialFastEndpointUrl(method, entry.url)) return null;
+    const count = days.reduce((n, day) => n + (Array.isArray(day?.subMatchList) ? day.subMatchList.length : 0), 0);
+    if (!count) return null;
+    rowCount += count;
+
+    const { accepted, row, audit } = evidenceRowFromEndpoint(entry, { trustRegistry, acceptedAt: now });
+    if (!accepted || !row.sourceCycleId) return null;
+    // The full collector reports matches, the direct collector reports pools.
+    if (entry.rows != null && ![count, row.marketExtractions.length].includes(Number(entry.rows))) return null;
+    const commitment = audit.attestation.commitment;
+    const endpoint = commitment.endpoint;
+    if (endpoint.method !== "GET" || endpoint.page !== null || relayMethod({ id: endpoint.role }) !== method
+      || !officialFastEndpointUrl(method, endpoint.url) || commitment.response.httpStatus !== 200
+      || iso(entry.fetchedAt) !== row.receivedAt
+      || !Array.isArray(commitment.marketExtractionHashes)
+      || !row.marketExtractions.every(({ hash }) => commitment.marketExtractionHashes.includes(hash))) return null;
+    const validUntilMs = instantMs(row.requestedAt) + ageMs;
+    if (validUntilMs < nowMs) return null;
+    if (proof && (proof.keyId !== row.keyId || proof.sourceCycleId !== row.sourceCycleId)) return null;
+    proof = {
+      keyId: row.keyId,
+      independenceDomain: row.independenceDomain,
+      sourceCycleId: row.sourceCycleId,
+      validUntilMs: Math.min(proof?.validUntilMs ?? Infinity, validUntilMs),
+    };
+  }
+  return rowCount >= Math.max(1, minCurrentMatches) ? proof : null;
+};
+
+// Bound reuse even when files stop changing. Neither a cache hit nor a fresh
+// fast heartbeat may extend the other collector's signed evidence.
+const sourceHealthEvidenceExpiryMs = (now, store, ...collectors) => Math.min(
+  instantMs(now) + 60_000,
+  instantMs(store?.nextExpiryAt) ?? Infinity,
+  ...collectors.map((collector) => collector?.validUntilMs ?? Infinity),
+);
+
+// Only the verified physical lane pair participates in source health. The
+// recent evidence index is diagnostic and remains available to per-event audits.
+const independentMarketDomains = (collectors, trustRegistry) => {
+  const fingerprints = new Set();
+  const domains = new Set();
+  for (const collector of collectors) {
+    if (!collector?.keyId || !collector.sourceCycleId || !Number.isFinite(collector.validUntilMs)) continue;
+    const domain = collectorIndependenceDomain(trustRegistry, collector.keyId);
+    if (!domain || domain !== collector.independenceDomain || domains.has(domain)) continue;
+    const key = trustRegistry.keys.find((entry) => entry?.enabled !== false && entry?.keyId === collector.keyId);
+    let fingerprint;
+    try {
+      fingerprint = publicKeyFingerprint(key.publicKeyPem);
+    } catch {
+      continue;
+    }
+    if (fingerprint !== key.fingerprint?.toLowerCase() || fingerprints.has(fingerprint)) continue;
+    fingerprints.add(fingerprint);
+    domains.add(domain);
+  }
+  return [...domains].sort();
+};
+
+const sourceHealthEvidenceCurrent = (health, nowMs) => {
+  const until = instantMs(health?.officialSourceRedundancy?.validUntil);
+  return until !== null && nowMs <= until && health.refreshFailed !== true;
+};
+
+// Never carry previous nested scores, domains or a 2/2 claim across a failed read.
+const unavailableSourceHealth = (checkedAt, reason = "source health refresh failed") => ({
+  ok: false, checkedAt, cached: false, refreshFailed: true,
+  officialSourceSinglePoint: true,
+  officialSourceRedundancy: {
+    status: "watch", mode: "unknown", officialSourceSinglePoint: true,
+    serverDirectAvailable: false, serverDirectProof: "none", trustedCollectorCount: 0,
+    requiredTrustedCollectors: 2, collectorProof: "none", collectorEvidenceScope: "none",
+    independenceDomains: [], validUntil: null, reason,
+  },
+  sourceScores: {}, sources: [], fallbackCoverage: null, warnings: [reason], errors: [reason],
+});
+
+// Only a newer, complete, signed archive can supersede an old partial-live
+// notice. The fast file and sync metadata cannot attest to paged coverage.
+const verifiedPagedRelayRestored = ({ snapshot, validation }, collector, trustRegistry, stateMs) => {
+  const history = validation?.historyLane;
+  if (!collector || !stateMs || !validation?.ok || validation.lane !== "full"
+    || !validation.trust?.fullTrusted || !validation.trust.archiveCoverageComplete
+    || history?.stale !== false || !(instantMs(history.capturedAt) > stateMs)) return false;
+  const pages = relayEntries(snapshot).filter((entry) => ["all", "result"].includes(relayMethod(entry)));
+  if (pages.length !== history.usableEndpoints) return false;
+  let resultPages = 0;
+  const allPageCount = pages.length - 1; // Exactly one result probe, checked below.
+  const allPages = [];
+  for (const entry of pages) {
+    const method = relayMethod(entry);
+    const page = relayPage(entry);
+    const days = entry?.payload?.value?.matchInfoList;
+    if (entry?.ok !== true || entry.payload?.success === false || !Array.isArray(days)
+      || !days.some((day) => Array.isArray(day?.subMatchList) && day.subMatchList.length)) return false;
+    const audit = verifyCollectorAttestation(
+      entry.collectorAttestation ?? entry.collectorProvenance?.collectorAttestation,
+      { trustRegistry, payload: entry.payload, expected: expectedCollectorCommitment(entry) },
+    );
+    if (!audit.eligible || audit.keyId !== collector.keyId) return false;
+    const { endpoint, collectorCycleId, receivedAt, response } = audit.attestation.commitment;
+    if (collectorCycleId !== collector.sourceCycleId || response.httpStatus !== 200
+      || endpoint.method !== "GET" || relayMethod({ id: endpoint.role }) !== method || endpoint.page !== page
+      || endpoint.url !== entry.url || iso(entry.fetchedAt) !== receivedAt
+      || !(instantMs(receivedAt) > stateMs)) return false;
+    if (method === "result") {
+      if (page !== 1 || !officialFastEndpointUrl(method, endpoint.url)) return false;
+      resultPages += 1;
+    } else {
+      if (!URL.canParse(endpoint.url)) return false;
+      const url = new URL(endpoint.url);
+      if (url.origin !== SPORTTERY_BASE || url.pathname !== "/gateway/uniform/fb/getMatchDataPageListV1.qry"
+        || url.searchParams.get("method") !== "all" || Number(url.searchParams.get("pageNo") || 1) !== page) return false;
+      // A contiguous prefix can still be truncated. The signed 'all' response
+      // advertises more pages with prePage=1 and terminates with prePage=0.
+      // The collector's configured pageDepth is only a cap, never a total.
+      const value = entry.payload.value;
+      const more = page === allPageCount ? 0 : 1;
+      if (![page, String(page)].includes(value.pageNo) || ![more, String(more)].includes(value.prePage)) return false;
+      for (const total of [value.totalPages, value.totalPage, value.pageCount, value.pageTotal, value.totalPageCount]) {
+        if (total != null && ![allPageCount, String(allPageCount)].includes(total)) return false;
+      }
+      allPages.push(page);
+    }
+  }
+  return resultPages === 1 && allPages.length > 0
+    && allPages.sort((a, b) => a - b).every((page, i) => page === i + 1);
 };
 
 const validateCollectorEvidenceUpload = (upload, options = {}) => {
@@ -430,6 +586,12 @@ module.exports = {
   collectorQuorumForDecision,
   evidenceRowFromEndpoint,
   indexCollectorEvidenceStore,
+  independentMarketDomains,
+  sourceHealthEvidenceExpiryMs,
+  sourceHealthEvidenceCurrent,
+  unavailableSourceHealth,
+  verifiedPagedRelayRestored,
+  verifiedRelayMarketCollector,
   mergeCollectorEvidenceStore,
   normalizedStore,
   summarizeRecentCollectorEvidenceStore,

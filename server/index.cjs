@@ -81,12 +81,19 @@ const {
   candidateHeartbeatPreemptiveSchedule,
 } = require("./candidateHeartbeatSchedule.cjs");
 const { assessOfficialSourceRedundancy } = require("./sourceRedundancy.cjs");
+const { loadCollectorTrustRegistry } = require("../src/services/collectorAttestation.cjs");
 const {
   summarizeTrustedMarketCollectorEvidence,
 } = require("./relayCollectorEvidence.cjs");
 const {
   appendCollectorEvidenceUpload,
+  independentMarketDomains,
+  sourceHealthEvidenceExpiryMs,
+  sourceHealthEvidenceCurrent,
+  unavailableSourceHealth,
   summarizeRecentCollectorEvidenceStore,
+  verifiedPagedRelayRestored,
+  verifiedRelayMarketCollector,
   validateCollectorEvidenceUpload,
 } = require("./collectorQuorumEvidence.cjs");
 const { publicLiveRecommendationSummary } = require("./publicSyncMeta.cjs");
@@ -938,7 +945,6 @@ let currentMatchesCache = null;
 let sourceHealthCache = null;
 let sourceHealthInflight = null;
 let sourceHealthFailure = null;
-let sourceHealthLastSnapshot = null;
 let sourceHealthCacheGeneration = 0;
 const sourceHealthCacheTtlMs = Math.max(
   1_000,
@@ -2055,6 +2061,8 @@ const readRelaySnapshotStatus = async (filePath, { lane, validate }) => {
     maxAgeMinutes: summary.maxAgeMinutes,
     stale: summary.stale,
     validation,
+    // Internal only. Public responses use summary, never the raw signed file.
+    snapshot: payload,
     summary
   };
 };
@@ -2158,6 +2166,8 @@ const clearApiReadCaches = () => {
   sqliteReadStatusCache = null;
   postgresReadStatusCache = null;
   sourceHealthCache = null;
+  sourceHealthFailure = null;
+  publicV1HealthFailure = null;
   sourceHealthCacheGeneration += 1;
   publicV1HealthCache = null;
   publicV1HealthCacheGeneration += 1;
@@ -6596,6 +6606,10 @@ const buildSourceHealth = async (generation) => {
     await fileMtimeMs(sportteryRelaySnapshotPath),
     await fileMtimeMs(sportteryRelayFastLaneSnapshotPath),
     await fileMtimeMs(sportteryRelayStatePath),
+    await fileMtimeMs(sportteryCollectorEvidenceStorePath),
+    process.env.SPORTTERY_COLLECTOR_TRUST_REGISTRY_PATH
+      ? await fileMtimeMs(process.env.SPORTTERY_COLLECTOR_TRUST_REGISTRY_PATH)
+      : 0,
     requireExternalSignals ? "require" : "optional",
     requirePreMatchSignals ? "prematch-required" : "prematch-optional",
     maxAgeMinutes,
@@ -6609,7 +6623,7 @@ const buildSourceHealth = async (generation) => {
     skipSportteryDirectFetch ? "direct-disabled" : "direct-enabled"
   ].join(":");
 
-  if (sourceHealthCache?.key === cacheKey) {
+  if (sourceHealthCache?.key === cacheKey && Date.now() <= sourceHealthCache.validUntilMs) {
     if (sourceHealthCacheGeneration === generation) {
       sourceHealthCache.createdAt = Date.now();
     }
@@ -6841,18 +6855,23 @@ const buildSourceHealth = async (generation) => {
       }
     : syncMetaCurrentFreshness;
   const sportteryCurrentStale = relayCurrentFresh ? false : syncMetaCurrentStale;
+  const trustRegistry = loadCollectorTrustRegistry();
+  const collectorOptions = { trustRegistry, now: nowIso(), maxAgeMinutes, minCurrentMatches };
   const collectorEvidenceStoreSummary = summarizeRecentCollectorEvidenceStore({
+    ...collectorOptions,
     evidenceStore: collectorEvidenceStore,
-    now: nowIso(),
-    maxAgeMinutes,
   });
-  const collectorIndependenceDomains = [...new Set([
-    ...(Array.isArray(relaySnapshotSummary?.collectorAttestation?.independenceDomains)
-      ? relaySnapshotSummary.collectorAttestation.independenceDomains
-      : []),
-    ...collectorEvidenceStoreSummary.independenceDomains,
-  ])].sort();
+  const fullCollector = verifiedRelayMarketCollector(relaySnapshotFileStatus, collectorOptions);
+  const fastCollector = verifiedRelayMarketCollector(relayFastLaneFileStatus, collectorOptions);
+  const collectorIndependenceDomains = independentMarketDomains(
+    [fastCollector, fullCollector],
+    trustRegistry,
+  );
+  const validUntilMs = sourceHealthEvidenceExpiryMs(
+    collectorOptions.now, collectorEvidenceStoreSummary, fastCollector, fullCollector,
+  );
   const officialSourceRedundancy = {
+    validUntil: new Date(validUntilMs).toISOString(),
     ...assessOfficialSourceRedundancy({
     skipSportteryDirectFetch,
     syncTransport: meta?.api?.transport || null,
@@ -6860,9 +6879,7 @@ const buildSourceHealth = async (generation) => {
     sportteryEgress,
     relaySnapshot: relaySnapshotSummary,
     relayCollectorState,
-    trustedCollectorCount: collectorIndependenceDomains.length > 0
-      ? collectorIndependenceDomains.length
-      : null,
+    trustedCollectorCount: collectorIndependenceDomains.length,
     egressProofMaxAgeMinutes: boundedRuntimeEnv(
       process.env,
       "SPORTTERY_EGRESS_PROOF_MAX_AGE_MINUTES",
@@ -6870,6 +6887,10 @@ const buildSourceHealth = async (generation) => {
     )
     }),
     independenceDomains: collectorIndependenceDomains,
+    collectorSources: {
+      full: fullCollector?.independenceDomain || null,
+      fast: fastCollector?.independenceDomain || null,
+    },
     collectorEvidenceStore: collectorEvidenceStoreSummary,
   };
   const relayHistoryKnown = Boolean(relayFullSnapshotSummary);
@@ -7048,7 +7069,11 @@ const buildSourceHealth = async (generation) => {
     warnings.push("sporttery relay collector recently WAF-blocked");
   }
   if (relayCollectorState?.lastUploadTrustLevel === "partial-live" && relayCollectorState?.effectiveTrustLevel !== "trusted-fallback") {
-    warnings.push("sporttery relay is publishing partial live/current snapshots; trusted paged snapshot not restored");
+    if (!relayHistoryFresh || !verifiedPagedRelayRestored(
+      relaySnapshotFileStatus, fullCollector, trustRegistry, relayCollectorStateTimestampMs(relayCollectorState),
+    )) {
+      warnings.push("sporttery relay is publishing partial live/current snapshots; trusted paged snapshot not restored");
+    }
   } else if (relayCollectorState?.effectiveTrustLevel === "trusted-fallback") {
     warnings.push("sporttery relay is using the last trusted fallback snapshot; partial live snapshots are not overwriting the source");
   }
@@ -7363,6 +7388,8 @@ const buildSourceHealth = async (generation) => {
   if (sourceHealthCacheGeneration === generation) {
     sourceHealthCache = {
       key: cacheKey,
+      // File mtimes alone cannot expire a stopped collector's last evidence.
+      validUntilMs,
       value: health,
       cachedValue: { ...health, cached: true },
       createdAt: Date.now()
@@ -7375,6 +7402,7 @@ const getSourceHealth = async () => {
   const now = Date.now();
   if (
     sourceHealthCache
+    && now <= sourceHealthCache.validUntilMs
     && now - Number(sourceHealthCache.createdAt || 0) <= sourceHealthCacheTtlMs
   ) {
     return sourceHealthCache.cachedValue || sourceHealthCache.value;
@@ -7396,32 +7424,18 @@ const getSourceHealth = async () => {
   }
 
   const promise = buildSourceHealth(generation).then((value) => {
-    sourceHealthLastSnapshot = value;
-    sourceHealthFailure = null;
+    if (!sourceHealthEvidenceCurrent(value, Date.now())) throw new Error("source evidence expired during refresh");
+    if (generation === sourceHealthCacheGeneration) sourceHealthFailure = null;
     return value;
   }).catch(() => {
-    const value = {
-      ...(sourceHealthLastSnapshot || {}),
-      ok: false,
-      checkedAt: nowIso(),
-      cached: true,
-      refreshFailed: true,
-      officialSourceSinglePoint: sourceHealthLastSnapshot?.officialSourceSinglePoint !== false,
-      sourceScores: sourceHealthLastSnapshot?.sourceScores || {},
-      fallbackCoverage: sourceHealthLastSnapshot?.fallbackCoverage || null,
-      warnings: Array.from(new Set([
-        ...(Array.isArray(sourceHealthLastSnapshot?.warnings) ? sourceHealthLastSnapshot.warnings : []),
-        "source health refresh failed"
-      ])),
-      errors: Array.from(new Set([
-        ...(Array.isArray(sourceHealthLastSnapshot?.errors) ? sourceHealthLastSnapshot.errors : []),
-        "source health refresh failed"
-      ]))
-    };
-    sourceHealthFailure = {
-      retryAfter: Date.now() + sourceHealthCacheTtlMs,
-      value
-    };
+    const value = unavailableSourceHealth(nowIso(), "source health refresh failed");
+    if (generation === sourceHealthCacheGeneration) {
+      sourceHealthCache = null;
+      sourceHealthFailure = { retryAfter: Date.now() + sourceHealthCacheTtlMs, value };
+      // A failed source refresh also invalidates the outer health snapshot.
+      publicV1HealthCache = null;
+      publicV1HealthCacheGeneration += 1;
+    }
     return value;
   }).finally(() => {
     if (sourceHealthInflight?.promise === promise) {
@@ -7666,6 +7680,7 @@ const publicSourceHealth = (health) => ({
   ok: Boolean(health?.ok),
   checkedAt: health?.checkedAt || nowIso(),
   cached: Boolean(health?.cached),
+  refreshFailed: health?.refreshFailed === true,
   officialSourceSinglePoint: health?.officialSourceSinglePoint !== false,
   officialSourceRedundancy: health?.officialSourceRedundancy || {
     status: "watch",
@@ -8516,8 +8531,11 @@ const buildCurrentRecommendationCoverage = async () => {
 };
 
 const buildPublicV1Health = async () => {
-  const { health, modelEvaluationRaw } = await getPublicV1HealthBase();
+  const { health: base, modelEvaluationRaw } = await getPublicV1HealthBase();
   const recommendationCoverage = await buildCurrentRecommendationCoverage();
+  const health = !sourceHealthFailure && sourceHealthEvidenceCurrent(base.sources, Date.now()) ? base : {
+    ...base, sources: unavailableSourceHealth(nowIso()),
+  };
   const metaTime = currentMetaTime(health.meta);
   const maxAgeSeconds = boundedRuntimeEnv(process.env, "V1_HEALTH_STALE_AFTER_SECONDS", {
     fallback: 10 * 60, min: 60, max: 30 * 24 * 60 * 60,
@@ -8709,6 +8727,7 @@ const getPublicV1Health = async () => {
   const now = Date.now();
   if (
     publicV1HealthCache
+    && sourceHealthEvidenceCurrent(publicV1HealthCache.value.sources, now)
     && now - publicV1HealthCache.createdAt <= publicV1HealthCacheTtlMs
   ) {
     return publicV1HealthCache.value;
@@ -8728,11 +8747,12 @@ const getPublicV1Health = async () => {
 
   const promise = buildPublicV1Health().then((value) => {
     publicV1HealthFailure = null;
-    if (publicV1HealthCacheGeneration === generation) {
+    if (publicV1HealthCacheGeneration === generation && sourceHealthEvidenceCurrent(value.sources, Date.now())) {
       publicV1HealthCache = { createdAt: Date.now(), value };
     }
     return value;
   }).catch((error) => {
+    const unavailable = unavailableSourceHealth(nowIso());
     const value = publicationTransitionHealth({
       ok: false,
       apiVersion: "v1",
@@ -8740,6 +8760,8 @@ const getPublicV1Health = async () => {
       checkedAt: nowIso(),
       status: {
         serviceOk: false,
+        officialSourceSinglePoint: true,
+        officialSourceRedundancy: unavailable.officialSourceRedundancy,
         dataFresh: false,
         currentPublicationFresh: false,
         sourceHealthOk: false,
@@ -8811,11 +8833,7 @@ const getPublicV1Health = async () => {
       },
       storage: { sqlite: null },
       model: { evaluation: null, recommendationSample: 0 },
-      sources: {
-        ok: false,
-        checkedAt: nowIso(),
-        refreshFailed: true
-      }
+      sources: unavailable
     }, error);
     publicV1HealthFailure = {
       retryAfter: Date.now() + publicV1HealthCacheTtlMs,
@@ -11729,12 +11747,14 @@ const handleApi = async (req, res, url) => {
     const fastResultIntegrity = compactFastResultIntegrityState(
       await readPublicationFastResultReceiptState(resolveBasePublication())
     );
-    const payload = detail ? await getAdminSourceHealth(health) : publicSourceHealth(health);
+    const view = detail ? await getAdminSourceHealth(health) : publicSourceHealth(health);
+    const payload = !sourceHealthFailure && sourceHealthEvidenceCurrent(view, Date.now())
+      ? view : publicSourceHealth(unavailableSourceHealth(nowIso()));
     return sendJsonCached(req, res, {
       ...payload,
       ok: Boolean(payload.ok && fastResultIntegrity.valid),
       fastResultIntegrity,
-    }, { maxAgeSeconds: detail ? 0 : 10 });
+    }, { maxAgeSeconds: 0 });
   }
 
   if (url.pathname === "/api/v1/sync-meta") {
