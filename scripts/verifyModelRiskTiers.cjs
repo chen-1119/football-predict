@@ -98,7 +98,9 @@ const run = () => {
         calibrationError: bucket.calibrationError
       }))
     });
-  pushCheck(checks, "market comparison risk summary is present", riskTiers?.marketComparison?.rows === publicEvaluation?.sample?.marketBaselineRows
+  pushCheck(checks, "market comparison risk summary is present", Number.isSafeInteger(riskTiers?.marketComparison?.rows)
+    && riskTiers.marketComparison.rows >= 0
+    && riskTiers.marketComparison.rows === publicEvaluation?.sample?.marketBaselineRows
     && riskTiers.marketComparison?.bestShadowCandidate?.id === publicEvaluation?.shadowCandidates?.bestCandidateId, {
       marketRows: riskTiers?.marketComparison?.rows ?? null,
       sampleMarketRows: publicEvaluation?.sample?.marketBaselineRows ?? null,
