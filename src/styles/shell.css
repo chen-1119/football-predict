@@ -376,7 +376,31 @@
 }
 
 .app-shell-v2 .app-status-root { position: relative; }
+.app-shell-v2 .app-status-age,
+.app-shell-v2 .app-status-reasons {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--shell-border);
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.app-shell-v2 .app-status-age { color: var(--status-warning); }
+.app-shell-v2 .app-status-reasons summary {
+  padding: 12px 0;
+  cursor: pointer;
+  font-weight: 650;
+  color: var(--shell-text);
+}
+.app-shell-v2 .app-status-reasons summary:focus-visible {
+  outline: 2px solid var(--shell-green);
+  outline-offset: 2px;
+}
+.app-shell-v2 .app-status-reasons ul { margin: 0; padding-inline-start: 1.4em; }
+.app-shell-v2 .app-status-reasons li + li { margin-top: 6px; }
 .app-shell-v2 .app-status-panel {
+  max-height: calc(100dvh - var(--shell-topbar-height, 64px) - 28px);
+  overflow-y: auto;
   position: absolute;
   top: calc(100% + 10px);
   right: 0;

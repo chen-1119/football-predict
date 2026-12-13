@@ -304,7 +304,7 @@ export const AccessCodeAdmin: React.FC = () => {
                 </button>
               </div>
               {copyFeedback && (
-                <span className={`access-copy-feedback is-${copyFeedback.tone}`} role="status">
+                <span className={`access-copy-feedback is-${copyFeedback.tone}`} role="status" aria-live="polite">
                   {copyFeedback.text}
                 </span>
               )}

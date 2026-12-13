@@ -16,9 +16,8 @@ export interface LiveScorePresentation {
   ageSeconds: number | null;
 }
 
-const LIVE_PHASES = new Set(['1H', 'HT', '2H', 'ET', 'BT', 'P', 'SUSP', 'INT', 'LIVE']);
-
 const finiteNonNegativeInteger = (value: unknown): number | null => {
+  if (typeof value !== 'number' && (typeof value !== 'string' || !/^\d+$/.test(value.trim()))) return null;
   const numeric = Number(value);
   return Number.isInteger(numeric) && numeric >= 0 ? numeric : null;
 };
@@ -62,36 +61,22 @@ export const buildLiveScorePresentation = (
   nowMs = Date.now()
 ): LiveScorePresentation => {
   const observation = match.liveScore;
-  const explicitPhase = String(observation?.phase || observation?.statusCode || '').trim().toUpperCase();
-  const active = match.status === 'LIVE' || LIVE_PHASES.has(explicitPhase);
-  const hasTrustedLiveObservation = Boolean(
-    observation
-    && observation.trusted === true
-    && observation.settlementEligible === false
-    && (explicitPhase
-      || observation.minute !== null
-      || observation.scoreHome !== undefined
-      || observation.scoreAway !== undefined)
-  );
+  const explicitPhase = String(observation?.statusCode || observation?.phase || '').trim().toUpperCase();
+  const active = match.status === 'LIVE' && match.resultDisposition !== 'VOID';
   const nestedHome = finiteNonNegativeInteger(observation?.scoreHome);
   const nestedAway = finiteNonNegativeInteger(observation?.scoreAway);
-  // Backward compatibility for already published live rows. These values are
-  // presentation-only while status is LIVE and are never promoted to a final.
-  const legacyHome = match.status === 'LIVE' ? finiteNonNegativeInteger(match.scoreHome) : null;
-  const legacyAway = match.status === 'LIVE' ? finiteNonNegativeInteger(match.scoreAway) : null;
-  const home = nestedHome ?? legacyHome;
-  const away = nestedAway ?? legacyAway;
-  const hasScore = active && home !== null && away !== null;
-  const observedAt = validIso(
-    observation?.observedAt,
-    observation?.receivedAt,
-    match.sourceObservedAt,
-    match.firstInPlayObservedAt
-  );
-  const observedMs = Date.parse(observedAt || '');
-  const ageSeconds = Number.isFinite(observedMs)
-    ? Math.max(0, Math.floor((nowMs - observedMs) / 1000))
-    : null;
+  const hasTrustedLiveObservation = active && observation?.trusted === true
+    && observation.settlementEligible === false && nestedHome !== null && nestedAway !== null;
+  // Legacy rows have no nested observation. Never combine two sources into a score.
+  const legacy = active && !observation;
+  const home = hasTrustedLiveObservation ? nestedHome : legacy ? finiteNonNegativeInteger(match.scoreHome) : null;
+  const away = hasTrustedLiveObservation ? nestedAway : legacy ? finiteNonNegativeInteger(match.scoreAway) : null;
+  const hasScore = home !== null && away !== null;
+  // A fixture refresh or kickoff is not a score observation.
+  const timestamp = hasTrustedLiveObservation ? validIso(observation?.observedAt) : null;
+  const observedMs = Date.parse(timestamp || '');
+  const observedAt = Number.isFinite(observedMs) && observedMs <= nowMs ? timestamp : null;
+  const ageSeconds = observedAt ? Math.floor((nowMs - observedMs) / 1000) : null;
   const freshness: LiveScoreFreshness = ageSeconds === null
     ? 'unknown'
     : ageSeconds <= 90
@@ -99,17 +84,11 @@ export const buildLiveScorePresentation = (
       : ageSeconds <= 180
         ? 'delayed'
         : 'stale';
-  const explicitMinute = finiteNonNegativeInteger(observation?.minute);
-  const clockLabel = explicitMinute !== null
-    ? `${Math.min(120, explicitMinute)}′`
-    : explicitPhase === 'HT'
-      ? (language === 'zh' ? '中场' : 'HT')
-      : active && !hasTrustedLiveObservation
-        ? (language === 'zh' ? '状态待确认' : 'Status unverified')
-        : '';
+  const explicitMinute = hasTrustedLiveObservation ? finiteNonNegativeInteger(observation?.minute) : null;
+  const clockLabel = explicitMinute === null ? '' : `${explicitMinute}′`;
   const provider = String(observation?.provider || observation?.source || '').trim();
-  const sourceLabel = hasTrustedLiveObservation && provider
-    ? provider
+  const sourceLabel = hasTrustedLiveObservation
+    ? provider || (language === 'zh' ? '比分观测' : 'Score feed')
     : language === 'zh'
       ? '赛程时间推算（非实时）'
       : 'Schedule-time inference (not live)';
