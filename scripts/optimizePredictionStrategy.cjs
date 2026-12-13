@@ -668,7 +668,8 @@ function completeOfficialBoard(match, prediction) {
 
 function predictionRows(matches, snapshots = [], options = {}) {
   const rowsByKey = new Map();
-  const outcomes = new Map();
+  const candidates = [];
+  const settlements = require("./verifiedSettlementIndex.cjs").createVerifiedSettlementIndex();
   const requireVerifiedPublication = options.requireVerifiedPublication !== false;
   const publicationIndex = options.publicationIndex || null;
   const addRow = (match, prediction, options = {}) => {
@@ -685,17 +686,8 @@ function predictionRows(matches, snapshots = [], options = {}) {
     const publicationRecord = resolvePublishedRecommendation(match, prediction, publicationIndex);
     if (requireVerifiedPublication && !publicationRecord) return;
     const sourceMatchId = matchKey(match);
-    const publicationId = publicationRecord?.publicationId;
-    if (publicationId) {
-      // Once a verified publication conflicts, no later copy can restore it.
-      const outcome = [prediction.resultStatus, match.scoreHome, match.scoreAway].join("|");
-      if (outcomes.has(publicationId)) {
-        if (outcomes.get(publicationId) !== outcome) rowsByKey.delete(publicationId);
-        return;
-      }
-      outcomes.set(publicationId, outcome);
-    }
-    const key = publicationId || [
+    if (publicationRecord && !settlements.observe(match, prediction, publicationRecord)) return;
+    const key = publicationRecord?.publicationId || [
       sourceMatchId || matchIdentity(match),
       market,
       prediction.oddsPoolCode || options.oddsPoolCode || "",
@@ -725,14 +717,7 @@ function predictionRows(matches, snapshots = [], options = {}) {
       source: options.source || "match",
       publicationId: publicationRecord?.publicationId || null,
     };
-    const previous = rowsByKey.get(key);
-    if (
-      !previous
-      || (Number(row.odds) > 1 && !(Number(previous.odds) > 1))
-      || (Number(row.trustScore || 0) > Number(previous.trustScore || 0) && Number(row.odds || 0) >= Number(previous.odds || 0))
-    ) {
-      rowsByKey.set(key, row);
-    }
+    candidates.push({ key, row, scoreHome: match.scoreHome, scoreAway: match.scoreAway });
   };
 
   for (const match of matches || []) {
@@ -741,6 +726,19 @@ function predictionRows(matches, snapshots = [], options = {}) {
 
     for (const prediction of match.predictions || []) {
       addRow(match, prediction, { source: "match.predictions" });
+    }
+  }
+
+  // Resolve conflicts and verified corrections before choosing a representative.
+  for (const { key, row, scoreHome, scoreAway } of candidates) {
+    if (row.publicationId && !settlements.accepts(row.publicationId, row.resultStatus, scoreHome, scoreAway)) continue;
+    const previous = rowsByKey.get(key);
+    if (
+      !previous
+      || (Number(row.odds) > 1 && !(Number(previous.odds) > 1))
+      || (Number(row.trustScore || 0) > Number(previous.trustScore || 0) && Number(row.odds || 0) >= Number(previous.odds || 0))
+    ) {
+      rowsByKey.set(key, row);
     }
   }
 
@@ -1762,7 +1760,9 @@ function buildReferenceShadowEvaluation(matches) {
 }
 
 function buildStrategy(matches, evaluation, snapshots = [], options = {}) {
-  const rows = predictionRows(matches, snapshots, {
+  // Match quality can hide contradictory settlements across current and history.
+  // Keep the deduplicated matches for diagnostics and inspect every formal copy.
+  const rows = predictionRows(options.rawMatches ?? matches, snapshots, {
     publicationIndex: options.publicationIndex || null,
     requireVerifiedPublication: options.requireVerifiedPublication !== false,
   });
@@ -2087,6 +2087,7 @@ function main() {
   const publicationIndex = buildPublicationLedgerIndex(publicationLedgerLoad);
 
   const proposedStrategy = buildStrategy(matches, modelEvaluation, snapshotRows, {
+    rawMatches,
     modelLearningAuthority,
     publicationIndex,
     requireVerifiedPublication: true,

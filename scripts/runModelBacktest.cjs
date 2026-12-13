@@ -2436,8 +2436,21 @@ const matchesBacktestEvent = (match, row) => {
     if (kickoff && candidate.kickoffTime && Date.parse(kickoff) !== Date.parse(candidate.kickoffTime)) return false;
     if (match?.eventVersion && candidate.eventVersion
         && Date.parse(match.eventVersion) !== Date.parse(candidate.eventVersion)) return false;
-    return !match?.sourceMatchId || !candidate.sourceMatchId
-      || String(match.sourceMatchId).trim() === String(candidate.sourceMatchId).trim();
+    const source = String(match?.sourceMatchId ?? "").trim();
+    const candidateSource = String(candidate.sourceMatchId ?? "").trim();
+    if (source && candidateSource && source !== candidateSource) return false;
+    const matchId = String(match?.matchId || match?.id || "").trim();
+    const candidateId = String(candidate.matchId ?? "").trim();
+    // A shared index key cannot override an explicit ID conflict, even on
+    // legacy rows. Only the two official aliases can differ, with both
+    // source IDs present and identical.
+    const officialAlias = (id, key) => id === `sporttery_${key}` || id === `fivehundred_${key}`;
+    const explicitSource = candidateSource || source;
+    if (explicitSource && /^(sporttery|fivehundred)_/.test(candidateId)
+        && !officialAlias(candidateId, explicitSource)) return false;
+    if (!candidateId || !matchId || candidateId === matchId) return true;
+    return Boolean(source && source === candidateSource
+      && officialAlias(candidateId, source) && officialAlias(matchId, source));
   };
   return compatible(row) && compatible(row?.decisionSnapshot);
 };

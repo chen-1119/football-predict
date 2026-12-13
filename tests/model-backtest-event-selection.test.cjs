@@ -82,6 +82,29 @@ test("official aliases and equivalent kickoff offsets survive, but a newer faile
   assert.equal(api.strictDecisionMarketPair(selected, match), null);
 });
 
+test("a missing kickoff never hides contradictory envelope or decision IDs", () => {
+  const valid = snapshot(early);
+  for (const conflict of [
+    { matchId: "sporttery_918" }, { matchId: "fivehundred_918" }, { matchId: "unknown_917" },
+    { matchId: "fivehundred_917", sourceMatchId: undefined }, { sourceMatchId: "918" },
+  ]) {
+    const partial = { kickoffTime: undefined, ...conflict };
+    for (const wrong of [snapshot(late, partial), snapshot(late, {}, partial)]) {
+      assert.equal(pick([wrong]), null);
+      assert.equal(probability([wrong]), null);
+      assert.equal(pick([valid, wrong]).snapshot, valid);
+      assert.equal(probability([valid, wrong]).snapshot, valid);
+    }
+  }
+  const alias = { matchId: "fivehundred_917", sourceMatchId: 917, kickoffTime: undefined };
+  const latest = snapshot(late, alias, alias);
+  const selected = pick([valid, latest]);
+  assert.equal(selected.snapshot, latest);
+  assert.equal(probability([valid, latest]).snapshot, latest);
+  assert.equal(api.strictDecisionMarketPair(selected, match), null);
+  assert.equal(latest.decisionSnapshot.kickoffTime, undefined);
+});
+
 test("unknown legacy clocks stay diagnostic and no clock is borrowed for promotion", () => {
   const latest = snapshot(late, { kickoffTime: undefined }, { kickoffTime: undefined, capturedAt: undefined });
   const selected = pick([snapshot(early), latest]);
@@ -135,7 +158,8 @@ test("official odds use this event only and still wait for the receipt time", ()
   };
   const other = { ...odds, kickoffTime: shifted, odds1: 8 };
   assert.notEqual(payloadRowKey(other, "oddsHistory"), payloadRowKey(odds, "oddsHistory"));
-  const index = api.buildOddsIndex([other, odds, { ...other, oddsReceivedAt: "2026-07-01T11:00:00Z" }]);
+  const wrongLegacy = { ...odds, matchId: "sporttery_918", kickoffTime: undefined, odds1: 9 };
+  const index = api.buildOddsIndex([wrongLegacy, other, odds, { ...other, oddsReceivedAt: "2026-07-01T11:00:00Z" }]);
   assert.equal(api.findLatestOddsBefore(match, index, Date.parse(late) - 1), null);
   assert.equal(api.findLatestOddsBefore(match, index, Date.parse(late)).row.odds1, 2);
   assert.equal(api.findLatestOddsBefore(match, index, Date.parse(kickoff)).row.odds1, 2);

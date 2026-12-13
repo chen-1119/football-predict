@@ -23,15 +23,21 @@ function declarations(file, names, scope) {
 const { formalBest, finishedMatch, publishFormalPredictions } = declarations('verifyPredictionMetricSemantics.cjs', [
   'officialBoard', 'formalBest', 'finishedMatch', 'publishFormalPredictions',
 ], { ...ledger });
-const shared = { isOfficialRecommendationEligible, resolvePublishedRecommendation: ledger.resolvePublishedRecommendation };
-const { predictionRowsFromMatches } = declarations('syncData.cjs', [
+const shared = {
+  isOfficialRecommendationEligible, resolvePublishedRecommendation: ledger.resolvePublishedRecommendation,
+  require: file => {
+    assert.equal(file, './verifiedSettlementIndex.cjs');
+    return require('../scripts/verifiedSettlementIndex.cjs');
+  },
+};
+const { predictionRowsFromMatches, createCalibrationCollector } = declarations('syncData.cjs', [
   'normText', 'analysisMatchIdentity', 'analysisMatchQuality', 'dedupeAnalysisMatches',
   'isTrustedFinishedForSettlement', 'isReferencePrediction', 'isFormalMainPredictionForMetrics',
-  'predictionGameplayMarket', 'predictionOddsBucket', 'predictionRowsFromMatches',
+  'predictionGameplayMarket', 'predictionOddsBucket', 'createCalibrationCollector', 'predictionRowsFromMatches',
 ], { ...shared, isTrustedOfficialFinal, predictionProfileKey: () => 'other', matchReviewDate: () => '2026-07-12' });
 const { predictionRows } = declarations('optimizePredictionStrategy.cjs', [
   'normText', 'matchDayKey', 'profileKey', 'finiteDecimalOdds', 'normalizeTipCodeForOdds', 'oddsBucket',
-  'marketType', 'matchKey', 'matchIdentity', 'oddsFromBoard', 'oddsForPrediction', 'completeOfficialBoard', 'predictionRows',
+  'marketType', 'matchKey', 'matchIdentity', 'probabilityForTip', 'oddsFromBoard', 'oddsForPrediction', 'completeOfficialBoard', 'predictionRows',
 ], { ...shared, ENABLED_MARKETS: new Set(['1X2', 'HHAD']) });
 
 for (const [name, collect] of [
@@ -70,3 +76,178 @@ for (const [name, collect] of [
     }
   });
 }
+
+// Drive the real input wiring in memory, stopping before any optimization or writes.
+function strategyFromRaw(matches, publicationIndex) {
+  const stop = new Error('settlement collection complete');
+  let rows;
+  const { main } = declarations('optimizePredictionStrategy.cjs', [
+    'normText', 'matchKey', 'matchIdentity', 'matchQuality', 'dedupeMatches', 'main', 'buildStrategy',
+  ], {
+    path: require('node:path'), process: { env: {} }, fs: { existsSync: () => true },
+    publicDataDir: 'public', serverDataDir: 'private', evaluationFile: 'eval', publicationLedgerFile: 'ledger',
+    readJson: (file, fallback) => file.endsWith('matches-current.json') ? matches.slice(0, 1)
+      : file.endsWith('matches-history.json') ? matches.slice(1) : fallback,
+    loadModelLearningActivationAuthority: () => null,
+    loadPublicationLedger: () => publicationIndex, buildPublicationLedgerIndex: index => index,
+    predictionRows: (...args) => { rows = predictionRows(...args); throw stop; },
+  });
+  assert.throws(() => main(), err => err === stop);
+  return rows;
+}
+
+test('strategy current/history entry rejects conflicts before match quality can choose a copy', () => {
+  const { matches: [a], publicationIndex } = publishFormalPredictions([
+    finishedMatch('105', 2, 1, [formalBest()]),
+  ]);
+  const other = finishedMatch('105', 0, 1, [{ ...a.predictions[0], resultStatus: 'LOST' }]);
+  const unverified = { ...other, predictions: [{ ...other.predictions[0], publicationEvidence: {} }] };
+  const initial = JSON.stringify([a, other, unverified]);
+  for (const pair of [[a, other], [other, a], [a, other, a]]) {
+    assert.equal(strategyFromRaw(pair, publicationIndex).length, 0);
+  }
+  for (const pair of [[a, unverified], [unverified, a], [a, a]]) {
+    assert.deepEqual(Array.from(strategyFromRaw(pair, publicationIndex), row => row.resultStatus), ['WON']);
+  }
+  assert.equal(JSON.stringify([a, other, unverified]), initial);
+});
+
+test('strategy current/history accepts only verified official corrections, independently of file order', () => {
+  const { matches: [a], publicationIndex } = publishFormalPredictions([
+    finishedMatch('106', 2, 1, [formalBest()]),
+  ]);
+  const pick = a.predictions[0];
+  const settled = (match, revision, at, source) => ({
+    ...match,
+    sourceCycleId: 'cycle-' + revision,
+    resultAuthorityObservedAt: at,
+    resultSource: source,
+    postMatchReview: {
+      finalScore: match.scoreHome + '-' + match.scoreAway,
+      settlement: {
+        version: 'recommendation-settlement-v1', publicationId: pick.publicationId,
+        publicationVerified: true, resultRevision: revision,
+      },
+    },
+  });
+  const first = settled(a, 1, '2026-07-12T04:12:00.000Z', 'sporttery:official-api');
+  const other = finishedMatch('106', 0, 1, [{ ...pick, resultStatus: 'LOST' }]);
+  const corrected = settled(other, 2, '2026-07-12T04:14:00.000Z', 'sporttery:official-correction');
+  for (const pair of [[first, corrected], [corrected, first], [first, corrected, first]]) {
+    assert.deepEqual(Array.from(strategyFromRaw(pair, publicationIndex), row => row.resultStatus), ['LOST']);
+  }
+  for (const invalid of [
+    { ...corrected, resultSource: 'sporttery:official-api' },
+    { ...corrected, resultAuthorityObservedAt: first.resultAuthorityObservedAt },
+    settled(other, 1, corrected.resultAuthorityObservedAt, corrected.resultSource),
+  ]) {
+    for (const pair of [[first, invalid], [invalid, first]]) {
+      assert.equal(strategyFromRaw(pair, publicationIndex).length, 0);
+    }
+  }
+});
+
+test('strategy cannot promote review copies or unbound fixtures into the formal pool', () => {
+  const { matches: [match], publicationIndex } = publishFormalPredictions([
+    finishedMatch('107', 2, 1, [formalBest()]),
+  ]);
+  const reviewOnly = {
+    ...match, predictions: [formalBest()],
+    postMatchReview: { predictionReview: { rows: match.predictions } },
+  };
+  assert.equal(strategyFromRaw([reviewOnly], publicationIndex).length, 0);
+  assert.equal(predictionRows([reviewOnly], [match], { publicationIndex }).length, 0);
+  const synthetic = predictionRows([reviewOnly], [], { requireVerifiedPublication: false });
+  assert.equal(synthetic.length, 1);
+  assert.equal(synthetic[0].publicationId, null);
+});
+
+test('an unverifiable score cannot replace or enrich a verified settlement', () => {
+  const { matches: [match], publicationIndex } = publishFormalPredictions([
+    finishedMatch('108', 2, 1, [formalBest()]),
+  ]);
+  const [pick] = match.predictions;
+  const untrusted = { ...match, resultProvenance: null, predictions: [{ ...pick, trustScore: 99 }] };
+  const contradicted = { ...match, scoreHome: 0, predictions: [{ ...pick, resultStatus: 'LOST' }] };
+  for (const invalid of [untrusted, contradicted]) {
+    assert.equal(strategyFromRaw([invalid], publicationIndex).length, 0);
+    for (const pair of [[match, invalid], [invalid, match]]) {
+      const rows = strategyFromRaw(pair, publicationIndex);
+      assert.equal(rows.length, 1);
+      assert.equal(rows[0].resultStatus, 'WON');
+      assert.equal(rows[0].trustScore, pick.trustScore);
+    }
+  }
+});
+
+function storeFromRaw(matches, publicationIndex) {
+  const { loadExistingMatchStore } = declarations('syncData.cjs', ['loadExistingMatchStore'], {
+    path: require('node:path'), __dirname, createCalibrationCollector,
+    readJsonArray(file) {
+      if (file.endsWith('matches-current.json')) return matches.slice(0, 1);
+      if (file.endsWith('matches-history.json')) return matches.slice(1, 2);
+      return matches.slice(2, 3);
+    },
+    loadUnresolvedMatchArchive: () => matches.slice(3),
+    matchStoreKey: item => item.sourceMatchId, bindCanonicalMatchIdentity: value => value,
+    // Deliberately discard one copy. The production store must already have
+    // captured the original evidence, with no dependency on the merge winner.
+    mergeStoredPublishedMatch: (_previous, next) => next,
+  });
+  return loadExistingMatchStore(publicationIndex);
+}
+
+test('calibration and health use the same verified rows from before store merging', () => {
+  const source = fs.readFileSync(require.resolve('../scripts/syncData.cjs'), 'utf8');
+  assert.match(source, /const existingStore = loadExistingMatchStore\(publicationIndex\)/);
+  for (const fn of ['buildPredictionHealth', 'buildModelCalibration']) {
+    assert.ok(source.includes(fn + '(existingMatches, publicationIndex, existingStore.verifiedRows)'));
+  }
+  const { matches: [a], publicationIndex } = publishFormalPredictions([
+    finishedMatch('204', 2, 1, [formalBest()]),
+  ]);
+  const other = finishedMatch('204', 0, 2, [{ ...a.predictions[0], resultStatus: 'LOST' }]);
+  const invalid = { ...other, predictions: [{ ...other.predictions[0], publicationEvidence: {} }] };
+  for (const rows of [[a, other], [other, a], [a, a, other], [a, a, a, other], [other, other, other, a]]) {
+    const store = storeFromRaw(rows, publicationIndex);
+    assert.equal(store.matches.length, 1);
+    assert.equal(store.verifiedRows.length, 0);
+  }
+  for (const rows of [[a, invalid], [invalid, a], [a, a], [invalid, invalid, a], [invalid, invalid, invalid, a]]) {
+    assert.deepEqual(Array.from(storeFromRaw(rows, publicationIndex).verifiedRows, r => r.resultStatus), ['WON']);
+  }
+  assert.equal(storeFromRaw([invalid, { ...a, predictions: [] }], publicationIndex).verifiedRows.length, 0);
+});
+
+test('only an audited later official correction supersedes an original settlement in the store', () => {
+  const { matches: [a], publicationIndex } = publishFormalPredictions([
+    finishedMatch('205', 2, 1, [formalBest()]),
+  ]);
+  const [pick] = a.predictions;
+  function revision(match, n) {
+    return { ...match, sourceCycleId: 'cycle-' + n, resultAuthorityObservedAt: '2026-07-12T05:0' + n + ':00.000Z',
+      resultSource: n === 1 ? 'sporttery:official-api' : 'sporttery:official-correction',
+      postMatchReview: { finalScore: match.scoreHome + '-' + match.scoreAway, settlement: {
+        version: 'recommendation-settlement-v1', publicationId: pick.publicationId,
+        publicationVerified: true, resultRevision: n
+      } } };
+  }
+  const first = revision(a, 1);
+  const newer = revision(finishedMatch('205', 0, 1, [{ ...pick, resultStatus: 'LOST' }]), 2);
+  for (const rows of [[first, newer], [newer, first], [first, newer, first, first], [newer, newer, first, first]]) {
+    assert.deepEqual(Array.from(storeFromRaw(rows, publicationIndex).verifiedRows, r => r.resultStatus), ['LOST']);
+  }
+  for (const bad of [
+    { ...newer, sourceCycleId: first.sourceCycleId },
+    { ...newer, resultAuthorityObservedAt: first.resultAuthorityObservedAt },
+    { ...newer, resultSource: 'sporttery:official-api' },
+    { ...newer, homeTeamName: 'unrelated team' },
+    { ...newer, postMatchReview: { ...newer.postMatchReview, finalScore: '2-1' } },
+    { ...newer, postMatchReview: { ...newer.postMatchReview,
+      settlement: { ...newer.postMatchReview.settlement, publicationVerified: false } } }
+  ]) {
+    for (const rows of [[first, bad], [bad, first]]) {
+      assert.equal(storeFromRaw(rows, publicationIndex).verifiedRows.length, 0);
+    }
+  }
+});
