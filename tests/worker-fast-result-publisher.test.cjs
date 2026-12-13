@@ -130,8 +130,30 @@ function restorePreviousGenerationOrder(source) {
   return source.slice(0, start) + previousGenerationOrder + source.slice(end);
 }
 
+// The projection wrapper is separately pinned. Reconstruct its exact old
+// bytes so the original whole-worker digest still checks every other byte.
+const originalProjectionWrapper = `const runRuntimeProjectionOrReuse = async (input = {}) => {
+  if (!storageMode.postgresOnly) return runSqliteExportOrReuse(input);
+  // Native incremental sync itself verifies the generation identity, takes the
+  // writer barrier and reuses an unchanged generation. Never invoke export.
+  const run = input.run || runOptional;
+  return { ...await run(input.enabled === true && input.generationStep?.ok === true,
+    "postgres:sync", input.extraEnv || {}, input.options || {}), storage: "postgres" };
+};
+`;
+function restoreProjectionWrapper(source) {
+  const begin = source.indexOf('const runRuntimeProjectionOrReuse =');
+  const end = source.indexOf('const readRuntimeSourceCycleObservation =', begin);
+  assert(begin > 0 && end > begin);
+  assert.equal(begin, source.lastIndexOf('const runRuntimeProjectionOrReuse ='));
+  assert.equal(end, source.lastIndexOf('const readRuntimeSourceCycleObservation ='));
+  assert.equal(crypto.createHash('sha256').update(source.slice(begin, end)).digest('hex'),
+    'd5ec7d864d52f00cfef8e57ff51d890c3ea46cc6e5880a9af942a07562f29f34');
+  return source.slice(0, begin) + originalProjectionWrapper + source.slice(end);
+}
+
 function assertPublisherBoundary(input) {
-  const source = restorePreviousGenerationOrder(input);
+  const source = restorePreviousGenerationOrder(restoreProjectionWrapper(input));
   const begin = source.indexOf('        const result = await require("./workerFastResultPublisher.cjs")'), end = source.indexOf('\n      }\n    );', begin);
   assert(begin > 0 && end > begin);
   // Keep the original cca7e238 digest and its single publisher-body exclusion.
@@ -150,6 +172,10 @@ test('the legacy ordering and the reviewed ordering both reconstruct the pinned 
   assert.equal(restorePreviousGenerationOrder(reviewedWorker), previousWorker);
   assertPublisherBoundary(previousWorker);
   assertPublisherBoundary(reviewedWorker);
+  const changed = reviewedWorker.replace('FOOTBALL_OFFICIAL_PG_HANDOFF: handoff', 'FOOTBALL_OFFICIAL_PG_HANDOFF: ""');
+  assert.notEqual(changed, reviewedWorker);
+  assert.throws(() => assertPublisherBoundary(changed), assert.AssertionError);
+  assert.throws(() => assertPublisherBoundary(reviewedWorker + originalProjectionWrapper), assert.AssertionError);
 });
 
 for (const [name, modify] of [
