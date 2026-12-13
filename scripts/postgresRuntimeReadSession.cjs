@@ -7,28 +7,44 @@ const { performance } = require("node:perf_hooks");
 const { FAST_RESULT_RECEIPT_META_KEYS, validateFastResultReceiptMetadata } = require("./fastResultReceiptIntegrity.cjs");
 const { receiptBarrierState, validateReceiptWait, acquireReceiptReadBarrier } = require("./postgresReceiptBarrier.cjs");
 
-async function openPostgresRuntimeReadSession(options = {}) {
-  return openSession(options);
+// Only the dedicated child can request this mode. No retry flag, injected
+// pool, lock or callback crosses the worker protocol or the ordinary API.
+function openWorkerReadinessSession(storeDir, publicDataDir, audit) {
+  const child = path.join(__dirname, "postgresWorkerReadChild.cjs");
+  const eligible = process.platform === "linux" && require.main?.filename === child
+    && process.argv.length === 2 && process.argv[1] === child
+    && process.execArgv.every(arg => /^--max-(?:old|semi)-space-size=\d+$/.test(arg))
+    && (process.env.NODE_OPTIONS || "").split(/\s+/).every(arg => !arg || arg === "--expose-gc" || /^--max-(?:old|semi)-space-size=\d+$/.test(arg))
+    && storeDir === path.resolve(process.env.SERVER_STORE_DIR || process.env.DATA_STORE_DIR || path.join(__dirname, "../server-data"))
+    && publicDataDir === path.resolve(__dirname, "../public/data");
+  return acquireSession({ __proto__: null, storeDir, publicDataDir }, eligible ? { owner: process.ppid, audit } : null);
 }
 
-// Only the fixed observation child may request a fresh final read. Do not
-// forward caller-owned pools, receipt barriers, lock handles or other options.
-async function openWorkerReadinessSession(storeDir, publicDataDir, audit) {
-  if (require.main?.filename !== path.join(__dirname, "postgresWorkerReadChild.cjs")) {
-    throw new Error("readiness requires the observation child");
-  }
-  return openSession({ __proto__: null, storeDir, publicDataDir }, { parent: process.ppid, audit });
+function sameWorker(pid) {
+  if (!Number.isSafeInteger(pid) || pid <= 1 || process.ppid !== pid) return false;
+  try {
+    const fs = require("node:fs"), dir = "/proc/" + pid;
+    const expected = [process.execPath, path.join(__dirname, "runSyncWorker.cjs"), "--loop", ""].join("\0");
+    return fs.readlinkSync(dir + "/exe") === process.execPath
+      && fs.readFileSync(dir + "/cmdline", "utf8") === expected && process.ppid === pid;
+  } catch { return false; }
 }
 
-async function openSession(options, readiness = null) {
+function openPostgresRuntimeReadSession(options = {}) {
+  return acquireSession(options, null);
+}
+
+async function acquireSession(options, readiness) {
   const startedAt = performance.now();
+  const mayReopen = readiness !== null && !readiness.reopened;
+  const generationStore = mayReopen ? require("../server/dataGenerationStore.cjs") : null;
   const receiptWaitMs = validateReceiptWait(options.receiptWaitMs ?? 0);
   if (receiptWaitMs && options.protectReceipt !== true) throw new Error("receipt wait requires protected read");
   const storeDir = path.resolve(options.storeDir || process.env.SERVER_STORE_DIR || process.env.DATA_STORE_DIR || path.join(__dirname, "../server-data"));
   const publicDataDir = path.resolve(options.publicDataDir || process.env.DATA_GENERATION_PUBLIC_DATA_DIR || path.join(__dirname, "../public/data"));
-  const generationStore = readiness ? require("../server/dataGenerationStore.cjs") : null;
-  let retryTimeout = null;
-  let leaseIdentity;
+  const expectedLockDir = mayReopen ? generationStore.storePaths(storeDir).pointerLockDir : null;
+  if (mayReopen) options = Object.freeze({ __proto__: null, storeDir, publicDataDir });
+  let acquiringLease = false, retryTimeout = null, identity;
   const owned = !options.pool, pool = options.pool || createPostgresPool({ max: 1, applicationName: "football-runtime-reader" });
   let client, lease, closed = false, receiptBarrierWaitMs = 0;
   const barrier = receiptBarrierState();
@@ -40,21 +56,26 @@ async function openSession(options, readiness = null) {
     try {
       if (client) {
         const result = await client.query("ROLLBACK");
-        if (readiness && result?.command !== "ROLLBACK") throw new Error("read rollback was not acknowledged");
+        if (readiness && result?.command !== "ROLLBACK") {
+          throw new Error("read rollback was not acknowledged");
+        }
       }
     }
-    catch (error) { releaseError = readiness ? error || new Error("read rollback failed") : error; }
+    catch (error) {
+      releaseError = readiness ? error || new Error("read rollback failed") : error;
+    }
     finally {
       if (barrier.held) try { await client.query("SELECT pg_advisory_unlock_shared(hashtext($1))", ["football-postgres-projection-sync-v1"]); }
       catch (error) { releaseError = error; }
       if (readiness) {
-        // Cleanup must complete before a second read or a positive acknowledgement.
+        // Confirm cleanup before opening another transaction or accepting the batch.
         try { await client?.release(releaseError); }
         finally {
           try { lease?.release(); }
           finally { await pool.end(); }
         }
         if (releaseError) throw releaseError;
+        if (readiness.reopened && !sameWorker(readiness.owner)) throw new Error("readiness worker changed");
       } else {
         client?.release(releaseError); lease?.release(); if (owned) await pool.end();
       }
@@ -76,7 +97,7 @@ async function openSession(options, readiness = null) {
     await client.query("BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY");
     const rows = await client.query("SELECT key,value FROM football.projection_meta WHERE key = ANY($1::text[])",
       [["data_publication_mode", "data_generation_id", "manifest_hash", "data_generation_source_cycle_id", "committed_at"]]);
-    const identity = publicationIdentityFromMeta(Object.fromEntries(rows.rows.map(row => [row.key, { value: row.value }])), { strictGenerationSource: true });
+    identity = publicationIdentityFromMeta(Object.fromEntries(rows.rows.map(row => [row.key, { value: row.value }])), { strictGenerationSource: true });
     if (identity.mode !== "active-generation" || !identity.generationId || !identity.manifestHash || !identity.sourceCycleId || !identity.committedAt) {
       throw new Error("native read requires complete publication identity");
     }
@@ -84,16 +105,12 @@ async function openSession(options, readiness = null) {
     // to the immutable generation and verify every file hash, without parsing
     // unrelated historical JSON payloads that this database reader never uses.
     const validationStartedAt = performance.now();
-    if (readiness?.expected && ["mode", "generationId", "manifestHash", "sourceCycleId", "committedAt"]
-      .some(key => readiness.expected[key] !== identity[key])) {
-      throw new Error("readiness publication changed while waiting for the pointer");
-    }
-    leaseIdentity = identity;
+    acquiringLease = true;
     const paired = acquireCommittedPostgresPublicationReadLease({ storeDir, publicDataDir,
       postgresIdentity: identity, validatePayloadSemantics: false,
       owner: "postgres-runtime-reader", ttlMs: 15 * 60_000,
       pointerLockHandle: options.pointerLockHandle || null });
-    leaseIdentity = null;
+    acquiringLease = false;
     lease = paired.lease;
     const publication = paired.publication;
     if (!publication.context) throw new Error("native read requires matching immutable generation");
@@ -143,18 +160,24 @@ async function openSession(options, readiness = null) {
       },
     };
   } catch (error) {
-    if (readiness && !readiness.expected && leaseIdentity && owned && client && !lease && !closed
+    if (mayReopen && acquiringLease && owned && client && !lease && !closed
       && !barrier.held && !barrier.acquisitionUncertain && !barrier.configurationUncertain
       && error instanceof generationStore.DataGenerationError && error.code === "POINTER_LOCK_TIMEOUT"
-      && error.details?.lockDir === generationStore.storePaths(storeDir).pointerLockDir && error.details?.timeoutMs === 10_000) {
+      && error.details?.lockDir === expectedLockDir && error.details?.timeoutMs === 10_000) {
       retryTimeout = error;
-      readiness.audit.pointerTimeout = true;
+      if (readiness) readiness.audit.pointerTimeout = true;
     }
     await close();
     if (!retryTimeout || !readiness) throw error;
-    if (readiness.parent <= 1 || process.ppid !== readiness.parent) throw error;
+    if (!sameWorker(readiness.owner)) throw error;
     readiness.audit.attempted = true;
-    return openSession(options, { ...readiness, expected: leaseIdentity });
+    const fresh = await acquireSession(options, { ...readiness, reopened: true });
+    const fields = ["mode", "generationId", "manifestHash", "sourceCycleId", "committedAt"];
+    if (!sameWorker(readiness.owner) || fields.some(key => fresh.identity[key] !== identity[key])) {
+      await fresh.close();
+      throw new Error("worker or publication changed during readiness acquisition");
+    }
+    return { ...fresh, readinessReopened: true };
   }
 }
 module.exports = { openPostgresRuntimeReadSession, openWorkerReadinessSession };

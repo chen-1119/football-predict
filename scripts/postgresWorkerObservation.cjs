@@ -20,11 +20,12 @@ async function readPostgresWorkerObservation({ phase = null, validationStep, gen
   try {
     const readPublic = () => JSON.parse(fs.readFileSync(path.join(publicDataDir, "sync-meta.json"), "utf8"));
     let mutable = readPublic();
-    const finalRead = require.main?.filename === path.join(__dirname, "postgresWorkerReadChild.cjs")
-      && phase === "readiness" && pool === undefined && result.validationReady && result.generationReady && result.projectionReady;
+    const finalRead = module.parent === require.main && require.main?.filename === path.join(__dirname, "postgresWorkerReadChild.cjs")
+      && phase === "readiness" && pool === undefined
+      && [validationStep, generationStep, projectionStep].every(step => step?.ok === true && step.skipped === false);
     session = finalRead ? await openWorkerReadinessSession(storeDir, publicDataDir, retry)
       : await openPostgresRuntimeReadSession({ storeDir, publicDataDir, pool });
-    retry.opened = retry.attempted;
+    retry.opened = session.readinessReopened === true;
     // Serving may use the previous immutable pair during a handoff, but worker
     // readiness may only acknowledge the currently active generation.
     const active = resolveActivePublication({ storeDir, publicDataDir });
@@ -39,7 +40,11 @@ async function readPostgresWorkerObservation({ phase = null, validationStep, gen
       session = null;
       await closing.close();
       const latest = readPublic();
-      if (parent !== process.ppid || mutable.sourceCycleId !== latest.sourceCycleId || latest.sourceCycleId !== active.identity.sourceCycleId) {
+      // A clock-only refresh can request cycle B while the immutable generation
+      // and its PG snapshots still name cycle A. Check each authority separately.
+      if (parent !== process.ppid || typeof latest.sourceCycleId !== "string"
+        || !latest.sourceCycleId.trim() || latest.sourceCycleId.length > 2048
+        || mutable.sourceCycleId !== latest.sourceCycleId) {
         throw new Error("readiness inputs changed during observation");
       }
       assertActivePublicationPointerUnchanged({ storeDir, expected: active });
