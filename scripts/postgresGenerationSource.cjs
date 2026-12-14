@@ -431,7 +431,8 @@ function createPostgresGenerationSource(options = {}) {
   const assertStagedFile = () => {
     if (!staged) return;
     const current = fs.lstatSync(staged.path, { bigint: true });
-    if (!current.isFile() || ["dev", "ino", "size", "mtimeNs", "ctimeNs"].some(key => current[key] !== staged.stat[key]))
+    if (!current.isFile() || current.dev !== staged.stat.dev || current.ino !== staged.stat.ino
+      || current.size !== staged.stat.size || current.mtimeNs !== staged.stat.mtimeNs || current.ctimeNs !== staged.stat.ctimeNs)
       throw new Error("staged prediction source changed");
   };
   const assertUnchanged = () => {
