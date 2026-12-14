@@ -64,6 +64,13 @@ function publicOverview(current,payload,now=Date.now(),maxSourceAgeMs=20*60000){
  const sourceFresh=Number.isFinite(sourceAgeMs)&&sourceAgeMs>=0&&Number.isFinite(maxSourceAgeMs)&&maxSourceAgeMs>0&&sourceAgeMs<=maxSourceAgeMs;
  return {ok:true,version:'public-product-v1',businessDate:new Date(now+8*3600000).toISOString().slice(0,10),sourceUpdatedAt,stale:current?.stale!==false||!sourceFresh,scheduleAvailable:Array.isArray(current?.rows),matches:(current?.rows||[]).map(match=>publicFixture(match,now)).filter(Boolean),review:{updatedAt:iso(center?.resultAsOf),summary:publicSummary(center?.review?.statistics?.single),example:examples[0]||null,tracks:publicTrackTotals(center?.publishedCoverage,now)},referenceOnly:true};
 }
+function isReviewTransition(error) {
+ if (error?.code==='POSTGRES_PUBLICATION_TRANSITION') return true;
+ const observed=error?.mismatchedPublication;
+ return error?.code==='POSTGRES_REQUIRED_READ_UNAVAILABLE' && observed?.mode==='active-generation' &&
+  /^[0-9a-f]{64}$/.test(observed.manifestHash) && observed.generationId==='g-'+observed.manifestHash &&
+  typeof observed.sourceCycleId==='string' && observed.sourceCycleId.trim().length>0 && Boolean(iso(observed.committedAt));
+}
 async function readPublicOverview({readOfficial,readNative,readCenter,maxSourceAgeMs,clock=Date.now}) {
  async function fixtures() {
   const day=new Date(clock()+8*3600000).toISOString().slice(0,10);
@@ -77,7 +84,43 @@ async function readPublicOverview({readOfficial,readNative,readCenter,maxSourceA
  const current=schedule.status==='fulfilled'?schedule.value:null;
  const center=history.status==='fulfilled'?history.value:null;
  if (!current && !center) throw Error('PUBLIC_DATA_UNAVAILABLE');
- return publicOverview(current,center,clock(),maxSourceAgeMs);
+ const result=publicOverview(current,center,clock(),maxSourceAgeMs);
+ // Keep valid zeroes distinct from an unavailable read. Never expose SQL errors.
+ const error=history.status==='rejected'?history.reason:null;
+ const switching=isReviewTransition(error);
+ result.reviewStatus=center?'ready':switching?'transition':'unavailable';
+ return result;
+}
+
+// Only public, reconciled totals survive a known handoff. No selections, prices,
+// examples, membership data or fixture clocks may cross the generation boundary.
+function createPublicOverviewReader(load,clock=Date.now) {
+ let cache, pending, previous;
+ const day=now=>new Date(now+8*3600000).toISOString().slice(0,10);
+ async function refresh() {
+  const value=await load();
+  const at=clock();
+  if(value.businessDate!==day(at))throw Error('PUBLIC_DAY_CHANGED');
+  const switching=value.reviewStatus==='transition';
+  if(!switching) {
+   const tracks=value.review.tracks;
+   previous=value.reviewStatus==='ready' && tracks && Date.parse(tracks.asOf)<=at
+    ? {day:value.businessDate,at,tracks} : null;
+  }
+  const retain=switching && previous && previous.day===value.businessDate &&
+   at>=previous.at && at-previous.at<120000;
+  const result=retain?{...value,reviewStatus:'retained',
+   review:{updatedAt:null,summary:null,example:null,tracks:previous.tracks}}:value;
+  const ttl=result.reviewStatus==='ready' && result.scheduleAvailable ? 10000 : 1500;
+  cache={at,until:retain?Math.min(at+ttl,previous.at+120000):at+ttl,value:result};
+  return result;
+ }
+ return async function getOverview(){
+  const now=clock();
+  if(cache && now>=cache.at && now<cache.until && cache.value.businessDate===day(now))return cache.value;
+  if(!pending)pending=refresh().finally(()=>{pending=null;});
+  return pending;
+ };
 }
 // Consume only the installed reader's verified display view, never raw collector
 // payloads or editorial records. Schedule IDs use the existing detail route.
@@ -109,4 +152,4 @@ async function resolvePublicScheduleIdentity(id,{readNative,readOfficial,now=Dat
   &&(!signedMatch||(Date.parse(native.kickoffTime)===Date.parse(signedMatch.kickoffTime)
     &&native.homeTeamName===signedMatch.homeTeamName&&native.awayTeamName===signedMatch.awayTeamName))?{...native,id}:signedMatch;
 }
-module.exports={publicFixture,publicSummary,publicExample,publicOverview,readPublicOverview,publicOfficialCurrent,resolvePublicScheduleIdentity};
+module.exports={publicFixture,publicSummary,publicExample,publicOverview,readPublicOverview,createPublicOverviewReader,isReviewTransition,publicOfficialCurrent,resolvePublicScheduleIdentity};

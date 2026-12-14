@@ -441,7 +441,13 @@ export function parseReviewedAnalysisHistory(value:unknown,currentBusinessDate:s
  }
  return history;
 }
-export interface LeagueBaselineDirections {businessDate:string;updatedAt:string;records:LeagueBaselineDirection[];blocked:number}
+const modelCheckReasons = ['no-league','no-team','not-open','before-opening','cutoff','no-price','pending-ack','unverified'] as const;
+export type ModelCheckReason = typeof modelCheckReasons[number];
+interface ModelCheckSummary {
+  checkedAt:string;
+  counts:Partial<Record<ModelCheckReason,number>>;
+}
+export interface LeagueBaselineDirections {businessDate:string;updatedAt:string;records:LeagueBaselineDirection[];blocked:number;checkSummary?:ModelCheckSummary}
 export function parseLeagueBaseline(value:unknown,businessDate:string,updatedAt:string):LeagueBaselineDirections{
  const p=object(value);
  if(p.version!=='league-baseline-directions-v1'||p.formalEligible!==false||p.businessDate!==businessDate||p.updatedAt!==updatedAt)throw new Error('Invalid league model envelope');
@@ -1102,6 +1108,44 @@ function dayCoverage(value:unknown):DayCoverageData{
   if(missing.length>missingTotal||(!c.hasMore&&missing.length!==missingTotal)||Boolean(c.hasMore)!==(missing.length<missingTotal))throw new Error('Invalid day coverage reasons');
   return {version:'recommendation-day-coverage-v1',businessDate:date(c.businessDate),targetCount,publishableCount,qualifiedCount,unqualifiedCount,coverageRatio,updatedAt:stamp(c.updatedAt),missingTotal,hasMore:c.hasMore,missing};
 }
+// The publish pass and the displayed view commit independently. Only associate
+// a complete, same-day inspection with exactly the visible set of target IDs.
+// This optional explanation must never invalidate the verified ledger.
+function parseModelChecks(raw:unknown, data:RecommendationCenterData):ModelCheckSummary|undefined{
+  const {leagueBaseline:model,coverage,businessDate,updatedAt}=data;
+  if(!model||model.blocked||!coverage||coverage.businessDate!==businessDate||coverage.updatedAt!==updatedAt
+    ||coverage.hasMore||coverage.targetCount!==coverage.missing.length||!coverage.targetCount||coverage.targetCount>32)return;
+  try{
+    const lane=object(raw);
+    if(lane.status!=='ok'||lane.strategy!=='league-trained-baseline-v1'||lane.formalEligible!==false
+      ||!['blocked','awaiting-mapped-events','reference-recorded'].includes(text(lane.modelStatus)))return;
+    const snapshot=object(lane.modelChecks),checkedAt=stamp(snapshot.checkedAt);
+    const times=[checkedAt,stamp(lane.lastAttemptAt),stamp(lane.lastSuccessAt),updatedAt].map(v=>Date.parse(v));
+    if(snapshot.businessDate!==businessDate||times.some((t,i)=>new Date(t+8*3600000).toISOString().slice(0,10)!==businessDate
+      ||(i>0&&t<times[i-1])))return;
+    const checks=list(snapshot.checks);
+    const remaining=new Set(coverage.missing.map(m=>m.sourceMatchId?.replace(/^sporttery_/,'')));
+    if(checks.length!==coverage.targetCount||remaining.size!==checks.length)return;
+    const recorded=new Set(model.records.map(r=>r.sourceMatchId.replace(/^sporttery_/,'')));
+    const counts:ModelCheckSummary['counts']={};
+    let blocked=0;
+    for(const rawCheck of checks){
+      const check=object(rawCheck),id=text(check.sourceMatchId),outcome=text(check.outcome);
+      if(!/^\d{1,24}$/.test(id)||!remaining.delete(id))return;
+      if(outcome==='recorded'){
+        if(!recorded.has(id))return;
+        continue;
+      }
+      const reason=modelCheckReasons.find(r=>r===outcome);
+      if(!reason)return;
+      if(reason!=='no-league')blocked++;
+      // A closed or newly unavailable event can already have a valid freeze.
+      if(!recorded.has(id))counts[reason]=(counts[reason]??0)+1;
+    }
+    if(count(lane.blocked)!==blocked||!Object.keys(counts).length)return;
+    return {checkedAt,counts};
+  }catch{return;}
+}
 export function parseRecommendationCenter(response:unknown):RecommendationCenterData{
   const root=object(response),x=object(root.recommendationCenter),review=object(x.review),stats=object(review.statistics),lanes=object(x.lanes);
   if(x.version!=='recommendation-center-v1'||x.modelValidation!=='unvalidated')throw new Error('Unsupported center contract');
@@ -1126,6 +1170,8 @@ export function parseRecommendationCenter(response:unknown):RecommendationCenter
     const modelAdoptionCount=count(s.modelAdoptionCount);
     if(modelAdoptionCount!==(result.leagueBaseline?.records.length??0))throw new Error('Invalid trained adoption count');
     result.strategySwitch={version:'trained-strategy-switch-v1',activeReferenceStrategy:'league-trained-baseline-v1',legacyPublicationEnabled:false,legacyFallbackEnabled:false,formalEligible:false,modelAdoptionCount};
+    const checks=parseModelChecks(lanes.publish,result);
+    if(checks&&result.leagueBaseline)result.leagueBaseline.checkSummary=checks;
   }
   if(Object.hasOwn(x,'dailyBulletin'))result.dailyBulletin=parseDailyBulletin(x.dailyBulletin,result.businessDate);
   if(x.publishedCoverage!=null)result.publishedCoverage=parsePublishedReviewCoverage(x.publishedCoverage);

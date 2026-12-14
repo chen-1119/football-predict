@@ -75,16 +75,43 @@ test('archived day query admits one real calendar day and rejects duplicate or m
 });
 
 test('historical list subscriptions isolate days, retain request cancellation, and clear revoked access',async()=>{
- const controllers=[],events=[],responses=new Map(),file=path.resolve(__dirname,'../src/hooks/useRecommendationCenter.ts'),m=new Module(file,module);
- m.filename=file;m.paths=Module._nodeModulePaths(path.dirname(file));m.require=id=>id==='react'?{useMemo:fn=>fn(),useSyncExternalStore:()=>null}:id.endsWith('/accessControl')?{getAccessAuthHeaders:()=>({})}:id.endsWith('/runtimeUrls')?{buildApiUrl:p=>p}:id.endsWith('/recommendationCenterView')?{parseRecommendationCenter:v=>v}:id.endsWith('/pollingController')?{createPollingController:options=>{const c={options,stopped:false,start(){},stop(){this.stopped=true;},refresh(){},visibilityChanged(){}};controllers.push(c);return c;}}:require(id);
+ const controllers=[],events=[],responses=new Map(),timers=new Map(),file=path.resolve(__dirname,'../src/hooks/useRecommendationCenter.ts'),m=new Module(file,module);
+ m.filename=file;m.paths=Module._nodeModulePaths(path.dirname(file));m.require=id=>id==='react'?{useMemo:fn=>fn(),useSyncExternalStore:(subscribe,getSnapshot)=>({subscribe,getSnapshot})}:id.endsWith('/accessControl')?{getAccessAuthHeaders:()=>({})}:id.endsWith('/runtimeUrls')?{buildApiUrl:p=>p}:id.endsWith('/recommendationCenterView')?{parseRecommendationCenter:v=>v}:id.endsWith('/pollingController')?{createPollingController:options=>{const c={options,stopped:false,start(){},stop(){this.stopped=true;},refresh(){this.refreshes=(this.refreshes||0)+1;},visibilityChanged(){}};controllers.push(c);return c;}}:require(id);
  const js=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022}}).outputText;
- const browser={visibilityState:'visible',addEventListener:(...v)=>events.push(v),removeEventListener(){}};
- require('node:vm').runInNewContext(js,{module:m,exports:m.exports,require:m.require.bind(m),Date,Set,Object,encodeURIComponent,document:browser,window:browser,fetch:async(url,options)=>{responses.set(url,options);return{ok:true,json:async()=>({businessDate:'2026-10-16',updatedAt:new Date(Date.now()-1000).toISOString(),reviewedAnalysisHistory:{businessDate:url.split('=').at(-1)}})};}});
+ let pending=false;
+ const browser={visibilityState:'visible',addEventListener:(...v)=>events.push(v),removeEventListener(){},
+  setTimeout(fn,ms){timers.set(ms,fn);return ms;},clearTimeout(id){timers.delete(id);}};
+ require('node:vm').runInNewContext(js,{module:m,exports:m.exports,require:m.require.bind(m),Date,Set,Object,encodeURIComponent,document:browser,window:browser,fetch:async(url,options)=>{responses.set(url,options);if(pending)return{ok:false,status:503,json:async()=>({error:'combo update pending'})};return{ok:true,json:async()=>({businessDate:'2026-10-16',updatedAt:new Date(Date.now()-1000).toISOString(),reviewedAnalysisHistory:{businessDate:url.split('=').at(-1)}})};}});
  const stores=['2026-10-14','2026-10-15'].map(day=>m.exports.createRecommendationCenterStore(day)),unsubs=stores.map(s=>s.subscribe(()=>{})),signal=new AbortController().signal;
  for(let i=0;i<2;i++){const data=await controllers[i].options.request(signal);controllers[i].options.onData(data);a.equal(stores[i].getSnapshot().data.reviewedAnalysisHistory.businessDate,['2026-10-14','2026-10-15'][i]);}
  a.equal(responses.size,2);for(const o of responses.values()){a.equal(o.signal,signal);a.equal(o.cache,'no-store');a.equal(o.credentials,'include');}
- controllers[0].options.onError({status:403});a.equal(stores[0].getSnapshot().data,null);a.equal(stores[1].getSnapshot().data.reviewedAnalysisHistory.businessDate,'2026-10-15');
+ controllers[1].options.onError({status:503});a.equal(stores[1].getSnapshot().failed,true);a.equal(stores[1].getSnapshot().data.reviewedAnalysisHistory.businessDate,'2026-10-15');
+ pending=true;
+ const read=async controller=>{
+  try{const next=await controller.options.request(signal);controller.options.onData(next);}
+  catch(error){controller.options.onError(error);}
+ };
+ for (const delay of [3000,8000,15000]) {
+  await read(controllers[1]);
+  a.equal(stores[1].getSnapshot().transitioning,true);
+  a.equal(stores[1].getSnapshot().data.reviewedAnalysisHistory.businessDate,'2026-10-15');
+  a.deepEqual([...timers.keys()],[delay]);timers.get(delay)();
+ }
+ await read(controllers[1]);a.equal(timers.size,0);a.equal(controllers[1].refreshes,3);
+ pending=false;await read(controllers[1]);a.equal(stores[1].getSnapshot().transitioning,false);
+ pending=true;await read(controllers[0]);a.equal(timers.size,1);
+ controllers[0].options.onError({status:403});a.equal(timers.size,0);controllers[0].options.onError({status:503});a.equal(stores[0].getSnapshot().authorizationRequired,true);a.equal(stores[0].getSnapshot().data,null);a.equal(stores[1].getSnapshot().data.reviewedAnalysisHistory.businessDate,'2026-10-15');
+ await read(controllers[1]);a.equal(timers.size,1);
  unsubs[0]();a.equal(controllers[0].stopped,true);a.equal(controllers[1].stopped,false);unsubs[1]();a.equal(controllers[1].stopped,true);a.equal(stores[1].getSnapshot().data,null);
+ a.equal(timers.size,0);
+ // A new access boundary can render before the previous listener unsubscribes.
+ const first=m.exports.useRecommendationCenter(),release=first.subscribe(()=>{});
+ controllers.at(-1).options.onData({updatedAt:new Date(Date.now()-1000).toISOString()});
+ a.ok(first.getSnapshot().data);
+ const second=m.exports.useRecommendationCenter();
+ a.equal(second.getSnapshot().data,null);
+ controllers.at(-1).options.onError({status:401});a.equal(first.getSnapshot().data,null);
+ release();
 });
 
 test('historical review selects only the requested archived day and keeps load errors distinct from empty results',()=>{

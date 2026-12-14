@@ -34,7 +34,7 @@ function verifiedTrackTotals(tracks:HistoricalTracks|null|undefined):tracks is H
    && (row.settled===0 ? row.hitRate===null : typeof row.hitRate==='number' && Math.abs(row.hitRate-row.won/row.settled)<1e-9);
  });
 }
-interface Overview {scheduleAvailable?:boolean;businessDate:string;sourceUpdatedAt:string|null;stale:boolean;matches:Fixture[];review:{updatedAt:string|null;tracks?:HistoricalTracks|null;summary:{settled:number;won:number;pending:number|null;hitRate:number|null}|null;example:Example|null}}
+interface Overview {reviewStatus?:'ready'|'transition'|'retained'|'unavailable';scheduleAvailable?:boolean;businessDate:string;sourceUpdatedAt:string|null;stale:boolean;matches:Fixture[];review:{updatedAt:string|null;tracks?:HistoricalTracks|null;summary:{settled:number;won:number;pending:number|null;hitRate:number|null}|null;example:Example|null}}
 const time=(value:string|null|undefined)=>value&&Number.isFinite(Date.parse(value))?new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hour12:false}).format(new Date(value)):'待更新';
 function team(match:Fixture,side:'home'|'away'):Team {const name=match[`${side}TeamName`];return {id:match[`${side}TeamId`]||`${match.id}:${side}`,name:{zh:name,en:match[`${side}TeamNameEn`]||name},shortName:{zh:name,en:name},logo:match[`${side}TeamLogo`]||'',value:'',color:'#64748b'};}
 
@@ -63,6 +63,7 @@ export function PublicBrowse(){
   let active=true;
   const controller=createPollingController<{overview:Overview;match:Fixture|null}>({
    intervalMs:30000,timeoutMs:15000,maxRetryMs:120000,isVisible:()=>document.visibilityState==='visible',
+   nextIntervalMs:({overview})=>!matchId && (overview.reviewStatus==='transition'||overview.reviewStatus==='retained')?3000:30000,
    request:async signal=>{
     async function readOverview():Promise<Overview> {
       const response=await fetch(buildApiUrl('/api/public/overview'),{signal,cache:'no-store'});
@@ -103,6 +104,8 @@ export function PublicBrowse(){
  const returnTo=location.pathname+location.search+location.hash,example=data?.review.example,summary=data?.review.summary;
  const tracks=data?.review.tracks;
  const hasTracks=verifiedTrackTotals(tracks);
+ const switching=data?.reviewStatus==='transition'||data?.reviewStatus==='retained';
+ const missingReview=!hasTracks && (switching||data?.reviewStatus==='unavailable');
  const loginReturn=review?safeAccountReturnTo(reviewPath(params),'/review'):returnTo;
  const cta=`${account.user?'/account':'/auth'}?returnTo=${encodeURIComponent(loginReturn)}`;
  const accessExpired=Boolean(account.access.expiresAt)&&Date.parse(account.access.expiresAt!)<=checkedAt;
@@ -280,8 +283,12 @@ export function PublicBrowse(){
       :<Link to={recommendations?pickPath('/review',params):'/review'}>{zh?'历史推荐与命中率':'Recommendation history and hit rates'} <ArrowRight size={14}/></Link>}
     <Link to="/following?tab=settled"><Bookmark size={15}/>{zh?'我的关注复盘':'My followed results'}</Link>
   </nav>}
-   {!matchId&&<section className="public-review"><div className="public-section-title"><h2>{hasTracks?(zh?'历史预测命中率':'Historical hit rates'):(zh?'旧策略单场 · 公开复盘':'Legacy single picks · Public review')}</h2><small>{zh?'赛果统计更新':'Results updated'} · {time(hasTracks?tracks.asOf:data.review.updatedAt)}</small></div>
-    {hasTracks?<div className="public-history-tracks">{trackKeys.map(key=>{
+   {!matchId&&<section className="public-review"><div className="public-section-title"><h2>{hasTracks||missingReview?(zh?'历史预测命中率':'Historical hit rates'):(zh?'旧策略单场 · 公开复盘':'Legacy single picks · Public review')}</h2><small>{zh?'赛果统计更新':'Results updated'} · {time(hasTracks?tracks.asOf:data.review.updatedAt)}</small></div>
+    {switching&&<p className="public-notice" role="status">{hasTracks
+      ?(zh?'数据切换中，暂时显示上次核验的历史统计。完成后会自动更新。':'Refreshing data. Showing the last verified historical totals until the update completes.')
+      :(zh?'数据切换中，正在重新读取结算和命中统计。':'Refreshing settlements and hit rates.')}</p>}
+    {data.reviewStatus==='unavailable'&&<p className="public-notice" role="status">{zh?'暂时无法读取复盘统计，将自动重试。':'Review statistics are temporarily unavailable. Retrying automatically.'}</p>}
+    {missingReview?null:hasTracks?<div className="public-history-tracks">{trackKeys.map(key=>{
       const row=tracks[key];
       return <article key={key}><h3>{trackNames[key][zh?0:1]}</h3>
         <strong>{row.hitRate===null?(zh?'暂无已结算':'No settled picks'):`${(row.hitRate*100).toFixed(1)}%`}</strong>
@@ -291,7 +298,7 @@ export function PublicBrowse(){
       </article>;
     })}</div>:<div className="public-stats"><div><span>{zh?'已结算单场':'Settled singles'}</span><strong>{summary?.settled??'—'}</strong></div><div><span>{zh?'命中 / 已结算':'Won / settled'}</span><strong>{summary&&summary.settled>0?`${summary.won} / ${summary.settled}`:'—'}</strong></div><div><span>{zh?'历史命中率':'Historical hit rate'}</span><strong>{summary&&summary.settled>0&&typeof summary.hitRate==='number'?`${(summary.hitRate*100).toFixed(1)}%`:'—'}</strong></div><div><span>{zh?'待结算':'Pending'}</span><strong>{summary?.pending??'—'}</strong></div></div>}
     <p className="public-caption">{hasTracks ? (zh?'人工审核与训练模型按首个合资格赛前版本统计，旧策略按截止前最后发布版本统计。各组仅以已结算场次计算命中率。':'Editorial and trained records use the first eligible pre-match pick. Legacy records use the last publication before cutoff. Each rate uses its own settled picks.') : (zh?'旧策略按截止前最后发布的单场方向统计，命中率为命中场数除以已结算场数。':'Legacy outcomes use the last single pick published before cutoff. Hit rate is wins divided by settled picks.')}</p>
-    {!hasTracks&&!summary&&<p role="status">{zh?'旧策略历史统计暂不可用。':'Legacy statistics are currently unavailable.'}</p>}
+    {!missingReview&&!hasTracks&&!summary&&<p role="status">{zh?'旧策略历史统计暂不可用。':'Legacy statistics are currently unavailable.'}</p>}
     {!hasTracks&&summary?.settled===0&&<p role="status">{zh?'尚无已结算单场可用于计算命中率。':'The hit rate will be available after a single pick has settled.'}</p>}
     {review&&<p className="public-caption">
       {zh?'公开预览展示单场历史汇总，不按日期或串关筛选。开通内容权益后可按竞彩日查看已发布的人工推荐。':'The public preview summarizes historical singles across all days. Active content access includes editorial publication history by match day.'}

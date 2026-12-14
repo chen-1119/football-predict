@@ -2340,15 +2340,22 @@ const runWithSharedSlowArtifactLock = async ({
 
 const runOfficialArtifactGeneration = async ({ task, isInterrupted, acquireLock = acquireSyncLock } = {}) => {
   if (typeof task !== 'function') throw new TypeError('official artifact publication task required');
-  const lock = await acquireSyncLockInterruptibly({ lockDir: sharedSlowArtifactLockDir,
+  const claim = (waitMs) => acquireSyncLockInterruptibly({ lockDir: sharedSlowArtifactLockDir,
     owner: 'football-sync-worker', source: 'shared-artifact:official-generation',
-    waitMs: 0, acquireLock, isInterrupted });
+    waitMs, acquireLock, isInterrupted });
+  // Probe first. A writer finishing just after validation should not cost a
+  // full rebuild. Keep captures live during this bounded, interruptible wait.
+  let lock = await claim(0);
+  if (!lock.acquired && lock.reason === "sync lock held") lock = await claim(15_000);
   if (!lock.acquired) {
     const error = new Error('Official generation deferred while a shared model/evidence artifact writer is active');
     error.code = 'SYNC_WORKER_SHARED_ARTIFACT_BUSY';
     throw error;
   }
-  try { return await captureInputPublicationCoordinator.run('datastore:generation', task); } finally { await lock.release(); }
+  try {
+    if (isInterrupted?.()) throw runtimeShutdownController.interruptionError();
+    return await captureInputPublicationCoordinator.run('datastore:generation', task);
+  } finally { await lock.release(); }
 };
 
 const describePostEnrichmentPublicationNeed = (stepsInput = []) => {
@@ -2708,11 +2715,18 @@ const releaseCycleNeedsPriorityRetry = (cycle) => Boolean(
   && !isCompletePublicationCycle(cycle)
 );
 
-const releaseCycleDelayMs = (cycle, normalDelayMs) => (
-  releaseCycleNeedsPriorityRetry(cycle)
-    ? Math.min(Math.max(0, Number(normalDelayMs || 0)), releaseCycleRetryMs)
-    : Math.max(0, Number(normalDelayMs || 0))
-);
+const officialLockMiss = cycle => (cycle?.skipped === true && cycle.reason === "sync lock held")
+  || (cycle?.ok === false && cycle.phase === "official-result-failed"
+    && cycle.errorCode === "SYNC_WORKER_SHARED_ARTIFACT_BUSY");
+
+const releaseCycleDelayMs = (cycle, normalDelayMs, previousCycle = null) => {
+  const normal = Math.max(0, Number(normalDelayMs || 0));
+  if (releaseCycleNeedsPriorityRetry(cycle)) return Math.min(normal, releaseCycleRetryMs);
+  // Allow a single prompt retry through normal admission. Repeated misses
+  // need the full cooldown, including after an already expensive generation.
+  if (!officialLockMiss(cycle) || officialLockMiss(previousCycle)) return normal;
+  return Math.min(normal, Math.max(minimumLoopIdleMs, 5_000));
+};
 
 // A complete bundle-priority cycle must expose one real sleeping window so
 // the signed release can freeze the worker and verify the exact publication.
@@ -4431,6 +4445,9 @@ const main = async () => {
     let fastPublishedThisCycle = false;
     let fullOfficialPublishedThisCycle = false;
     const slowPhaseRunningAtCycleStart = backgroundSlowPhasePromise !== null;
+    // Consume the settled slow lane's one compensation wake. If this attempt
+    // also misses a lock, a resolved promise must not spin the next loop.
+    if (!slowPhaseRunningAtCycleStart) officialCompensationPending = false;
     try {
       const previousHistory = workerHistoryFields(workerStatusState);
       writeWorkerStatus({
@@ -4615,18 +4632,19 @@ const main = async () => {
         "post-deadline-near-kickoff",
         "recent-kickoff",
       ].includes(nextCadence.reason);
-      relayWakeEligible = nextCadence.mode === "hot" && !postDeadlineCooldown;
+      const lockMiss = officialLockMiss(completedCycle);
+      relayWakeEligible = nextCadence.mode === "hot" && !postDeadlineCooldown && !lockMiss;
       const normalLoopDelayMs = nextCycleDelayMs(
         activeCycleStartedAt,
         nextCadence.intervalMs,
         Date.now(),
         {
-          fromCompletion: postDeadlineCooldown
+          fromCompletion: postDeadlineCooldown || lockMiss
             || nextCadence.mode === "hot"
             || (completedCycle.slowPhase && completedCycle.slowPhase.skipped !== true),
         },
       );
-      loopDelayMs = releaseCycleDelayMs(completedCycle, normalLoopDelayMs);
+      loopDelayMs = releaseCycleDelayMs(completedCycle, normalLoopDelayMs, runningHistory.lastCycle);
       postCycleRelaySemantic = relaySnapshotSemanticFingerprint();
       relayCatchupRequired = relayCatchupRequiredAfterCycle({
         loop,
@@ -4714,13 +4732,14 @@ const main = async () => {
         "post-deadline-near-kickoff",
         "recent-kickoff",
       ].includes(nextCadence.reason);
-      relayWakeEligible = nextCadence.mode === "hot" && !postDeadlineCooldown;
-      loopDelayMs = nextCycleDelayMs(
+      const lockMiss = officialLockMiss(failedCycle);
+      relayWakeEligible = nextCadence.mode === "hot" && !postDeadlineCooldown && !lockMiss;
+      loopDelayMs = releaseCycleDelayMs(failedCycle, nextCycleDelayMs(
         activeCycleStartedAt,
         nextCadence.intervalMs,
         Date.now(),
-        { fromCompletion: postDeadlineCooldown || nextCadence.mode === "hot" },
-      );
+        { fromCompletion: postDeadlineCooldown || lockMiss || nextCadence.mode === "hot" },
+      ), runningHistory.lastCycle);
       const nextWakeAt = loop ? new Date(scheduledCycleWake(loopDelayMs, Date.now()).deadlineMs).toISOString() : null;
       const failure = {
         type: "sync-worker-failed",

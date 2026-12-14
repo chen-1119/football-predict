@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { useAccount } from '../context/AccountContext';
 import { accountRequest, type AccountUser } from '../services/accountApi';
 import { ResearchEvidenceArchive } from '../components/ResearchEvidenceArchive';
+import { ManualPublicationPanel } from '../components/ManualPublicationPanel';
 import '../styles/account.css';
 
 type UserRow = AccountUser & { createdAt: string };
@@ -22,18 +23,22 @@ export function AccountAdmin() {
   const [operation, setOperation] = useState<Operation>('grant'), [days, setDays] = useState('3');
   const [status, setStatus] = useState<'active' | 'blocked'>('blocked'), [role, setRole] = useState<AccountUser['role']>('user');
   const [reason, setReason] = useState(''), [currentPassword, setCurrentPassword] = useState('');
-  const [loading, setLoading] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
+  const [loading, setLoading] = useState(true), [busy, setBusy] = useState(false), [error, setError] = useState(''), [notice, setNotice] = useState('');
   const allowed = account.user?.role === 'admin' || account.user?.role === 'operator';
   const load = useCallback(async (signal?: AbortSignal) => {
     if (!allowed) return;
-    setLoading(true); setError('');
+    if (!signal) { setLoading(true); setError(''); }
     try {
       const value = await accountRequest<{ ok: true; rows: UserRow[] }>('/admin/users', { signal });
-      if (!signal?.aborted) setRows(value.rows);
+      if (!signal?.aborted) { setRows(value.rows); setError(''); }
     } catch (cause) { if (!signal?.aborted) setError(errorMessage(cause)); }
     finally { if (!signal?.aborted) setLoading(false); }
   }, [allowed]);
-  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [load, account.user?.id]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void Promise.resolve().then(() => { if (!controller.signal.aborted) return load(controller.signal); });
+    return () => controller.abort();
+  }, [load, account.user?.id]);
   const candidates = account.user?.role === 'operator' ? rows.filter(user => user.role === 'user') : rows;
   const selected = candidates.find(user => user.id === selectedId);
   const effectiveOperation = account.user?.role === 'operator' ? 'grant' : operation;
@@ -78,6 +83,7 @@ export function AccountAdmin() {
         <button type="submit" className="account-primary" disabled={busy || loading || !selected || forbiddenSelf || !reason.trim() || !currentPassword || (effectiveOperation === 'grant' && !validDays)}>{busy ? '正在处理…' : '确认执行'}</button>
       </form></section>
     </div>
+    <ManualPublicationPanel key={account.user!.id} userId={account.user!.id} />
     <ResearchEvidenceArchive userId={account.user!.id} />
   </div>;
 }

@@ -290,7 +290,7 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
   const isReviewDay=(value:string)=>/^\d{4}-\d{2}-\d{2}$/.test(value) && value<today &&
     Number.isFinite(Date.parse(value)) && new Date(value).toISOString().startsWith(value);
   const [historyDay,setHistoryDay]=useState(initialDay && isReviewDay(initialDay) ? initialDay : '');
-  const {data,loading,failed,authorizationRequired,refresh}=useRecommendationCenter(mode==='review' && historyDay ? historyDay : undefined);
+  const {data,loading,failed,authorizationRequired,transitioning,refresh}=useRecommendationCenter(mode==='review' && historyDay ? historyDay : undefined);
   const [localTab,setLocalTab]=useState(initialReview?.kind ?? initialTab),[,setClockTick]=useState(0);
   const tab=selectedTab??localTab;
   const setTab=(next:RecommendationTab)=>{setLocalTab(next);onTabChange?.(next);setFilters(current=>({...current,market:'ALL',version:'',page:1}));};
@@ -345,7 +345,7 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
   },[review,historyDay,loading,failed,coverageRestricted,returnedDay,latestDay]);
   const summary=review?reviewPage.data?.summary.all:data?.review.statistics[tab==='single'?'single':tab];
   const handicapSummary=data?.review.statistics.handicap;
-  const currentDay=data?.businessDate===new Date(now+8*3600000).toISOString().slice(0,10);
+  const currentDay=data?.businessDate===today;
   const sameDirection=!review&&currentDay?sameDirectionConcentration(data?.current??[]):null;
   const priceUnsupported=!review&&currentDay?data?.current.filter(row=>selectionPriceStatus(row.selectionQuality)==='unsupported').length??0:0;
   const stale=!currentDay||!data?.inputAsOf||now-Date.parse(data.inputAsOf)>15*60000||data.lanes.publish?.status==='error';
@@ -371,23 +371,42 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
   const {analysis:reviewedData,revisions:reviewedRevisions}=data?.reviewedAnalysis?.records.length
     ? {analysis:data.reviewedAnalysis,revisions:data.reviewedRevisions}
     : {analysis:data?.reviewedAnalysisHistory,revisions:data?.reviewedRevisionsHistory};
-  const reviewedVisible=!review&&!failed&&!authorizationRequired&&(reviewedData?.records.length??0)>0&&reviewedData!.businessDate<=today;
-  const reviewedHistory=reviewedVisible&&reviewedData!.businessDate<today;
+  const hasReviewed=!review&&!authorizationRequired&&Boolean(reviewedData?.records.length);
+  const reviewedToday=hasReviewed&&!failed&&currentDay&&reviewedData?.businessDate===today;
+  const reviewedHistory=hasReviewed&&reviewedData&&reviewedData.businessDate<today;
+  const reviewedVisible=reviewedToday||reviewedHistory;
   const trainedTodayVisible=!review&&!failed&&!authorizationRequired&&tab==='single'&&currentDay&&data?.leagueBaseline?.businessDate===data.businessDate&&(data.leagueBaseline.records.length>0);
-  const historyHeading=reviewedHistory&&!trainedTodayVisible;
-  const displayDay=review ? reviewDay : historyHeading ? reviewedData!.businessDate : data?.businessDate || '—';
+  const displayDay=review ? reviewDay : today;
+  const publicationUnavailable=failed||!currentDay||data?.lanes.publish?.status==='error';
+  const coverageData=publicationUnavailable?undefined:data;
+  const renderDayCoverage=(data:RecommendationCenterData|null|undefined)=>(
+    <DayCoverage coverage={data?.coverage} businessDate={today} qualifiedOnly={qualifiedOnly}
+      onQualifiedOnlyChange={setQualifiedOnly} onSelectMatch={onSelectMatch} language={language}/>
+  );
+  const waitingForToday=!review&&!loading&&tab==='single'&&!reviewedToday&&!trainedTodayVisible&&!data?.current.length;
+  const todayCounts=!review&&tab==='single'&&data?.strategySwitch&&!publicationUnavailable
+    ? reviewedCoverageCounts(data,now) : null;
   const tabQuery=tab==='single'?'':'tab='+tab;
   const bestPath='/best'+(tabQuery?'?'+tabQuery:'');
   const maximumTwo=!review&&!failed&&!authorizationRequired&&tab==='two'?highestAvailableReviewedTwo(reviewedData,now):null;
   const reviewedDisplay=maximumTwo&&reviewedData?{...reviewedData,combos:reviewedData.combos.filter(c=>!(c.band===10&&c.legs.length===0))}:reviewedData;
-  const activeInputs=tab==='single'?data?.inputAsOf:data?.lanes.combos?.inputAsOf??data?.inputAsOf;
-  if (!review && failed && !data) {
+  const publicationCheckedAt=data?.lanes.publish?.lastSuccessAt;
+  const transitionMessage=zh?'数据切换中，正在重新读取推荐与复盘。':'Publication update in progress. Refreshing recommendations and results.';
+  const activeInputs=!currentDay?null:tab==='single'?data?.inputAsOf:data?.lanes.combos?.inputAsOf??data?.inputAsOf;
+  if (review && coverageRestricted) {
+    return <section className="recommendation-center" aria-labelledby="rc-title">
+      <h1 id="rc-title">{zh?'赛后复盘':'Result Review'}</h1>
+      <p role="alert">{zh?'请使用网站访问权限重新登录。':'Please sign in with your website access.'}</p>
+      <a className="rc-link" href="/auth?returnTo=%2Freview">{zh?'登录':'Sign in'}</a>
+    </section>;
+  }
+  if (!review && (authorizationRequired || (failed && !data))) {
     return <section className="recommendation-center" aria-labelledby="rc-title">
       <h1 id="rc-title">{zh ? '今日推荐' : 'Today’s Recommendations'}</h1>
       <div className="rc-empty" role="alert">
         <strong>{authorizationRequired
           ? (zh ? '请登录后查看今日推荐' : 'Sign in to view today’s recommendations')
-          : (zh ? '今日推荐读取失败' : 'Today’s recommendations could not be loaded')}</strong>
+          : transitioning ? transitionMessage : (zh ? '今日推荐读取失败' : 'Today’s recommendations could not be loaded')}</strong>
         {authorizationRequired
           ? <a className="rc-link" href={tabQuery?'/auth?returnTo='+encodeURIComponent(bestPath):'/auth'}>{zh ? '登录' : 'Sign in'}</a>
           : <button type="button" className="rc-link" onClick={refresh}>{zh ? '重新读取' : 'Retry'}</button>}
@@ -396,7 +415,7 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
     </section>;
   }
   return <section className="recommendation-center" aria-labelledby="rc-title">
-    <header className="rc-heading"><div><span className="rc-eyebrow">{(zh?(review?'复盘竞彩日 ':'比赛日 '):'MATCH DAY ')+displayDay}</span><h1 id="rc-title">{review?(zh?'赛后复盘':'Result Review'):historyHeading?(zh?'历史推荐':'Published History'):(zh?'今日推荐':'Today’s Recommendations')}</h1>{(review || historyHeading) && <p>{review?(zh?'查看真实赛果，复盘每一次选择。':'Review every selection against actual results.'):(zh?'查看原竞彩日已冻结记录；不作为今日新推荐。':'Frozen records from their original match day; not new recommendations for today.')}</p>}</div><button type="button" className="rc-refresh" onClick={()=>{refresh();if(review)reviewPage.refresh();}} disabled={loading||reviewPage.loading} aria-label={zh?'刷新推荐与复盘':'Refresh recommendations and review'}><RefreshCw size={16} aria-hidden="true"/>{loading||reviewPage.loading?(zh?'更新中':'Updating'):(zh?'刷新':'Refresh')}</button></header>
+    <header className="rc-heading"><div><span className="rc-eyebrow">{(zh?(review?'复盘竞彩日 ':'比赛日 '):'MATCH DAY ')+displayDay}</span><h1 id="rc-title">{review?(zh?'赛后复盘':'Result Review'):(zh?'今日推荐':'Today’s Recommendations')}</h1>{review && <p>{zh?'查看真实赛果，复盘每一次选择。':'Review every selection against actual results.'}</p>}</div><button type="button" className="rc-refresh" onClick={()=>{refresh();if(review)reviewPage.refresh();}} disabled={loading||reviewPage.loading} aria-label={zh?'刷新推荐与复盘':'Refresh recommendations and review'}><RefreshCw size={16} aria-hidden="true"/>{loading||reviewPage.loading?(zh?'更新中':'Updating'):(zh?'刷新':'Refresh')}</button></header>
     <div className="rc-tabs" role="group" aria-label={zh?'推荐类型':'Recommendation type'}>
       {(['single','two','three'] as const).map(t => (
         <button key={t} type="button" aria-pressed={tab===t} onClick={event => {
@@ -421,10 +440,17 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
       <a href={bestPath}>{zh?'今日推荐':'Today’s picks'} →</a>
     </nav>}
     {!review&&!data?.strategySwitch&&<DailyBulletinPanel data={data?.dailyBulletin} now={now} failed={failed||coverageRestricted}/>}
-    {reviewedHistory&&<a className="rc-link" href={'/review?'+(tabQuery?tabQuery+'&':'')+'historyDay='+reviewedData!.businessDate}>
-      {zh?'查看 '+reviewedData!.businessDate+' 竞彩日复盘':'Review picks from '+reviewedData!.businessDate} →
-    </a>}
-    {!review&&<ReviewedAnalysisPanel data={reviewedDisplay} revisions={reviewedRevisions} tab={tab} now={now} failed={failed||authorizationRequired}/>}
+    {transitioning&&<p className="rc-notice" role="status">{transitionMessage}</p>}
+    {waitingForToday&&!transitioning&&<p className="rc-notice" role="status">
+      {publicationUnavailable
+        ? (zh?'今日推荐暂时无法核验，请稍后刷新。':'Today’s picks cannot be verified yet. Please refresh later.')
+        : todayCounts?.target===0
+          ? (zh?'当前竞彩日暂无目标比赛。':'There are no target matches for this match day.')
+          : (zh?'今日暂无新推荐。':'No new picks have been published today.')}
+    </p>}
+    {reviewedHistory&&tab!=='single'&&!failed&&currentDay&&!frozen.length&&!preview&&comboFresh&&!quoteExpired&&
+      <p className="rc-notice" role="status">{zh?'今日暂无新发布的'+size+'串1组合。':'No new '+size+'-leg combos have been published today.'}</p>}
+    {reviewedToday&&<ReviewedAnalysisPanel data={reviewedDisplay} revisions={reviewedRevisions} tab={tab} now={now} failed={false}/>}
     {maximumTwo&&reviewedData&&<section className="rc-paper" aria-label="最高可用2串1" data-reviewed-display-only="highest-available-two">
       <h2>最高可用2串1（目标10倍）</h2>
       <article className="rc-paper__record rc-combo-record">
@@ -438,16 +464,34 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
     {!review&&tab==='single'&&<PrdPaperDirections data={data?.prdPaper} language={language} now={now} loading={loading} failed={failed||authorizationRequired}/>}
     {!review&&data?.strategySwitch&&<p role="status">{zh?'赛前综合分析采用已审核方向；球队模型另列其真实采用记录。旧策略已停止发布。原赛前综合分析可在本页查看历史，赛后复盘保留原策略台账。':'Reviewed editorial directions and actual trained-model records are identified separately. Legacy publishing remains disabled. Reviewed history is shown here; the original strategy ledger remains in Result Review.'}</p>}
     {!review&&!data?.strategySwitch&&<h2 className="rc-legacy-heading" data-legacy-strategy="coherent-market-primary-v1">{zh?'旧策略冻结记录':'Frozen records from the previous strategy'}</h2>}
-    <div className="rc-meta"><span className="rc-reference-label">{zh?'参考推荐 · 模型验证中':'Reference picks · Model unvalidated'}</span>{!review&&<span>{zh?'行情更新':'Inputs updated'} {format(activeInputs,language)}</span>}{(!review||data?.resultAsOf)&&<span>{zh?'赛果核对':'Results checked'} {format(data?.resultAsOf,language)}</span>}</div>
-    {!review&&tab==='single'&&(data?.strategySwitch?<PublishedDirectionCoverage data={failed||authorizationRequired?undefined:data} now={now} zh={zh}/>:<DayCoverage coverage={data?.coverage} businessDate={data?.businessDate||''} qualifiedOnly={qualifiedOnly} onQualifiedOnlyChange={setQualifiedOnly} onSelectMatch={onSelectMatch} language={language}/>)}
+    <div className="rc-meta">
+      <span className="rc-reference-label">{zh?'参考推荐 · 模型验证中':'Reference picks · Model unvalidated'}</span>
+      {!review&&data?.updatedAt&&<span>{publicationCheckedAt?(zh?'推荐同步':'Picks synced'):(zh?'页面更新':'Page updated')} {format(publicationCheckedAt||data.updatedAt,language)}</span>}
+      {!review&&<span>{zh?'行情更新':'Inputs updated'} {activeInputs?format(activeInputs,language)
+        :loading?(zh?'读取中':'Loading'):failed?(zh?'暂不可读':'Unavailable'):(zh?'等待赛前行情输入':'Awaiting pre-match prices')}</span>}
+      {(!review||data?.resultAsOf)&&<span>{zh?'赛果核对':'Results checked'} {data?.resultAsOf?format(data.resultAsOf,language)
+        :loading?(zh?'读取中':'Loading'):failed?(zh?'暂不可读':'Unavailable'):(zh?'等待赛果':'Awaiting results')}</span>}
+    </div>
+    {!review&&tab==='single'&&(data?.strategySwitch?<PublishedDirectionCoverage data={coverageData??undefined} now={now} zh={zh}/>:renderDayCoverage(coverageData))}
     {!review&&tab==='single'&&sameDirection&&<details className="rc-direction-record-evidence"><summary>{zh?'查看原HAD记录依据':'View frozen HAD record evidence'}</summary><p className="rc-notice rc-notice--concentration" role="note" data-direction-concentration={sameDirection.direction}>{zh?`原冻结HAD记录同向：当前竞彩日 ${sameDirection.count} 场胜平负记录均为${title(sameDirection.direction,true)}，其中可能包含条件分支；这不是当前主方向汇总，也不能据此判断命中率。`:`Frozen HAD records: all ${sameDirection.count} match-day 1X2 records are ${title(sameDirection.direction,false)}, including possible conditional branches. This is not a current-primary aggregate and does not establish accuracy.`}</p></details>}
     {!review&&tab==='single'&&priceUnsupported>0&&<p className="rc-notice rc-notice--price" role="note" data-price-unsupported={priceUnsupported}>{zh?`价格提示：今天 ${priceUnsupported} / ${data?.current.length??0} 场冻结模型方向的“模型概率 × SP − 1”为负。入选不等于价格已验证；这些方向仅供复盘研究。`:`Price check: ${priceUnsupported} / ${data?.current.length??0} frozen model directions have negative model probability × SP − 1. Reference admission does not validate price; these directions remain research references.`}</p>}
-    {!review&&tab==='single'&&data&&<details className="rc-dual-research-evidence"><summary>{zh?'双选研究依据 · 非正式推荐':'Dual-choice study evidence · not formal picks'}</summary><section className="rc-dual-research-list" aria-label={zh?'双选研究':'Dual-choice study'}>
+    {!review&&tab==='single'&&currentDay&&!failed&&data&&<details className="rc-dual-research-evidence"><summary>{zh?'双选研究依据 · 非正式推荐':'Dual-choice study evidence · not formal picks'}</summary><section className="rc-dual-research-list" aria-label={zh?'双选研究':'Dual-choice study'}>
       <h2>{zh?'双选研究':'Dual-choice study'}</h2>
       <p>{zh?'同场两个方向按各自 SP 单独记录；玩法由当场实际开放的官方报价决定，可为两项让球方向。研究结果不计入正式推荐或串关。':'Two outcomes of one match are recorded at their own SP. The pair follows whichever official markets are open, including two handicap outcomes. This study is separate from formal picks and parlays.'}</p>
       {data.todayDualResearch?.length?data.todayDualResearch.map(row=><DualResearchV2 key={row.id} row={row} language={language} onSelectMatch={onSelectMatch}/>):<div className="rc-empty"><strong>{zh?'今日暂无合格双选研究':'No eligible dual-choice study today'}</strong><p>{zh?'等待当天比赛的赛前模型证据与新鲜、完整的官方赔率；缺少胜平负不会单独阻止让球双选。':'Awaiting verified pre-match model evidence and fresh complete official SP. Missing 1X2 alone does not block a handicap pair.'}</p></div>}
     </section></details>}
     {tab==='single'&&<PublishedReviewCoveragePanel data={publishedCoverage} selectedDay={review?reviewDay:undefined} loading={coverageLoading} failed={failed||coverageRestricted||(review&&reviewPage.failed)} language={language}/>}
+    {reviewedHistory&&<details className="rc-review-insights" key={reviewedData.businessDate} data-reviewed-archive={reviewedData.businessDate}>
+      <summary><div><strong>{zh?'历史推荐':'Published history'} · {reviewedData.businessDate}</strong>
+        <span>{zh?'仅供复盘，未计入今日推荐':'For review only, excluded from today’s picks'}</span></div><ChevronDown size={18} aria-hidden="true"/></summary>
+      <div className="rc-review-insights__body">
+        {failed&&<p role="status">{zh?'刷新失败，保留上次核验的历史记录。':'Refresh failed. Showing the last verified archive.'}</p>}
+        <a className="rc-link" href={'/review?'+(tabQuery?tabQuery+'&':'')+'historyDay='+reviewedData.businessDate}>
+          {zh?'查看 '+reviewedData.businessDate+' 竞彩日复盘':'Review picks from '+reviewedData.businessDate} →
+        </a>
+        <ReviewedAnalysisPanel data={reviewedData} revisions={reviewedRevisions} tab={tab} now={now} failed={false}/>
+      </div>
+    </details>}
     {review&&!coverageRestricted&&<ReviewedHistoryPanel selectedDay={reviewDay} managedDate onSelectDay={chooseDay} coverage={publishedCoverage}
       history={data?.reviewedAnalysisHistory} revisions={data?.reviewedRevisionsHistory} loading={loading} failed={failed}
       now={now} tab={tab} language={language} retry={refresh}/>}
@@ -462,8 +506,8 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
     {review&&tab==='single'&&<SupplementaryPerformance stats={data?.review.statistics.supplementary} language={language}/>}
     {review&&tab==='single'&&<details className="rc-review-insights"><summary><div><strong>{zh?'让球复盘与模型校准':'Handicap review & calibration'}</strong><span>{zh?'按版本查看命中率、样本分母与验证结果':'Compare versions, denominators and validation results'}</span></div><ChevronDown size={18} aria-hidden="true"/></summary><div className="rc-review-insights__body"><HandicapPerformance breakdown={data?.review.statistics.handicapBreakdown} legacy={handicapSummary} zh={zh}/><HandicapCalibrationPanel profile={data?.review.handicapCalibration} language={language}/></div></details>}
     </details>
-    {authorizationRequired||review&&reviewPage.authorizationRequired?<p className="rc-notice" role="alert">{zh?'请使用网站访问权限重新登录。':'Please sign in with your website access.'}</p>:review&&reviewPage.failed&&!reviewPage.data?<p className="rc-notice" role="alert">{zh?'当前筛选读取失败，不能把缺失数据记为零成绩；请重试。':'This review filter failed to load. Missing data is not zero performance; please retry.'}</p>:failed||review&&reviewPage.failed?<p className="rc-notice" role="status">{zh?'连接恢复中；保留上次已发布记录，不将读取失败显示为零成绩。':'Reconnecting. Retaining the last published records; errors do not reset statistics.'}</p>:null}
-    {!review&&!loading&&(tab==='single'?stale:!reviewedVisible&&(!comboFresh||quoteExpired))&&<p className="rc-notice" role="status">{tab!=='single'?comboWaitingMessage:(zh?'当前显示已发布快照，行情更新延迟；旧快照不作为新串关输入。':'Published snapshots are retained while inputs are delayed; old snapshots do not create new combos.')}</p>}
+    {review&&reviewPage.failed&&!reviewPage.data?<p className="rc-notice" role="alert">{zh?'当前筛选读取失败，不能把缺失数据记为零成绩；请重试。':'This review filter failed to load. Missing data is not zero performance; please retry.'}</p>:!transitioning&&(failed||review&&reviewPage.failed)?<p className="rc-notice" role="status">{zh?'连接恢复中；保留上次已发布记录，不将读取失败显示为零成绩。':'Reconnecting. Retaining the last published records; errors do not reset statistics.'}</p>:null}
+    {!review&&!loading&&!failed&&(tab==='single'?activeInputs&&stale:!reviewedToday&&(!comboFresh||quoteExpired))&&<p className="rc-notice" role="status">{tab!=='single'?comboWaitingMessage:(zh?'当前显示已发布快照，行情更新延迟；旧快照不作为新串关输入。':'Published snapshots are retained while inputs are delayed; old snapshots do not create new combos.')}</p>}
     {reviewDelayed&&<p className="rc-notice">{zh?'赛果核对正在恢复，新推荐发布不受此任务影响。':'Result verification is recovering; recommendation publication is independent.'}</p>}
     {!review&&tab==='single'&&rows.length>0&&rows.every(row=>!row.decision.handicapAnalysis)&&<p className="rc-notice" role="status">{zh?'让球分析等待包含进球期望与盘口的新数据，更新后自动显示；旧冻结记录保留原内容。':'Handicap analysis will appear automatically when goal estimates and handicap lines arrive. Existing frozen records retain their original content.'}</p>}
     {(data?.excludedCorruptRecords||0)>0&&<p className="rc-notice">{zh?'有记录正在单独核验，当前统计不包含这些记录。':'Some records are quarantined for verification and excluded from these statistics.'}</p>}
@@ -478,7 +522,7 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
       {hasFilters&&<button type="button" className="rc-clear" onClick={clearFilters}>{zh?'清除筛选':'Clear filters'}</button>}
     </div><p className="rc-results-count" aria-live="polite">{!reviewPage.data?(reviewPage.loading?(zh?'正在查询当前筛选…':'Loading this filter…'):reviewPage.failed?(zh?'当前筛选读取失败，条数不可用。':'Filter failed; count unavailable.'):(zh?'正在等待复盘数据。':'Awaiting review data.')):(zh?`共 ${filteredCount} 条${hasFilters?'符合条件的':''}明细 · 第 ${filters.page} 页，每页 ${reviewFilters.pageSize} 条`:`${filteredCount} matching records · page ${filters.page}, ${reviewFilters.pageSize} per page`)}</p></section>}
     {(review?reviewPage.loading&&!reviewPage.data:loading&&!data)?<div className="rc-empty" role="status">{zh?'正在读取推荐与复盘…':'Loading recommendations and review…'}</div>:review&&!reviewPage.data?<div className="rc-empty" role="alert"><strong>{zh?'复盘暂不可用':'Review unavailable'}</strong><p>{zh?'当前筛选没有取得有效台账；请刷新重试。':'This filter has no verified ledger response. Refresh to retry.'}</p><button type="button" className="rc-link" onClick={reviewPage.refresh}>{zh?'重试读取':'Retry'}</button></div>:tab==='single'?
-      <div className="rc-picks">{visibleRows.length?visibleRows.map(row=><Pick key={row.decision.decisionId} d={row.decision} strategyAssessment={row.strategyAssessment} scoreDistribution={row.scoreDistribution} supplementarySettlement={row.supplementarySettlement} settlement={row.settlement} handicapSettlement={row.handicapSettlement} quality={row.selectionQuality} outcomeResearch={review?undefined:row.outcomeResearch} language={language} onSelectMatch={onSelectMatch} reviewSelection={review?row as ReviewedSingleRow:undefined} now={now}/>):reviewedVisible?null:<div className="rc-empty"><strong>{review?(zh?'此条件暂无复盘记录':'No review records for these filters'):(zh?'暂时没有可展示的推荐':'No recommendations yet')}</strong><p>{review?(zh?'调整竞彩日、玩法、模型版本或结算状态再试。':'Try another day, market, model version or result status.'):(zh?'有效赛前数据到达后会自动更新，已冻结的历史记录继续保留。':'Eligible pre-match data will update automatically. Existing frozen records are retained.')}</p>{review&&hasFilters&&<button type="button" className="rc-link" onClick={clearFilters}>{zh?'清除筛选':'Clear filters'}</button>}</div>}</div>:
+      <div className="rc-picks">{visibleRows.length?visibleRows.map(row=><Pick key={row.decision.decisionId} d={row.decision} strategyAssessment={row.strategyAssessment} scoreDistribution={row.scoreDistribution} supplementarySettlement={row.supplementarySettlement} settlement={row.settlement} handicapSettlement={row.handicapSettlement} quality={row.selectionQuality} outcomeResearch={review?undefined:row.outcomeResearch} language={language} onSelectMatch={onSelectMatch} reviewSelection={review?row as ReviewedSingleRow:undefined} now={now}/>):reviewedVisible||waitingForToday||trainedTodayVisible?null:<div className="rc-empty"><strong>{review?(zh?'此条件暂无复盘记录':'No review records for these filters'):(zh?'暂时没有可展示的推荐':'No recommendations yet')}</strong><p>{review?(zh?'调整竞彩日、玩法、模型版本或结算状态再试。':'Try another day, market, model version or result status.'):(zh?'有效赛前数据到达后会自动更新，已冻结的历史记录继续保留。':'Eligible pre-match data will update automatically. Existing frozen records are retained.')}</p>{review&&hasFilters&&<button type="button" className="rc-link" onClick={clearFilters}>{zh?'清除筛选':'Clear filters'}</button>}</div>}</div>:
       <div className="rc-combos">{visibleFrozen.map(row=><ComboCard key={row.combo.id} combo={row.combo} settlement={row.settlement} language={language} onSelectMatch={onSelectMatch} currentAdvisory={review?undefined:row.currentAdvisory} reviewSelection={review?row as ReviewedComboRow:undefined}/>)}{preview&&<ComboCard combo={preview} language={language} onSelectMatch={onSelectMatch}/>}{!visibleFrozen.length&&!preview&&!reviewedVisible&&<div className="rc-empty"><strong>{review&&hasFilters?(zh?'没有符合条件的串关':'No matching combos'):(zh?'暂无可展示的组合':'No combo to show')}</strong><p>{review?(hasFilters?(zh?'试试其他球队名称，或选择全部结算状态。':'Try another team or select all result states.'):(zh?'暂无该类型的冻结复盘记录。':'No frozen review records for this size.')):
         comboUnavailable||quoteExpired?comboWaitingMessage:
         typeof comboCandidates==='number'&&comboCandidates<size?(zh?`本轮通过筛选的候选为${comboCandidates}场，${size}串1需要${size}场不同比赛。候选条件满足后重新计算。`:`${comboCandidates} valid matches available; this combo requires ${size} distinct matches.`):
