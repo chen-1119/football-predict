@@ -107,8 +107,8 @@ function readSelectedJsonObjectFile({ filePath, expectedBytes, expectedSha256, k
   const jsonScalar = '(?:' + jsonString + '|true|false|null|-?(?:0|[1-9][0-9]{0,20})(?:\\.[0-9]{1,24})?(?:[eE][+-]?[0-9]{1,10})?(?![0-9.eE+-]))';
   const gap = '[ \\t\\r\\n]*', separator = gap + ',' + gap;
   const property = jsonString + gap + ':' + gap + jsonScalar;
-  const openProp = jsonString + gap + ':' + gap + '([{\\[])';
-  const objectStep = new RegExp('(?:' + property + '(?:' + separator + property + '){0,31}(?:' + gap + '(\\})|' + separator + openProp + '|(?=' + gap + '[,}]))|' + openProp + ')', 'y');
+  const openProp = jsonString + gap + ':' + gap + '[{\\[]';
+  const objectStep = new RegExp('(?:' + property + '(?:' + separator + property + '){0,31}(?:' + gap + '\\}|' + separator + openProp + '|(?=' + gap + '[,}]))|' + openProp + ')', 'y');
   const scalarValues = new RegExp(jsonScalar + '(?:' + separator + jsonScalar + '){0,31}(?=' + gap + '[,\\]])', 'y');
   const consume = (bytes, text) => {
     currentBytes = bytes;
@@ -165,7 +165,7 @@ function readSelectedJsonObjectFile({ filePath, expectedBytes, expectedSha256, k
         // Retain only JSON tokens; string contents still use the string branch
         // above unchanged, and the hash continues to cover every original byte.
         whitespace.lastIndex = i;
-        whitespace.exec(text);
+        whitespace.test(text);
         const after = whitespace.lastIndex;
         if (capture) {
           appendCaptureBytes(bytes, captureStart, i, true);
@@ -181,32 +181,19 @@ function readSelectedJsonObjectFile({ filePath, expectedBytes, expectedSha256, k
       const st = stack[depth - 1];
 
       if (!capture && depth > 1) {
-        if ((st === S_OBJ_KEY_OR_END || st === S_OBJ_KEY_REQ) && c === '"') {
-          objectStep.lastIndex = i;
-          const m = objectStep.exec(text);
-          if (m) {
+        const keyStart = (st === S_OBJ_KEY_OR_END || st === S_OBJ_KEY_REQ) && c === '"'
+          ? i : st === S_OBJ_COMMA_OR_END && c === ',' && text[i + 1] === '"' ? i + 1 : -1;
+        if (keyStart >= 0) {
+          objectStep.lastIndex = keyStart;
+          if (objectStep.test(text)) {
+            // The grammar consumes a container delimiter or ends exactly
+            // on a scalar (never a brace, even for a string ending in '}').
             i = objectStep.lastIndex;
-            const opened = m[2] || m[3];
-            if (opened !== undefined) {
+            const last = text[i - 1];
+            if (last === '{' || last === '[') {
               stack[depth - 1] = S_OBJ_VALUE;
-              push(opened === '{');
-            } else if (m[1] !== undefined) {
-              closeContainer(i);
-            } else {
-              stack[depth - 1] = S_OBJ_COMMA_OR_END;
-            }
-            continue;
-          }
-        } else if (st === S_OBJ_COMMA_OR_END && c === ',' && i + 1 < text.length && text[i + 1] === '"') {
-          objectStep.lastIndex = i + 1;
-          const m = objectStep.exec(text);
-          if (m) {
-            i = objectStep.lastIndex;
-            const opened = m[2] || m[3];
-            if (opened !== undefined) {
-              stack[depth - 1] = S_OBJ_VALUE;
-              push(opened === '{');
-            } else if (m[1] !== undefined) {
+              push(last === '{');
+            } else if (last === '}') {
               closeContainer(i);
             } else {
               stack[depth - 1] = S_OBJ_COMMA_OR_END;
@@ -216,7 +203,7 @@ function readSelectedJsonObjectFile({ filePath, expectedBytes, expectedSha256, k
         } else if (st === S_ARR_VAL_OR_END || st === S_ARR_VAL_REQ) {
           if (c === '{') { push(true); i++; continue; }
           scalarValues.lastIndex = i;
-          if (scalarValues.exec(text)) {
+          if (scalarValues.test(text)) {
             stack[depth - 1] = S_ARR_COMMA_OR_END; i = scalarValues.lastIndex; continue;
           }
         }

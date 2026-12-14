@@ -363,5 +363,52 @@ check(strong.learningReadiness.productionActivationAllowed === false, "even heal
   }
 }
 
+{
+  const { withheldPosteriorClock } = require("./syncData.cjs");
+  const original = goodSnapshot.decisionSnapshot.clockAudit;
+  const decisionSnapshot = { ...goodSnapshot.decisionSnapshot, markets: {}, clockAudit: {
+    ...original, eligible: false, unifiedPosteriorGeneratedAt: null,
+    blockers: ["unified-posterior-generated-at-missing-or-invalid", "unified-posterior-generated-at-missing-or-invalid"],
+  } };
+  const model = {
+    version: "model-only-unified-v67", generatedAt: original.baseModelGeneratedAt,
+    publicDecision: { tipCode: "WATCH", directionPublished: false, formalRecommendation: false,
+      reason: "insufficient-auditable-inputs-without-official-odds" },
+    internalDirectionalAudit: { unifiedPosterior: { version: "v67-model-only-execution-clock-evidence-led-poisson",
+      generatedAt: original.unifiedPosteriorGeneratedAt, selectedMarket: "MODEL_ONLY_1X2", selectedCode: "X" } },
+  };
+  const match = { probabilityModel: model, predictionMeta: { publicationGate: { status: "allowed" },
+    publicationFinalizedAt: original.decisionAt } };
+  const frozen = JSON.stringify(decisionSnapshot);
+  const evidence = withheldPosteriorClock(match, decisionSnapshot);
+  assert.equal(evidence?.generatedAt, original.unifiedPosteriorGeneratedAt);
+  assert.equal(evidence.eligible, false);
+  assert.equal(Object.hasOwn(evidence, "selectedCode"), false);
+  const observation = { decisionSnapshot, probabilityModelVersion: model.version, withheldPosteriorClock: evidence };
+  const result = snapshotClockAudit([goodSnapshot, observation, badSnapshot]);
+  assert.equal(result.completeClockRows, 1);
+  assert.equal(result.v2Rows, 3);
+  assert.equal(result.withheldClockRows, 1);
+  assert.equal(result.blockedRowsByReason.missingPosterior, 1);
+  assert.equal(result.blockedRowsByReason.other, 1);
+  assert.equal(result.additionalCompleteRowsFor95PctAtCurrentSize, 2);
+  assert.equal(snapshotClockAudit([{ ...observation, withheldPosteriorClock: { ...evidence,
+    generatedAt: original.kickoffTime } }]).withheldClockRows, 0);
+  const distant = "+010000-01-01T00:00:00.000Z";
+  const future = structuredClone(observation);
+  future.decisionSnapshot.clockAudit.capturedAt = distant;
+  assert.equal(snapshotClockAudit([future]).withheldClockRows, 0);
+  assert.equal(withheldPosteriorClock(match, future.decisionSnapshot), null);
+  for (const generatedAt of [null, "", "invalid", distant, original.capturedAt, original.cutoffTime]) {
+    const changed = structuredClone(match);
+    changed.probabilityModel.internalDirectionalAudit.unifiedPosterior.generatedAt = generatedAt;
+    assert.equal(withheldPosteriorClock(changed, decisionSnapshot), null);
+  }
+  assert.equal(withheldPosteriorClock(match, goodSnapshot.decisionSnapshot), null);
+  assert.equal(withheldPosteriorClock({ ...match, probabilityModel: { ...model,
+    publicDecision: { ...model.publicDecision, formalRecommendation: true } } }, decisionSnapshot), null);
+  assert.equal(JSON.stringify(decisionSnapshot), frozen);
+}
+
 collectorContext.cleanup();
 console.log(`Prediction capability audit verification passed (${assertions} assertions).`);

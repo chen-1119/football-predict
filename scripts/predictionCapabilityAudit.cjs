@@ -137,6 +137,29 @@ const snapshotClockAudit = (snapshotsInput) => {
   const rows = rowsFrom(snapshotsInput);
   const v2 = rows.map(decisionSnapshotFor)
     .filter((row) => row?.version === "candidate-decision-snapshot-v2");
+  const blockedBy = { missingPosterior: 0, capturedAfterDecision: 0, had: 0, hhad: 0, other: 0 };
+  let withheldClockRows = 0;
+  for (const row of rows) {
+    const snapshot = decisionSnapshotFor(row);
+    const evidence = row?.withheldPosteriorClock;
+    if (snapshot?.version !== "candidate-decision-snapshot-v2"
+      || evidence?.version !== "withheld-posterior-clock-v1" || evidence.scope !== "audit-only"
+      || evidence.eligible !== false || snapshot.clockAudit?.eligible !== false
+      || evidence.posteriorVersion !== "v67-model-only-execution-clock-evidence-led-poisson"
+      || row.probabilityModelVersion !== "model-only-unified-v67" || !snapshot.sourceCycleId
+      || snapshot.markets?.HAD || snapshot.markets?.HHAD
+      || snapshot.sourceCycleId !== evidence.sourceCycleId || snapshot.clockAudit.sourceCycleId !== evidence.sourceCycleId
+      || snapshot.clockAudit.unifiedPosteriorGeneratedAt != null
+      || snapshot.clockAudit.baseModelGeneratedAt !== evidence.baseModelGeneratedAt) continue;
+    const times = [snapshot.clockAudit.capturedAt, evidence.baseModelGeneratedAt, evidence.generatedAt,
+      evidence.finalizedAt, snapshot.clockAudit.cutoffTime, snapshot.clockAudit.kickoffTime];
+    if (times.every(value => typeof value === "string" && timestampMs(value) !== null
+      && new Date(value).toISOString() === value)) {
+      const [capture, base, generated, finalized, cutoff, kickoff] = times.map(timestampMs);
+      if (capture <= base && base <= generated && generated <= finalized
+        && finalized < cutoff && finalized < kickoff) withheldClockRows++;
+    }
+  }
   const checks = v2.map((snapshot) => {
     const source = snapshot.sourceTimestamps || {};
     const decisionAt = snapshot.decisionAt || snapshot.capturedAt;
@@ -146,8 +169,24 @@ const snapshotClockAudit = (snapshotsInput) => {
     const hhadObservedAt = source.hhadObservedAt || source.officialHhadObservedAt;
     const hadReceivedAt = source.hadReceivedAt || source.officialHadReceivedAt || source.receivedAt;
     const hhadReceivedAt = source.hhadReceivedAt || source.officialHhadReceivedAt || source.receivedAt;
+    const authoritativeEligible = isDecisionClockAuditEligible(snapshot);
+    if (!authoritativeEligible) {
+      // Count each failing row once per category. Never trust a stored
+      // eligible flag or expose arbitrary blocker strings from an input.
+      const blockers = snapshot.clockAudit?.blockers;
+      const groups = new Set();
+      if (Array.isArray(blockers)) for (const reason of blockers) {
+        if (reason === "unified-posterior-generated-at-missing-or-invalid") groups.add("missingPosterior");
+        else if (reason === "snapshot-captured-after-decision") groups.add("capturedAfterDecision");
+        else if (typeof reason === "string" && reason.startsWith("had-")) groups.add("had");
+        else if (typeof reason === "string" && reason.startsWith("hhad-")) groups.add("hhad");
+        else groups.add("other");
+      }
+      if (!groups.size) groups.add("other");
+      for (const group of groups) blockedBy[group]++;
+    }
     return {
-      authoritativeEligible: isDecisionClockAuditEligible(snapshot),
+      authoritativeEligible,
       sourceCycle: Boolean(snapshot.sourceCycleId || snapshot.sourceProvenance?.cycleId || source.sourceCycleId),
       modelOrdered: timestampNotAfter(source.modelGeneratedAt, decisionAt),
       hadObservedOrdered: !hadRequired || timestampNotAfter(hadObservedAt, decisionAt),
@@ -162,6 +201,9 @@ const snapshotClockAudit = (snapshotsInput) => {
     totalRows: rows.length,
     v2Rows: v2.length,
     completeClockRows: complete,
+    blockedRowsByReason: blockedBy,
+    withheldClockRows,
+    additionalCompleteRowsFor95PctAtCurrentSize: Math.max(0, Math.ceil(v2.length * 95 / 100) - complete),
     completeClockPct: pct(complete, v2.length),
     fields: Object.fromEntries([
       "sourceCycle",

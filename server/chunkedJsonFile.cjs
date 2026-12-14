@@ -58,7 +58,52 @@ function readChunkedJsonFile(filePath, { expectedBytes, expectedSha256,
     if (stack.length > maxDepth) fail('CHUNKED_JSON_DEPTH_LIMIT', 'JSON nesting exceeds the admission bound');
   };
   const close = () => { const frame = stack.pop(); accept(frame.value); };
+  // One input page often contains many complete nested records. Hand only
+  // a single bounded subtree to the native parser. Framing counts every
+  // key and scalar (including duplicate keys), and never establishes syntax:
+  // JSON.parse is mandatory on the exact frame. Incomplete or depth-limited
+  // frames stay on the original incremental state machine.
+  const subtreeEnd = (text, start) => {
+    let depth = 0, atom = false, scalars = 0;
+    for (let index = start; index < text.length; index++) {
+      const code = text.charCodeAt(index);
+      if (code === 34) {
+        // Scan long keys and string values natively. Only an odd run of
+        // backslashes escapes a quote. JSON.parse still validates every
+        // escape, control character and delimiter on the original frame.
+        for (;;) {
+          const quote = text.indexOf('"', index + 1);
+          if (quote < 0) return 0;
+          let slash = quote - 1;
+          while (slash > index && text.charCodeAt(slash) === 92) slash--;
+          index = quote;
+          if ((quote - slash) % 2 === 1) break;
+        }
+        scalars++;
+      } else if (code === 123 || code === 91) {
+        if (++depth + stack.length > maxDepth) return 0;
+      } else if (code === 125 || code === 93) {
+        if (--depth === 0) {
+          let value;
+          try { value = JSON.parse(text.slice(start, index + 1)); }
+          catch { invalid('invalid JSON subtree'); }
+          scalarCount += scalars;
+          accept(value);
+          return index + 1;
+        }
+      } else if (code === 44 || code === 58 || code <= 32) {
+        atom = false;
+      } else if (!atom) {
+        atom = true;
+        scalars++;
+      }
+    }
+    return 0;
+  };
   const consume = text => {
+    // The page bounds all raw scalar tokens. Limit unsuccessful scans so
+    // deep containers crossing page boundaries cannot amplify the work.
+    let scansLeft = text.length >= 4096 && text.length <= maxScalarChars ? 2 : 0;
     let i = 0, fragmentStart = mode ? 0 : -1;
     while (i < text.length) {
       const c = text[i];
@@ -116,7 +161,14 @@ function readChunkedJsonFile(filePath, { expectedBytes, expectedSha256,
         frame.state = frame.array ? 'valueRequired' : 'keyRequired'; i++; continue;
       }
       if (frame?.state === 'valueOrEnd' && c === ']') { close(); i++; continue; }
-      if (c === '{' || c === '[') { push(c === '['); i++; continue; }
+      if (c === '{' || c === '[') {
+        if (frame && scansLeft) {
+          const end = subtreeEnd(text, i);
+          if (end) { i = end; continue; }
+          scansLeft--;
+        }
+        push(c === '['); i++; continue;
+      }
       isKey = false;
       if (c === '"') { mode = 'string'; fragmentStart = i++; continue; }
       if (c === '-' || /[0-9tfn]/.test(c)) { mode = 'atom'; fragmentStart = i++; continue; }
