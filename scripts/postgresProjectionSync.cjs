@@ -685,6 +685,10 @@ const reviewFromMatch = (match, recommendation, observation) => {
     settled_at: iso(review?.settlement?.settledAt || review.generatedAt),
     payload: JSON.stringify(review),
     _result_only_identity: resultOnlyIdentity,
+    _source_id: match.sourceMatchId,
+    _source_kickoff: iso(match.kickoffTime),
+    _source_home_id: match.homeTeamId,
+    _source_away_id: match.awayTeamId,
   };
 };
 
@@ -843,6 +847,71 @@ const isForwardCanonicalResultOnlyRebase = (existingMatchId, incomingMatchId, so
   return resultOnlyAliasIds(sourceMatchId, incoming).includes(existing);
 };
 
+// A provider alias and a new collection clock may change together. Do not
+// generalize the same-observation exception to an arbitrary provider change.
+// The review is locked by the caller. Re-read both observations under share
+// locks after the incoming observations have been upserted in this transaction.
+const verifiedOfficialAliasRefresh = async (client, oldRow, nextRow, before, after) => {
+  if (!sameStableResultOnlyIdentity(before, after)) return false;
+  const { sourceMatchId: id, eventVersion, resultIdentity } = after;
+  const result = /^(0|[1-9]\d?):(0|[1-9]\d?)\|sporttery:official-api$/.exec(resultIdentity);
+  if (!result || !/^[1-9]\d{0,15}$/.test(id)
+      || oldRow.match_id !== `fivehundred_${id}` || nextRow.match_id !== `sporttery_${id}`
+      || nextRow._source_id !== id || nextRow._source_kickoff !== eventVersion
+      || before.observedAt !== before.settledAt || after.observedAt !== after.settledAt
+      || !(Date.parse(eventVersion) < Date.parse(before.observedAt)
+        && Date.parse(before.observedAt) < Date.parse(after.observedAt))) return false;
+  const expectedReview = `review:${sha256(stableStringify({
+    version: "result-only-review-v1", sourceMatchId: id, eventVersion, resultIdentity,
+  }))}`;
+  const old = jsonObject(oldRow.review_payload, null);
+  const next = jsonObject(nextRow.payload, null);
+  if (typeof old?.teams?.home !== "string" || typeof old?.teams?.away !== "string"
+      || !old.teams.home.trim() || !old.teams.away.trim() || old.teams.home === old.teams.away
+      || old.teams.home !== next?.teams?.home || old.teams.away !== next?.teams?.away
+      || !text(old.matchNo) || old.matchNo !== next.matchNo
+      || !Number.isSafeInteger(old.settlement?.resultRevision) || old.settlement.resultRevision < 1
+      || old.settlement.resultRevision !== next.settlement?.resultRevision) return false;
+  const { derivedTeamId } = require("./storedResultTeamIdentity.cjs");
+  if (derivedTeamId(old.teams.home) !== nextRow._source_home_id
+      || derivedTeamId(old.teams.away) !== nextRow._source_away_id
+      || nextRow._source_home_id === nextRow._source_away_id) return false;
+
+  const pairs = [[oldRow, old, before], [nextRow, next, after]];
+  const [home, away] = result.slice(1).map(Number);
+  for (const [row, review, identity] of pairs) {
+    if (row.decision_id !== null || row.formal_hit !== null || row.settlement !== "result-only"
+        || row.review_id !== expectedReview || row.match_id !== review.matchId
+        || row.observation_id !== `result:${sha256(`${row.match_id}|${resultIdentity}`)}`
+        || review.sourceMatchId !== id || review.eventVersion !== eventVersion
+        || review.finalScore !== `${home}-${away}` || review.settlement.publicationId !== null
+        || review.settlement.publicationVerified !== false || review.settlement.resultObservationFallback !== false
+        || iso(review.settlement.resultObservedAt) !== identity.observedAt
+        || iso(review.settlement.settledAt) !== identity.settledAt
+        || iso(row.settled_at) !== identity.settledAt) return false;
+  }
+  const { rows } = await client.query(`
+    SELECT observation_id, match_id, result_identity, observed_at, is_official_final, payload
+    FROM football.result_observations
+    WHERE observation_id = ANY($1::text[]) AND observed_at <= transaction_timestamp()
+    ORDER BY observation_id FOR SHARE
+  `, [[oldRow.observation_id, nextRow.observation_id]]);
+  return rows.length === 2 && pairs.every(([row, , identity]) => {
+    const obs = rows.find(item => item.observation_id === row.observation_id);
+    const payload = jsonObject(obs?.payload, null);
+    const proof = payload?.resultProvenance;
+    return obs?.match_id === row.match_id && obs.is_official_final === true
+      && obs.result_identity === resultIdentity && iso(obs.observed_at) === identity.observedAt
+      && payload?.scoreHome === home && payload.scoreAway === away
+      && payload.resultSource === "sporttery:official-api"
+      && proof?.version === "result-provenance-v2" && proof.source === payload.resultSource
+      && proof.official === true && proof.trusted === true && proof.provider === "sporttery"
+      && proof.sourceStatus === "FINISHED" && proof.sourceMatchId === id
+      && proof.eventVersion === eventVersion && iso(proof.kickoffTime) === eventVersion
+      && proof.scoreHome === home && proof.scoreAway === away;
+  });
+};
+
 const inspectResultOnlyReviewConflicts = async (client, reviews) => {
   const incomingById = new Map();
   for (const review of reviews) {
@@ -898,6 +967,8 @@ const inspectResultOnlyReviewConflicts = async (client, reviews) => {
     const sameMatch = existing.match_id === incoming?.match_id;
     const sameObservation = existing.observation_id === incoming?.observation_id;
     const safeObservationBinding = !sameMatch || sameObservation;
+    const aliasRefresh = !sameMatch && !sameObservation && Boolean(incoming)
+      && await verifiedOfficialAliasRefresh(client, existing, incoming, existingIdentity, incomingIdentity);
     const safe = Boolean(incoming)
       && incoming.decision_id === null
       && incoming.formal_hit === null
@@ -905,9 +976,8 @@ const inspectResultOnlyReviewConflicts = async (client, reviews) => {
       && safeObservationBinding
       && (
         sameResultOnlyIdentity(existingIdentity, incomingIdentity)
-        // The official archive can refresh ingestion clocks for the exact same
-        // result object. Keep that exception narrower than alias rebasing:
-        // provider changes still require the complete five-field identity.
+        || aliasRefresh
+        // The ordinary clock exception stays limited to the same observation.
         || (
           sameMatch
           && sameObservation
@@ -932,7 +1002,8 @@ const inspectResultOnlyReviewConflicts = async (client, reviews) => {
       throw error;
     }
     if (existing.match_id !== incoming.match_id) rebasedReviews += 1;
-    if (existing.observation_id && existing.observation_id !== incoming.observation_id) {
+    // Keep the separately timestamped official observation as original evidence.
+    if (!aliasRefresh && existing.observation_id && existing.observation_id !== incoming.observation_id) {
       staleObservationIds.add(existing.observation_id);
     }
     if (
