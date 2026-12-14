@@ -42,13 +42,15 @@ const PROFILES = Object.freeze({
       // Re-audited 2026-11-25: SIMD node:buffer isUtf8 (with 1-3 byte chunk carry)
       // and single-byte latin1 skipped-token scan retain complete JSON grammar,
       // UTF-8/size/hash checks and the two-pass owned full-hash worker contract.
-      "server/selectedJsonObjectFile.cjs": "678efdb2c68e0436a5695ba42c4bc170140fb01b399f847e55a56c82a619b053",
+      // 2026-12-14. Rechecked grammar, UTF-8 boundaries and full hashes on
+      // 494927962 bytes at 128 MiB. No import or fixture changes.
+      "server/selectedJsonObjectFile.cjs": "654cd2b3c399b82e46fc1a48d93a00789a4545d12c6dcc00d20465bc42eb023c",
       "server/selectedJsonFullHashWorker.cjs": "95d7da747a18362bea6b457c2da1531c831afa6eceb98b55e5e4ad4a2b788b5c",
       // 2026-12-13. Bind the projection reader and store together. The lease
       // and ordinary generation paths still independently hash each file.
       "server/dataGenerationStore.cjs": "a2b383d93409d409a9024e9b8b2b3069f5be1eba0482d04d008391374d474648",
-      "server/streamedJsonObjectArrays.cjs": "d1af6e932195bf9856f607f0b3aa15e9c46fdc68e17fe2164375b7f1adc0d27c",
-      "server/chunkedJsonFile.cjs": "da65cde36f12868209d29f830d49c2ba37c27e6931e3a46dfac1a02d799705c3",
+      "server/streamedJsonObjectArrays.cjs": "bc3ad704950fd5ac816302f76cd2fcd14d2350ab84e0e908d38285514b7f1b3b",
+      "server/chunkedJsonFile.cjs": "544778458f512e991c94d5cf45a52b7a0984037b31c8260246edbaa180752192",
     }),
     absentEnvironment: ["VERIFY_SELECTED_JSON_SKIP_LARGE"],
     resultContract: "selected-json-complete-v1",

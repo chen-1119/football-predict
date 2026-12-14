@@ -91,7 +91,19 @@ function run() {
         observations: Array.from({ length: 110 }, (_, n) => ({ n, frozen: { tipCode: 'D' } })),
         publicReferenceDecisions: [{ direction: 'D', contentHash: 'original' }],
         publicReferenceEvidence: [{ clock: '2026-09-10T01:00:00Z' }], extra: { nested: [1, 2] } };
-      assert.equal(writeJson(snapshots, payload), true);
+      const writev = fs.writevSync;
+      let vectors = 0;
+      try {
+        fs.writevSync = (fd, parts) => {
+          assert.ok(parts.length <= 64 && parts.reduce((sum, part) => sum + part.length, 0) <= 256 * 1024);
+          if (++vectors === 1) return fs.writeSync(fd, parts[0], 0, 7, null);
+          return writev(fd, parts);
+        };
+        assert.equal(writeJson(snapshots, payload), true);
+        assert.ok(vectors > 1 && vectors < payload.observations.length);
+        fs.writevSync = () => 0;
+        assert.throws(() => writeJson(snapshots, payload), /invalid streaming JSON vector write/);
+      } finally { fs.writevSync = writev; }
       assert.equal(fs.readFileSync(snapshots, 'utf8'), JSON.stringify(payload) + '\n');
       assert.deepEqual(readChunkedJsonFile(snapshots).value, payload);
       assert.equal(writeJson(snapshots, payload), false);

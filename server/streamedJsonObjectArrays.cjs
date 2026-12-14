@@ -157,10 +157,9 @@ function streamJsonObjectArrays(filePath, {
     while (cursor < text.length) {
       const tokens = item.inString ? quoted : structural;
       tokens.lastIndex = cursor;
-      const token = tokens.exec(text);
-      if (!token) { cursor = text.length; break; }
+      if (!tokens.test(text)) { cursor = text.length; break; }
       cursor = tokens.lastIndex;
-      const char = token[0];
+      const char = text[cursor - 1];
       if (char === '"') { item.inString = !item.inString; continue; }
       if (char === '\\') {
         if (cursor === text.length) item.skipEscaped = true;
@@ -173,13 +172,13 @@ function streamJsonObjectArrays(filePath, {
     }
     const done = item.depth === 0;
     let fragment = '';
-    if (start < cursor) {
+    // validateUtf8Chunk checked the entire page before framing. A complete
+    // same-page container has ASCII boundaries, so it cannot split a UTF-8
+    // code point. Cross-page records keep one fatal decoder through EOF.
+    if (done && item.start === bytes - buf.length + start && start < cursor) {
+      fragment = buf.toString('utf8', start, cursor);
+    } else if (start < cursor || done) {
       try { fragment = itemDecoder.decode(buf.subarray(start, cursor), { stream: !done }); } catch { invalid('Invalid UTF-8'); }
-    }
-    if (done) {
-      let tail = '';
-      try { tail = itemDecoder.decode(); } catch { invalid('Invalid UTF-8'); }
-      if (tail) fragment += tail;
     }
     if (done && item.parts.length === 0 && item.pending.length === 0) {
       if (fragment.length > maxItemChars) fail('STREAM_JSON_ITEM_LIMIT', 'JSON array item exceeds memory admission bound');

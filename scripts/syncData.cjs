@@ -16461,6 +16461,37 @@ function snapshotSignatureForMatch(match) {
   return `${tipSignature}|${oddsSignature}|${hhadSignature}|${probabilitySignature}`;
 }
 
+// A withheld model is not an official market decision. Preserve its actual
+// internal clock separately, without exposing the pick, assigning a decision
+// time, or supplying missing provenance to the immutable decision snapshot.
+function withheldPosteriorClock(match, decisionSnapshot) {
+  const model = match?.probabilityModel;
+  const policy = model?.publicDecision;
+  const posterior = model?.internalDirectionalAudit?.unifiedPosterior;
+  const audit = decisionSnapshot?.clockAudit;
+  if (model?.version !== "model-only-unified-v67" || model.unifiedPosterior != null
+    || policy?.tipCode !== "WATCH" || policy.directionPublished !== false || policy.formalRecommendation !== false
+    || policy.reason !== "insufficient-auditable-inputs-without-official-odds"
+    || posterior?.version !== "v67-model-only-execution-clock-evidence-led-poisson"
+    || posterior.selectedMarket !== "MODEL_ONLY_1X2"
+    || decisionSnapshot?.version !== DECISION_SNAPSHOT_VERSION || audit?.eligible !== false
+    || decisionSnapshot.markets?.HAD || decisionSnapshot.markets?.HHAD
+    || !audit.sourceCycleId || audit.sourceCycleId !== decisionSnapshot.sourceCycleId
+    || audit.unifiedPosteriorGeneratedAt != null || audit.baseModelGeneratedAt !== model.generatedAt
+    || match.predictionMeta?.publicationGate?.status !== "allowed") return null;
+  const finalizedAt = match.predictionMeta.publicationFinalizedAt;
+  const generatedAt = posterior.generatedAt;
+  const clocks = [audit.capturedAt, model.generatedAt, generatedAt, finalizedAt, audit.cutoffTime, audit.kickoffTime];
+  if (!clocks.every(value => typeof value === "string" && value === latestExplicitAuditInstant(value))) return null;
+  const [capture, base, generated, finalized, cutoff, kickoff] = clocks.map(value => Date.parse(value));
+  if (capture > base || base > generated || generated > finalized || finalized >= cutoff || finalized >= kickoff) return null;
+  return {
+    version: "withheld-posterior-clock-v1", scope: "audit-only", eligible: false,
+    sourceCycleId: audit.sourceCycleId, baseModelGeneratedAt: model.generatedAt,
+    generatedAt, finalizedAt, posteriorVersion: posterior.version,
+  };
+}
+
 function predictionSnapshotRow(match, capturedAt) {
   const sourceMatchId = normText(match?.sourceMatchId || String(match?.id || "").replace(/^sporttery_/, ""));
   const predictions = enabledPredictions(match?.predictions || []);
@@ -16475,7 +16506,9 @@ function predictionSnapshotRow(match, capturedAt) {
   });
   const publicReference = require("../src/services/publicReferenceDecision.cjs")
     .attestPublicReferenceDecision(match?.predictionMeta?.publicReferenceDecision, match);
+  const withheldClock = withheldPosteriorClock(match, decisionSnapshot);
   return normalizePredictionSnapshotAudit({
+    ...(withheldClock ? { withheldPosteriorClock: withheldClock } : {}),
     capturedAt,
     decisionAt: decisionSnapshot?.decisionAt || null,
     sourceCycleId: decisionSnapshot?.sourceCycleId || null,
@@ -16771,6 +16804,7 @@ function predictionSnapshotComparable(row) {
   return JSON.stringify({
     ...row,
     capturedAt: undefined,
+    withheldPosteriorClock: undefined,
     firstSeenAt: undefined,
     lastSeenAt: undefined,
     seenCount: undefined,
@@ -16895,9 +16929,11 @@ function appendPredictionSnapshots(publicDir, matches, capturedAt, {
     if (existing) {
       if (predictionSnapshotComparable(existing) !== predictionSnapshotComparable(row)) {
         updated += 1;
+        const refreshed = { ...row };
+        delete refreshed.withheldPosteriorClock;
         byKey.set(key, {
           ...existing,
-          ...row,
+          ...refreshed,
           // Once a live pick has a publication binding inside this immutable
           // decision snapshot, later heartbeat refreshes may update seen clocks
           // but must never rewrite the published direction, SP or deadline.
@@ -17121,19 +17157,58 @@ function indentSerializedJson(serialized, spaces) {
   return `${prefix}${serialized.replace(/\n/g, `\n${prefix}`)}`;
 }
 
+// Compact arrays have many short items. Batch only owned buffers, never
+// more than 64 vectors or 256 KiB. An oversized item is written directly.
+// The caller retains the same fsync, byte comparison and atomic rename.
+function compactArrayWriter(fd) {
+  const comma = Buffer.from(",");
+  let pending = [], size = 0, first = true;
+  function flush() {
+    if (!size) return;
+    let written = fs.writevSync(fd, pending);
+    if (!Number.isSafeInteger(written) || written <= 0 || written > size)
+      throw new Error("invalid streaming JSON vector write");
+    if (written < size) {
+      for (const part of pending) {
+        if (written >= part.length) { written -= part.length; continue; }
+        writeBufferFully(fd, part.subarray(written));
+        written = 0;
+      }
+    }
+    pending = [];
+    size = 0;
+  }
+  function append(part) {
+    if (size + part.length > 256 * 1024 || pending.length >= 64) flush();
+    if (part.length > 256 * 1024) return writeBufferFully(fd, part);
+    pending.push(part);
+    size += part.length;
+  }
+  return {
+    item(bytes) {
+      if (!first) append(comma);
+      append(bytes);
+      first = false;
+    },
+    flush,
+  };
+}
+
 function writePrettyJsonArray(fd, rows, indent = 0, compact = false) {
   const prefix = " ".repeat(indent);
   const itemIndent = indent + 2;
+  const writer = compact ? compactArrayWriter(fd) : null;
   writeTextFully(fd, "[");
   const sequence = require("../server/boundedPredictionSnapshots.cjs").isSequence(rows);
   const values = sequence ? rows : (function* () { for (let i = 0; i < rows.length; i++) yield rows[i]; })();
   let index = 0;
   for (const value of values) {
     const serialized = JSON.stringify(value, null, compact ? undefined : 2) ?? "null";
-    writeTextFully(fd, compact ? `${index === 0 ? "" : ","}${serialized}`
-      : `${index === 0 ? "\n" : ",\n"}${indentSerializedJson(serialized, itemIndent)}`);
+    if (writer) writer.item(Buffer.from(serialized, "utf8"));
+    else writeTextFully(fd, `${index === 0 ? "\n" : ",\n"}${indentSerializedJson(serialized, itemIndent)}`);
     index++;
   }
+  writer?.flush();
   writeTextFully(fd, rows.length && !compact ? `\n${prefix}]` : "]");
 }
 
@@ -19224,6 +19299,7 @@ if (require.main === module) {
     provisionalResultEvidenceForMatch,
     isFormalMainPredictionForMetrics,
     predictionSnapshotRow,
+    withheldPosteriorClock,
     appendPredictionSnapshots,
     resolveHandicapLine,
     resultStatus,

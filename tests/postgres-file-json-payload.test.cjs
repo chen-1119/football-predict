@@ -212,7 +212,53 @@ test("final component symbolic links are never admitted", t => {
   assert.throws(() => createFileJsonPayload(link, original), /regular single-link/);
 });
 
+const verifyIndexPipeline = async () => {
+  for (const failure of [null, "database", "iterator"]) {
+    const rows = ["a", "b", "c"].map(letter => ({
+      id: "public-reference-index:row:" + letter.repeat(64), source: "sporttery:public-reference-index",
+      captured_at: null, payload: JSON.stringify({ letter }),
+    }));
+    const calls = [];
+    let active = 0, prepared = 0;
+    const client = { async query(sql, values) {
+      assert.match(sql, /INSERT INTO football.source_snapshots/);
+      assert.equal(active++, 0);
+      calls.push(values[0]);
+      await new Promise(resolve => setImmediate(resolve));
+      active--;
+      if (failure === "database") throw new Error("database failed");
+      return { rowCount: 1 };
+    } };
+    async function* input() {
+      for (const row of rows) {
+        if (prepared) assert.equal(active, 1);
+        prepared++;
+        if (prepared === 2 && failure === "iterator") throw new Error("iterator failed");
+        yield row;
+      }
+    }
+    const sourceTimings = { indexBatches: 0, indexElapsedMs: 0, indexWaitMs: 0, otherMs: 0, files: [] };
+    const operation = streamIteratorInsert(options(client, [], {
+      iterator: input(), mapper: row => row, batchRows: 1, sourceTimings,
+    }));
+    if (failure) {
+      await assert.rejects(operation, new RegExp(failure + " failed"));
+      assert.equal(prepared, 2);
+      assert.deepEqual(calls, [rows[0].id]);
+    } else {
+      const result = await operation;
+      assert.equal(sourceTimings.indexBatches, rows.length);
+      assert.deepEqual(calls, rows.map(row => row.id));
+      assert.deepEqual(result.activeIds, calls);
+      assert.equal(result.hash, sha(rows.map(row => row.id + "\0" + row.payload + "\n").join("")));
+      assert.equal(result.written, rows.length);
+    }
+    assert.equal(active, 0);
+  }
+};
+
 test("mixed rows preserve inventory and exact table hash while reading the file once into bounded parts", async () => {
+  await verifyIndexPipeline();
   const raw = '{ "version": "public-reference-decisions-v2", "z": "' + "中文⚽😺".repeat(800000) + '", "a": 1 }\n';
   const payload = spool(raw), rows = [row("a", '{"n":1}'), row("archive", payload), row("z", '{"n":2}')];
   const db = fakeDatabase();

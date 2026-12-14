@@ -356,6 +356,11 @@ const TOP_LEVEL_UPDATED_AT_FILES = new Set([
   "prediction-snapshots.json",
 ]);
 
+// Short ordinary JSON strings need only their surrounding quotes. Keep
+// native escaping for controls, quotes, backslashes and all surrogate units.
+const semanticStringToken = value => value.length <= 128 && !/["\\\x00-\x1f\ud800-\udfff]/.test(value)
+  ? '"' + value + '"' : JSON.stringify(value);
+
 const canonicalValueFail = (location, message) => {
   throw new DataGenerationError("INVALID_CANONICAL_VALUE", `${location} ${message}`);
 };
@@ -372,7 +377,7 @@ const writeCanonicalSemanticValue = (hash, value, {
     return;
   }
   if (typeof value === "string") {
-    hash.update(JSON.stringify(value));
+    hash.update(semanticStringToken(value));
     return;
   }
   if (typeof value === "boolean") {

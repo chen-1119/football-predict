@@ -212,22 +212,26 @@ const withSourceFileAssemblySession = async (client, assemble) => {
   return result;
 };
 
-const insertFileSourceRow = async ({ client, row, payload, onFileBytes, batchBytes }) => {
+const insertFileSourceRow = async ({ client, row, payload, onFileBytes, batchBytes, fileTiming }) => {
   // The ordinary projection transaction owns the global writer barrier. Read
   // and lock this row before assembling a new value. Hash exact PostgreSQL json
   // text in a separate statement, so it cannot coexist with aggregation/casts
   // of another ledger-sized value in one executor memory context.
   return withSourceFileAssemblySession(client, async () => {
+    const checkStart = Date.now();
     const existing = await client.query(`
       SELECT (source IS NOT DISTINCT FROM $2::text
         AND captured_at IS NOT DISTINCT FROM $3::timestamptz
         AND encode(sha256(convert_to(payload::text, 'UTF8')), 'hex') = $4::text) AS unchanged
       FROM football.source_snapshots WHERE id=$1 FOR UPDATE
     `, [row.id ?? null, row.source ?? null, row.captured_at ?? null, payload.sha256]);
+    const verifiedAt = Date.now();
+    if (fileTiming) fileTiming.lookupMs = verifiedAt - checkStart;
     if (existing.rows[0]?.unchanged === true) {
       // An admitted descriptor is not proof that its file stayed unchanged.
       // Exhaust the same lossless byte/hash/stat verifier even for a no-op.
       await verifyFileJsonPayload(payload, onFileBytes);
+      if (fileTiming) Object.assign(fileTiming, { verifyMs: Date.now() - verifiedAt, affected: 0 });
       return { rowCount: 0 };
     }
     // The caller owns the transaction. Failure leaves its rollback responsible
@@ -249,6 +253,8 @@ const insertFileSourceRow = async ({ client, row, payload, onFileBytes, batchByt
     }
     // Exhausting the iterator verifies the source hash/stat before assembly.
     await flush();
+    const assembleStart = Date.now();
+    if (fileTiming) fileTiming.uploadMs = assembleStart - verifiedAt;
     // Separate statements release aggregation and json input memory before the
     // final upsert. Each temporary value is TOASTed by PostgreSQL; no persistent
     // schema or source representation changes. The complete source was verified
@@ -261,12 +267,15 @@ const insertFileSourceRow = async ({ client, row, payload, onFileBytes, batchByt
     await client.query(`CREATE TEMP TABLE ${jsonTable} (body json NOT NULL) ON COMMIT DROP`);
     await client.query(`INSERT INTO ${jsonTable} SELECT body::json FROM ${textTable}`);
     await client.query(`DROP TABLE ${textTable}`);
+    const upsertStart = Date.now();
+    if (fileTiming) fileTiming.assembleMs = upsertStart - assembleStart;
     const result = await client.query(`
       INSERT INTO football.source_snapshots (id,source,captured_at,payload)
       SELECT $1, $2, $3, body FROM ${jsonTable}
       ON CONFLICT (id) DO UPDATE SET source=EXCLUDED.source,
         captured_at=EXCLUDED.captured_at,payload=EXCLUDED.payload
     `, [row.id ?? null, row.source ?? null, row.captured_at ?? null]);
+    if (fileTiming) Object.assign(fileTiming, { writeMs: Date.now() - upsertStart, affected: result.rowCount });
     await client.query(`DROP TABLE ${jsonTable}`);
     return result;
   });
@@ -285,6 +294,7 @@ const insertBatches = async ({
   maxRowBytes = MAX_INLINE_ROW_BYTES,
   requireAffectedRows = false,
   onFileBytes,
+  fileTiming,
 }) => {
   assertInsertShape(table, columns, batchRows, batchBytes, maxRowBytes);
   // Hash-bound payloads must use PostgreSQL `json`, not `jsonb`. `jsonb`
@@ -316,7 +326,7 @@ const insertBatches = async ({
     const rowBytes = inlineRowBytes(row, columns, maxRowBytes);
     if (payload) {
       await flush();
-      const result = await insertFileSourceRow({ client, row, payload, conflict, onFileBytes, batchBytes });
+      const result = await insertFileSourceRow({ client, row, payload, conflict, onFileBytes, batchBytes, fileTiming });
       requireCompleteUpsert(result, 1, table, requireAffectedRows);
       written += 1;
       continue;
@@ -356,6 +366,7 @@ const streamIteratorInsert = async ({
   batchBytes = DEFAULT_BATCH_BYTES,
   maxRowBytes = MAX_INLINE_ROW_BYTES,
   collectRows = false,
+  sourceTimings = null,
 }) => {
   assertInsertShape(table, columns, batchRows, batchBytes, maxRowBytes);
   const hash = crypto.createHash("sha256");
@@ -365,9 +376,29 @@ const streamIteratorInsert = async ({
   let batch = [];
   let bytes = 0;
   let written = 0;
+  // One ordered statement at a time. Only the native archive's pure index
+  // iterator may prepare the next bounded batch during a database round trip.
+  const pipeline = sourceTimings && table === "source_snapshots"
+    && columns.join(",") === "id,source,captured_at,payload"
+    && conflict === snapshotUpsertConflict(table) && !collectRows;
+  let pending = null;
+  const drain = async () => {
+    if (!pending) return;
+    const start = Date.now();
+    const result = await pending;
+    pending = null;
+    sourceTimings.indexWaitMs += Date.now() - start;
+    if (!result.ok) throw result.error;
+    written += result.count;
+  };
   const flush = async () => {
-    if (batch.length === 0) return;
-    written += await insertBatches({
+    if (!batch.length) return;
+    await drain();
+    const canOverlap = pipeline && bytes <= batchBytes && batch.every(row =>
+      row.source === "sporttery:public-reference-index"
+      && typeof row.id === "string" && /^public-reference-index:row:[a-f0-9]{64}$/.test(row.id));
+    const start = Date.now();
+    const operation = insertBatches({
       client,
       table,
       columns,
@@ -380,32 +411,55 @@ const streamIteratorInsert = async ({
     });
     batch = [];
     bytes = 0;
-  };
-  for await (const raw of iterator) {
-    const row = mapper(raw);
-    if (!row) continue;
-    const payload = filePayloadForRow(table, columns, row, conflict, jsonColumnTypes);
-    const rowBytes = inlineRowBytes(row, columns, maxRowBytes);
-    const identity = row.id || row.artifact_key || row.key || "";
-    activeIds.push(identity);
-    if (collectRows) collectedRows.push(row);
-    hash.update(identity);
-    hash.update("\0");
-    if (payload) {
-      await flush();
-      written += await insertBatches({ client, table, columns, rows: [row], conflict, jsonColumns,
-        batchRows, batchBytes, maxRowBytes, onFileBytes: rawBytes => hash.update(rawBytes) });
-      hash.update("\n");
-      continue;
+    if (canOverlap) {
+      sourceTimings.indexBatches++;
+      // Observe rejection immediately, even if mapping or closing the next
+      // row fails. Never return control to rollback with a query in flight.
+      pending = operation.then(count => {
+        sourceTimings.indexElapsedMs += Date.now() - start;
+        return { ok: true, count };
+      }, error => ({ ok: false, error }));
+    } else {
+      written += await operation;
+      if (sourceTimings) sourceTimings.otherMs += Date.now() - start;
     }
-    hash.update(row.payload || row.payload_json || row.value || "");
-    hash.update("\n");
-    if (batch.length && bytes + rowBytes > batchBytes) await flush();
-    batch.push(row);
-    bytes += rowBytes;
-    if (batch.length >= batchRows || bytes >= batchBytes) await flush();
+  };
+  try {
+    for await (const raw of iterator) {
+      const row = mapper(raw);
+      if (!row) continue;
+      const payload = filePayloadForRow(table, columns, row, conflict, jsonColumnTypes);
+      const rowBytes = inlineRowBytes(row, columns, maxRowBytes);
+      const identity = row.id || row.artifact_key || row.key || "";
+      activeIds.push(identity);
+      if (collectRows) collectedRows.push(row);
+      hash.update(identity);
+      hash.update("\0");
+      if (payload) {
+        await flush();
+        await drain();
+        const started = Date.now();
+        const fileTiming = sourceTimings ? {} : null;
+        written += await insertBatches({ client, table, columns, rows: [row], conflict, jsonColumns,
+          batchRows, batchBytes, maxRowBytes, fileTiming, onFileBytes: rawBytes => hash.update(rawBytes) });
+        if (sourceTimings) sourceTimings.files.push({
+          kind: identity === "public-reference-decisions:current" ? "reference" : "other",
+          ...fileTiming, bytes: payload.bytes, elapsedMs: Date.now() - started,
+        });
+        hash.update("\n");
+        continue;
+      }
+      hash.update(row.payload || row.payload_json || row.value || "");
+      hash.update("\n");
+      if (batch.length && bytes + rowBytes > batchBytes) await flush();
+      batch.push(row);
+      bytes += rowBytes;
+      if (batch.length >= batchRows || bytes >= batchBytes) await flush();
+    }
+    await flush();
+  } finally {
+    await drain();
   }
-  await flush();
   return {
     written,
     activeIds,
@@ -1670,6 +1724,7 @@ const syncPostgresProjectionFromSource = async (source, options = {}) => {
         || stableStringify(publicationFromMeta(meta)) !== requestIdentity)
         throw new Error("staged projection request changed");
     };
+    let sourceTimings = null;
     let stagedMs = null;
     if (mode === "incremental" && source.kind === "native-generation" && source.stageImmutableRows) {
       // This hint can only skip optional file work. The authoritative check,
@@ -1758,7 +1813,12 @@ const syncPostgresProjectionFromSource = async (source, options = {}) => {
         // The current public-reference archive can change through retention
         // or a binding correction while all recordedAt clocks remain old.
         // Project the document and its PK lookup shards outside that window.
+        const sourceStart = Date.now();
+        if (mode === "incremental" && source.kind === "native-generation") {
+          sourceTimings = { indexBatches: 0, indexElapsedMs: 0, indexWaitMs: 0, otherMs: 0, files: [] };
+        }
         const sourceRows = await streamIteratorInsert({
+          sourceTimings,
           client,
           table: "source_snapshots",
           columns: ["id", "source", "captured_at", "payload"],
@@ -1767,6 +1827,7 @@ const syncPostgresProjectionFromSource = async (source, options = {}) => {
           jsonColumns: ["payload"],
           conflict: snapshotUpsertConflict("source_snapshots"),
         });
+        const pruneStart = Date.now();
         rowCounts.source_snapshots = sourceRows.written;
         tableHashes.source_snapshots = sourceRows.hash;
         await pruneWithActiveIds(
@@ -1774,6 +1835,13 @@ const syncPostgresProjectionFromSource = async (source, options = {}) => {
           "source_snapshots",
           await source.activeIds("source_snapshots"),
         );
+        if (sourceTimings) {
+          sourceTimings.pruneMs = Date.now() - pruneStart;
+          // Foreground time includes iterator, mapping and the exact table
+          // hash. Overlapping query elapsed time is deliberately not added.
+          sourceTimings.inputMs = pruneStart - sourceStart - sourceTimings.indexWaitMs
+            - sourceTimings.otherMs - sourceTimings.files.reduce((sum, file) => sum + file.elapsedMs, 0);
+        }
 
         const oddsRows = await streamIteratorInsert({
           client,
@@ -1870,6 +1938,7 @@ const syncPostgresProjectionFromSource = async (source, options = {}) => {
         durationMs,
         JSON.stringify({
           sourceKind: source.kind,
+          ...(sourceTimings ? { sourceTimings } : {}),
           ...(stagedMs === null ? {} : { immutableStageMs: stagedMs, lockToReceiptMs: Math.max(0, Date.now() - lockedAt) }),
           sqliteBytes: source.kind === "sqlite" ? source.bytes : 0,
           exportedAt: meta.exported_at?.value || null,
