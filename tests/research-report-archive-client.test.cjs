@@ -99,7 +99,8 @@ function mount({ trusted = new Map(), markers = new Map(), rows = new Map(), rol
       value = { ok: true, ...await service.execute(raw) };
     }
     const output = await respond(url, value, calls.length);
-    return output instanceof Response ? output : Response.json(output);
+    if (output instanceof Response) return output;
+    return Object.defineProperty(Response.json(output), 'url', { value: 'https://football.example' + url });
   } });
   function render() { index = 0; tree = exports.ResearchReportArchive({ userId: 'u' }); }
   const find = predicate => flatten(tree).find(predicate);
@@ -239,6 +240,27 @@ function failedArchive(trusted, day = '2026-10-14', failure = '55P03') {
 function revise(e, fields) {
   return { ...e, request: JSON.stringify({ ...JSON.parse(e.request), ...fields }) };
 }
+test('reject ambiguous HTTP 200 session and pre-read bodies before writing either report action', async () => {
+  for (const retrying of [true, false]) {
+    for (const [stage, patch] of [[1, { duplicate: 'ok' }], [2, { duplicate: 'state' }], [2, { duplicate: 'key' }],
+      [2, { url: 'https://another.example/api/operator/research/report-read' }],
+      [2, { url: 'https://football.example/api/operator/research/report' }], [2, { redirected: true }], [2, { type: 'text/html' }]]) {
+      const trusted = new Map(), e = retrying ? failedArchive(trusted) : entry();
+      const ui = mount({ trusted, respond(url, value, n) {
+        if (n !== stage) return value;
+        const body = JSON.stringify(value);
+        const text = patch.duplicate ? '{"' + patch.duplicate + '":"report-archived",' + body.slice(1) : body;
+        return Object.defineProperties(new Response(text, { headers: { 'Content-Type': patch.type ?? 'application/json' } }),
+          { url: { value: patch.url ?? 'https://football.example' + url }, redirected: { value: !!patch.redirected } });
+      } });
+      await ui.preview(JSON.stringify({ entries: [e] }));
+      if (retrying) { ui.confirm(); await ui.recover(); } else await ui.submit();
+      assert.deepEqual(ui.posts(), stage === 1 ? [] : [e.readRequest]);
+      assert.equal(ui.markers.size, 0); assert.equal(ui.rows.size, 0);
+    }
+  }
+});
+
 test('manual retry is single, preserves original marker and verifies independently', async () => {
   const trusted = new Map(), e = failedArchive(trusted), r = JSON.parse(e.request);
   const key = store.reportKey(JSON.parse(e.readRequest).businessDate, store.KINDS[0]);
@@ -252,10 +274,11 @@ test('manual retry is single, preserves original marker and verifies independent
   assert.deepEqual(ui.posts(), [e.readRequest, e.request, e.readRequest]);
   assert.equal(markers.get('archive-attempt:' + key), 'read-only');
   assert.equal(ui.markers.size, 2); assert.equal(ui.rows.size, 1);
-  assert.match(ui.text(), /恢复后已独立核对原件/);
+  assert.match(ui.text(), /本次新增，恢复后已独立核对原件/);
   const already = mount({ rows: ui.rows, trusted });
   await already.preview(data); already.confirm(); await already.recover();
   assert.deepEqual(already.posts(), [e.readRequest]);
+  assert.match(already.text(), /原已存在，本次未提交/); assert.doesNotMatch(already.text(), /本次新增/);
   const batch = mount({ trusted });
   await batch.preview(JSON.stringify({ entries: [e, failedArchive(trusted, '2026-10-15')] }));
   assert.equal(batch.button(recoverButton), undefined);
@@ -323,7 +346,9 @@ test('server-observed existing row and exact historical receipt both require a f
       return reply;
     } });
     await ui.preview(JSON.stringify({ entries: [e] })); ui.confirm(); await ui.recover();
-    assert.deepEqual(ui.posts(), [e.readRequest, e.request, e.readRequest]); assert.match(ui.text(), /恢复后已独立核对原件/);
+    assert.deepEqual(ui.posts(), [e.readRequest, e.request, e.readRequest]);
+    assert.match(ui.text(), mode === 'receipt' ? /历史回执，已独立核对原件/ : /原已存在，已独立核对原件/);
+    assert.doesNotMatch(ui.text(), /本次新增/);
   }
 });
 

@@ -207,7 +207,9 @@ function verifyReport(result: JsonObject, report: Report, write: boolean) {
     && typeof result.receivedAt === 'string' && timestamp(result.receivedAt) >= timestamp(report.generatedAt) && timestamp(result.receivedAt) <= Date.now()
     && result.readbackVerified === true && result.verificationScope === 'archive-byte-integrity-only'
     && result.published === false && result.recommendationEligibilityVerified === false, '原文或归档回执不符。');
-  return result.receivedAt;
+  const outcome = result.replayedReceipt === true ? 'replayed'
+    : result.inserted === true ? 'inserted' : 'existing';
+  return { receivedAt: result.receivedAt, outcome };
 }
 
 function writePath(report: Report) {
@@ -227,11 +229,12 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
       headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json', 'x-csrf-token': csrf }),
         ...(attempt && { 'x-archive-attempt': attempt.id }) }, body });
     check(response.status !== 429, '已达到研究接口共享限额，稍后请单独读回核对。');
+    check(response.redirected === false && response.url === location.origin + path
+      && /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get('Content-Type') ?? ''),
+    '响应来源、路径或类型不符。');
     if (response.status === 409 && attempt && path === writePath(attempt.report) && body === attempt.report.request) {
       // Only this exact pre-broker refusal may release this operation's own marker.
       const refused = '无法确认本次请求是否受理。';
-      check(response.redirected === false && response.url === location.origin + path
-        && /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get('Content-Type') ?? ''), refused);
       const raw = await response.arrayBuffer();
       check(raw.byteLength <= 4096, refused);
       const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
@@ -253,12 +256,16 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
       check(localStorage.getItem(key) === null, refused);
       throw new ReportNotAdmitted('数据库繁忙，本次归档未受理。请稍后单独核对该报告并重新手动确认。');
     }
-    check(response.status === 200 && !response.redirected, '服务器未确认操作。');
+    check(response.status === 200, '服务器未确认操作。');
     const bytes = await response.arrayBuffer();
     signal.throwIfAborted();
     check(bytes.byteLength <= (body ? 4 * 1024 * 1024 : 16384), '回执超出上限。');
-    const value: unknown = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    // Both authenticated endpoints emit JSON.stringify. Match the exact bytes
+    // before trusting any state, including a negative pre-read.
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    const value: unknown = JSON.parse(text);
     record(value);
+    check(text === JSON.stringify(value), '响应格式异常或字段重复。');
     return value;
   }
   async function post(report: Report, attempt?: ArchiveAttempt) {
@@ -286,7 +293,7 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
     progress(report.key, '正在独立读回…');
     const observed = await post(report);
     if (observed) {
-      progress(report.key, '原件已核对，归档时间 ' + observed);
+      progress(report.key, '原件已核对，原已存在，本次未提交。归档时间 ' + observed.receivedAt);
     } else if (!archive) {
       progress(report.key, '当前未查到，不代表此前提交失败。');
     } else {
@@ -298,8 +305,11 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
         attempt.lock = lock;
         return post(report, attempt);
       }).finally(() => { attempt.lock = null; });
-      check(received && await post(report) === received, '独立读回与归档回执不符。');
-      progress(report.key, (report.recovery ? '恢复后已独立核对原件，归档时间 ' : '归档及读回已核对，归档时间 ') + received);
+      check(received && (await post(report))?.receivedAt === received.receivedAt, '独立读回与归档回执不符。');
+      const status = received.outcome === 'replayed' ? '历史回执，已独立核对原件'
+        : received.outcome === 'existing' ? '原已存在，已独立核对原件'
+        : report.recovery ? '本次新增，恢复后已独立核对原件' : '本次新增，归档及读回已核对';
+      progress(report.key, status + '，归档时间 ' + received.receivedAt);
     }
   }
 }
