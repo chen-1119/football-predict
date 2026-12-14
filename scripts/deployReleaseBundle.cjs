@@ -210,6 +210,13 @@ const extractSection = (text, name, nextName = null) => {
   return String(text || "").slice(bodyStart, end >= 0 ? end : undefined).trim();
 };
 
+// The pinned ssh command feeds /bin/bash -se via stdin. Bash's builtin writes
+// the verified probe directly to the locked Node process, never to exec argv.
+const boundedRepairProbe = source => {
+  if (typeof source !== 'string' || !source.trim() || source.includes('\0')
+    || Buffer.byteLength(source, 'utf8') > 512 * 1024) throw new Error('invalid or oversized signed worker probe');
+  return source;
+};
 const buildRemotePreflightCommand = (expectedRecoveryHelperSha256, rotationContractReady, workerCodeRepairProbe = null) => [
   "set -euo pipefail",
   `test -x ${shellQuote(remoteEntrypoint)} || { echo "release-entrypoint-missing"; exit 20; }`,
@@ -225,7 +232,9 @@ const buildRemotePreflightCommand = (expectedRecoveryHelperSha256, rotationContr
   "case \"$entrypoint_check\" in *\"appPresent=1\"*) ;; *) echo \"app-dir-missing\"; exit 22 ;; esac",
   "test ! -e /var/lib/football-release/reference-repairs/current && test ! -L /var/lib/football-release/reference-repairs/current || { echo 'release-reference-repair-recovery-pending'; exit 28; }",
   "systemctl is-active football-predict >/dev/null || { echo \"service-inactive\"; exit 23; }",
-  `sudo -n /usr/bin/flock -s -w 2 /run/lock/football-release.lock /opt/node-v22.22.1/bin/node -e ${workerCodeRepairProbe ? shellQuote(workerCodeRepairProbe) : shellQuote(buildReadOnlyWorkerProbe())} || { echo "release-worker-preflight-rejected"; exit 27; }`,
+  workerCodeRepairProbe === null
+    ? `sudo -n /usr/bin/flock -s -w 2 /run/lock/football-release.lock /opt/node-v22.22.1/bin/node -e ${shellQuote(buildReadOnlyWorkerProbe())} || { echo "release-worker-preflight-rejected"; exit 27; }`
+    : `builtin printf '%s' ${shellQuote(workerCodeRepairProbe)} | sudo -n /usr/bin/flock -s -w 2 /run/lock/football-release.lock /opt/node-v22.22.1/bin/node - || { echo "release-worker-preflight-rejected"; exit 27; }`,
   `if test "$recovery_helper_sha" = ${shellQuote(expectedRecoveryHelperSha256)}; then echo "recoveryHelperRotationRequired=0"; elif test ${shellQuote(rotationContractReady ? "1" : "0")} = "1"; then echo "recoveryHelperRotationRequired=1"; else echo "release-recovery-helper-mismatch"; exit 26; fi`,
   `echo "recoveryHelperRotationContractReady=${rotationContractReady ? "1" : "0"}"`,
   "echo preflight-ok"
@@ -534,7 +543,7 @@ if(bundleInspection.entries.some(entry=>entry.replace(/^\.\//,'')===manualOffici
   try{
     const manual=require('./manualOfficialReleaseRecovery.cjs'),auth=manual.candidateAuthorization(rootDir,JSON.parse(authorization.content.toString('utf8')));
     for(const row of auth.files){const file=inspectBundleEntryBytes(bundlePath,row.path);if(!file.ok||file.sha256!==row.afterSha256)throw Error('signed manual target differs');}
-    workerCodeRepairProbe=manual.buildProbe(auth);
+    workerCodeRepairProbe=boundedRepairProbe(manual.buildProbe(auth));
   }catch(error){fail('signed manual preparation authorization rejected',{reason:error.message});}
 }
 if (bundleInspection.entries.some(entry => entry.replace(/^\.\//, '') === workerCodeRepairEntry)) {
@@ -586,6 +595,22 @@ if (bundleInspection.entries.some(entry => entry.replace(/^\.\//, '') === worker
         }
       }
     }
+    if (parsedAuthorization.version === 'worker-code-repair-v15') {
+      const repairPolicy = require('./releaseWorkerCodeRepair.cjs');
+      if (!Array.isArray(parsedAuthorization.addedSources)
+        || JSON.stringify(parsedAuthorization.addedSources.map(row => row.path)) !== JSON.stringify(repairPolicy.R946_REPAIR_ADDED)
+        || !Array.isArray(parsedAuthorization.unchangedSources)
+        || JSON.stringify(parsedAuthorization.unchangedSources.map(row => row.path)) !== JSON.stringify(repairPolicy.R946_REPAIR_UNCHANGED)) {
+        throw new Error('signed r946 repair source inventory differs');
+      }
+      for (const row of [...parsedAuthorization.addedSources, ...parsedAuthorization.unchangedSources]) {
+        const bundled = inspectBundleEntryBytes(bundlePath, row.path);
+        const localHash = crypto.createHash('sha256').update(fs.readFileSync(path.join(rootDir, row.path))).digest('hex');
+        if (!bundled.ok || bundled.sha256 !== localHash || row.sha256 !== localHash) {
+          throw new Error(`signed r946 repair source differs: ${row.path}`);
+        }
+      }
+    }
     if (parsedAuthorization.version === 'worker-code-repair-v14') {
       const repairPolicy = require('./releaseWorkerCodeRepair.cjs');
       if (!Array.isArray(parsedAuthorization.addedSources)
@@ -624,7 +649,7 @@ if (bundleInspection.entries.some(entry => entry.replace(/^\.\//, '') === worker
       const file=inspectBundleEntryBytes(bundlePath,row.path);
       if (!file.ok || file.sha256 !== row.afterSha256) throw new Error('signed repair target differs');
     }
-    workerCodeRepairProbe = repair.buildWorkerCodeRepairProbe(auth);
+    workerCodeRepairProbe = boundedRepairProbe(repair.buildWorkerCodeRepairProbe(auth));
   } catch (error) { fail('signed worker code repair authorization rejected',{reason:error.message}); }
 }
 const remotePreflightCommand = buildRemotePreflightCommand(
