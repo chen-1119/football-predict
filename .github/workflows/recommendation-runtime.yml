@@ -142,6 +142,12 @@ on:
       - 'scripts/*Prematch*.cjs'
       - 'scripts/*Football*.cjs'
       - 'scripts/syncData.cjs'
+      - 'scripts/verifyPredictionFeatureAsOf.cjs'
+      - 'scripts/verifyPromotionEvidenceAudit.cjs'
+      - 'scripts/promotionEvidenceAudit.cjs'
+      - 'src/components/ResearchEvidenceArchive.tsx'
+      - 'tests/research-report-archive-client.test.cjs'
+      - 'tests/model-settlement-publication.test.cjs'
       - 'scripts/walkForwardValidation.cjs'
       - 'scripts/runModelBacktest.cjs'
       - 'scripts/candidateProspectiveLedger.cjs'
@@ -367,6 +373,11 @@ jobs:
           node-version: '22.22.1'
           cache: npm
       - run: npm ci --ignore-scripts
+      - name: Report archive, quote cutoff and promotion evidence contracts
+        run: |
+          node --test tests/research-report-archive-client.test.cjs tests/model-settlement-publication.test.cjs
+          node scripts/verifyPredictionFeatureAsOf.cjs
+          node scripts/verifyPromotionEvidenceAudit.cjs
       - name: Normal code serving and signed repair boundaries
         run: node --test tests/release-model-evaluation-input.test.cjs tests/normal-code-serving.test.cjs tests/code-data-release.test.cjs tests/staged-code-release.test.cjs tests/committed-generation-recovery-continuation.test.cjs
       - name: Authenticated immutable research archive reads

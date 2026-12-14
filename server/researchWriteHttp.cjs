@@ -59,9 +59,10 @@ function createResearchWriteHandler({ accounts, submit, archivePool, bodyTimeout
       const raw = await readResearchRequestBody(req, { timeoutMs: bodyTimeoutMs });
       const request = decodeRequest(raw);
       if (request.action !== action) return send(res, 400, { ok: false, error: 'RESEARCH_REQUEST_ACTION_MISMATCH' });
-      // Only original report writes. Never change an independent read, a
-      // publication, an existing retry journal, or a broker's terminal outcome.
-      const busy = action === 'archive' && !(await canStartReportArchive(archivePool));
+      // Probe both report writes before spending either single-use journal.
+      // The broker still validates the failure receipt and checks for a prior write.
+      const busy = (action === 'archive' || action === 'archive-retry')
+        && !(await canStartReportArchive(archivePool));
       // Recheck the live session, role, Origin and session-bound CSRF after
       // reading a body; no client field can supply an actor or credentials.
       const current = await accounts.authorizeMutation(req, { role: ['operator', 'admin'] });
@@ -71,9 +72,10 @@ function createResearchWriteHandler({ accounts, submit, archivePool, bodyTimeout
         if (typeof attempt !== 'string' || !/^[0-9a-f]{32}$/.test(attempt)) {
           return send(res, 503, { ok: false, error: 'RESEARCH_ADMISSION_BUSY' });
         }
-        const report = JSON.parse(request.json);
+        const retry = action === 'archive-retry';
+        const report = JSON.parse(retry ? JSON.parse(request.originalRequestJson).json : request.json);
         return send(res, 409, {
-          ok: false, error: 'REPORT_ARCHIVE_NOT_ADMITTED_BUSY', admitted: false, submitted: false,
+          ok: false, error: retry ? 'REPORT_RETRY_NOT_ADMITTED_BUSY' : 'REPORT_ARCHIVE_NOT_ADMITTED_BUSY', admitted: false, submitted: false,
           key: reportKey(report.businessDate, report.reportKind), attempt,
           requestSha256: createHash('sha256').update(raw).digest('hex'),
         });

@@ -32,7 +32,7 @@ const shared = {
 };
 const { predictionRowsFromMatches, createCalibrationCollector } = declarations('syncData.cjs', [
   'normText', 'analysisMatchIdentity', 'analysisMatchQuality', 'dedupeAnalysisMatches',
-  'isTrustedFinishedForSettlement', 'isReferencePrediction', 'isFormalMainPredictionForMetrics',
+  'isTrustedFinishedForSettlement', 'isReferencePrediction', 'formalPublicationForMetrics', 'isFormalMainPredictionForMetrics',
   'predictionGameplayMarket', 'predictionOddsBucket', 'createCalibrationCollector', 'predictionRowsFromMatches',
 ], { ...shared, isTrustedOfficialFinal, predictionProfileKey: () => 'other', matchReviewDate: () => '2026-07-12' });
 const { predictionRows } = declarations('optimizePredictionStrategy.cjs', [

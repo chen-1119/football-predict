@@ -48,6 +48,8 @@ const canonicalEventVersion = (value) => {
 };
 
 const integerScore = (value) => {
+  // Empty provider fields, booleans and arrays must never be scored as a draw.
+  if (typeof value !== "number" && !(typeof value === "string" && /^\d+$/.test(value.trim()))) return null;
   const number = Number(value);
   return Number.isSafeInteger(number) && number >= 0 ? number : null;
 };
@@ -74,6 +76,29 @@ const identitiesMatch = (match, snapshot) => {
   return (matchIdComparable && left.matchId === right.matchId)
     || (sourceIdComparable && left.sourceMatchId === right.sourceMatchId);
 };
+
+// Index positions, not values. A row may match either ID or both, while
+// distinct rows at the same time must still enter the tie/conflict check.
+function snapshotLookup(rows) {
+  const byMatch = new Map();
+  const bySource = new Map();
+  function add(index, key, i) {
+    if (!key) return;
+    if (!index.has(key)) index.set(key, []);
+    index.get(key).push(i);
+  }
+  rows.forEach((row, i) => {
+    const ids = identityFor(row);
+    add(byMatch, ids.matchId, i);
+    add(bySource, ids.sourceMatchId, i);
+  });
+  return (match) => {
+    const ids = identityFor(match);
+    const positions = new Set((byMatch.get(ids.matchId) || []).concat(bySource.get(ids.sourceMatchId) || []));
+    return Array.from(positions).sort((a, b) => a - b)
+      .map((i) => rows[i]).filter((row) => identitiesMatch(match, row));
+  };
+}
 
 const isReviewSnapshot = (snapshot) => (
   String(snapshot?.phase || "").toLowerCase() === "review"
@@ -293,8 +318,9 @@ function buildPromotionEvidenceAudit({
   const records = [];
   let matchedFinishedMatches = 0;
 
+  const findSnapshots = snapshotLookup(snapshotRows);
   for (const match of finishedMatches) {
-    const matching = snapshotRows.filter((snapshot) => identitiesMatch(match, snapshot));
+    const matching = findSnapshots(match);
     selection.identityCandidateRows += matching.length;
     const eligible = [];
     for (const snapshot of matching) {
@@ -314,7 +340,7 @@ function buildPromotionEvidenceAudit({
     }
     if (!eligible.length) continue;
     matchedFinishedMatches += 1;
-    const latestCapturedMs = Math.max(...eligible.map((entry) => entry.times.capturedMs));
+    const latestCapturedMs = eligible.reduce((max, entry) => Math.max(max, entry.times.capturedMs), -Infinity);
     const selected = eligible.filter((entry) => entry.times.capturedMs === latestCapturedMs);
     selection.selectedLatestRows += selected.length;
     if (selected.length > 1) selection.latestTieGroups += 1;
