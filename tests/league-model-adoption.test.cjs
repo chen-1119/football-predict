@@ -68,14 +68,14 @@ test('missing ACK cannot become visible and cutoff prevents first write',async()
  const r=maker.make(f);db.setNow(Date.parse(r.forecast.cutoffAt));await assert.rejects(runtime.append(db.pool,r,f),/COMMIT_DEADLINE/);
  assert.equal((await runtime.projection(db.client,f.match.businessDate,db.rows().values().next().value.updated_at,f.trustRegistry)).records.length,0);
 });
-test('browser projection verifies binding, hides old-day references and renders one HAD direction',async()=>{
- const f=fixture('nl.1'),db=poolAt(signed.NOW-1000);await reg.install(f.packet,{pool:db.pool,expectedSha256:null});
- db.setNow(signed.NOW+1000);await runtime.append(db.pool,maker.make(f),f);
- const raw=await runtime.projection(db.client,f.match.businessDate,signed.stamp(signed.NOW+2000),f.trustRegistry);
  const fs=require('node:fs'),vm=require('node:vm'),ts=require('typescript'),path=require('node:path');
  function compile(file){const module={exports:{}},native=require('node:module').createRequire(path.resolve(file));
   vm.runInNewContext(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX}}).outputText,
    {module,exports:module.exports,Date,require:(id)=>{if(id.startsWith('.')){const base=path.resolve(path.dirname(file),id);for(const ext of ['.tsx','.ts'])if(fs.existsSync(base+ext))return compile(base+ext);}return native(id);}});return module.exports;}
+test('browser projection verifies binding, hides old-day references and renders one HAD direction',async()=>{
+ const f=fixture('nl.1'),db=poolAt(signed.NOW-1000);await reg.install(f.packet,{pool:db.pool,expectedSha256:null});
+ db.setNow(signed.NOW+1000);await runtime.append(db.pool,maker.make(f),f);
+ const raw=await runtime.projection(db.client,f.match.businessDate,signed.stamp(signed.NOW+2000),f.trustRegistry);
  const view=compile('src/services/recommendationCenterView.ts');
  const parsed=view.parseLeagueBaseline(raw,raw.businessDate,raw.updatedAt);assert.equal(parsed.records[0].modelHash,f.packet.contentHash);
  assert.equal(Object.hasOwn(raw.records[0],'league'),false);assert.equal(parsed.records[0].formalEligible,false);
@@ -195,14 +195,11 @@ test('ACK retried after a conflict checks the original cutoff again after a lock
  await assert.rejects(runtime.append(db.pool,record,f),{code:'LEAGUE_MODEL_COMMIT_DEADLINE'});
  assert.equal(writes,2);assert(db.rows().has(record.id));assert(!db.rows().has(ack));
 });
-test('trained cycle distinguishes verified existing references from missing ACKs without new publication',async()=>{
- const f=fixture(),db=poolAt(signed.NOW-1000);
- await reg.install(f.packet,{pool:db.pool,expectedSha256:null});db.setNow(signed.NOW+1000);
- const record=maker.make(f);await runtime.append(db.pool,record,f);
+function fixtureRunner(f,db,current=[f.match]){
  const file=require.resolve('../scripts/recommendationPlatform/leagueBaselineRuntime.cjs');
  const native=require('node:module').createRequire(file),mod={exports:{}};
  const deps={
-  './repository.cjs':{Repository:class{async currentInputs(){return {current:[f.match]};}}},
+  './repository.cjs':{Repository:class{async currentInputs(){return {current};}}},
   './liveOfficialHandicap.cjs':{readLiveOfficialSnapshot:()=>f.snapshot},
  };
  class FixtureDate extends Date {
@@ -212,7 +209,13 @@ test('trained cycle distinguishes verified existing references from missing ACKs
  require('node:vm').runInNewContext(require('node:fs').readFileSync(file,'utf8'),{
   module:mod,require:id=>deps[id]||native(id),structuredClone,Date:FixtureDate,
  });
- const run=()=>mod.exports.run({pool:db.pool,trustRegistry:f.trustRegistry});
+ return ()=>mod.exports.run({pool:db.pool,trustRegistry:f.trustRegistry});
+}
+test('trained cycle distinguishes verified existing references from missing ACKs without new publication',async()=>{
+ const f=fixture(),db=poolAt(signed.NOW-1000);
+ await reg.install(f.packet,{pool:db.pool,expectedSha256:null});db.setNow(signed.NOW+1000);
+ const record=maker.make(f);await runtime.append(db.pool,record,f);
+ const run=fixtureRunner(f,db);
  const writes=()=>db.log.filter(s=>s.startsWith('INSERT')).length,before=writes(),old=await run();
  assert.equal(old.status,'reference-recorded');assert.equal(old.existingAcknowledged,1);
  assert.equal(old.created,0);assert.equal(old.acknowledged,0);assert.equal(old.blocked,0);
@@ -221,5 +224,42 @@ test('trained cycle distinguishes verified existing references from missing ACKs
  assert.equal(missing.status,'blocked');assert.equal(missing.existingUnacknowledged,1);
  assert.equal(missing.blocked,1);assert.equal(missing.acknowledged,0);
  assert.ok(missing.reasons.includes('LEAGUE_MODEL_ACK_MISSING'));assert.equal(writes(),before);
+});
+test('same-day league checks explain blocked matches without creating picks or exposing stale reasons',async()=>{
+ const f=fixture(),db=poolAt(signed.NOW-1000);
+ await reg.install(f.packet,{pool:db.pool,expectedSha256:null});db.setNow(signed.NOW+1000);
+ const rows=[1,2,3,4,5,6].map(n=>({...signed.source(n),leagueId:n<=2?f.match.leagueId:'other',saleStatus:'CLOSED'}));
+ const before=db.log.filter(sql=>sql.startsWith('INSERT')).length;
+ const report=await fixtureRunner(f,db,[...rows,rows[1],{...rows[0],sourceMatchId:'7',businessDate:'2026-09-16'}])();
+ assert.equal(report.status,'blocked');assert.equal(report.blocked,2);assert.equal(report.modelChecks.checks.length,6);
+ assert.equal(report.created,0);assert.equal(report.formalEligible,false);
+ assert.equal(db.log.filter(sql=>sql.startsWith('INSERT')).length,before);
+ const {memoryPorts,validators}=require('./recommendationFixture.cjs'),ports=memoryPorts();
+ ports.trainedOnly=true;ports.current=rows;
+ const at=signed.stamp(signed.NOW);
+ ports.state.lanes.publish={...report,modelStatus:report.status,status:'ok',strategy:'league-trained-baseline-v1',lastAttemptAt:at,lastSuccessAt:at};
+ const runtime=require('../scripts/recommendationPlatform/runtime.cjs').createRuntime(ports,{validators});
+ assert.equal((await runtime.view()).ok,true);
+ const center=ports.state.view;
+ center.leagueBaseline={version:'league-baseline-directions-v1',businessDate:f.match.businessDate,updatedAt:center.updatedAt,records:[],blocked:0,formalEligible:false};
+ const view=compile('src/services/recommendationCenterView.ts');
+ const panel=compile('src/components/recommendations/LeagueBaselineDirections.tsx').LeagueBaselineDirections;
+ const parse=c=>view.parseRecommendationCenter({recommendationCenter:c}).leagueBaseline;
+ const render=(now,failed=false,language='zh')=>require('react-dom/server').renderToStaticMarkup(
+  require('react').createElement(panel,{data:parse(center),language,now,failed}));
+ assert.match(render(signed.NOW),/未匹配联赛模型 4 场/);
+ assert.match(render(signed.NOW),/未开放或已锁定 2 场/);
+ assert.match(render(signed.NOW,false,'en'),/No matching league model \(4\)/);
+ for(const instant of [signed.NOW-1,signed.NOW+600000,signed.NOW+86400000])assert.doesNotMatch(render(instant),/未匹配联赛模型/);
+ assert.doesNotMatch(render(signed.NOW,true),/未匹配联赛模型/);
+ for(const change of [
+  lane=>{delete lane.modelChecks;},lane=>{lane.status='error';},lane=>{lane.blocked=3;},
+  lane=>{lane.modelChecks.businessDate='2026-09-16';},lane=>{lane.modelChecks.checkedAt=signed.stamp(signed.NOW+1);},
+  lane=>{lane.modelChecks.checks[0].outcome='unknown';},lane=>{lane.modelChecks.checks[0].sourceMatchId='8';},
+  lane=>{lane.modelChecks.checks[0].sourceMatchId='2';},lane=>{lane.modelChecks.checks.pop();},
+ ]){
+  const copy=structuredClone(center);change(copy.lanes.publish);
+  assert.equal(parse(copy).checkSummary,undefined);
+ }
 });
 module.exports={fixture,poolAt};

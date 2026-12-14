@@ -5,6 +5,64 @@ const signedFixture=require('./fixtures/reviewed-official-event.cjs');
 const {project}=require('../server/officialScheduleRead.cjs');
 const {resolvePublicScheduleIdentity}=require('../server/publicProduct.cjs');
 const {readPublicOverview}=require('../server/publicProduct.cjs');
+const {createPublicOverviewReader}=require('../server/publicProduct.cjs');
+const identity={mode:'active-generation',manifestHash:'a'.repeat(64),generationId:'g-'+'a'.repeat(64),
+ sourceCycleId:'cycle-a',committedAt:'2026-12-14T01:56:00Z'};
+
+test('recommendation snapshot only signals a handoff on a complete mismatched generation',async()=>{
+ const {readPostgresRecommendationCenter}=require('../server/postgresProjectionStore.cjs');
+ const {isReviewTransition}=require('../server/publicProduct.cjs');
+ const old=process.env.FOOTBALL_STORAGE_MODE;
+ try{
+  process.env.FOOTBALL_STORAGE_MODE='postgres-only';
+  const metadata={data_publication_mode:identity.mode,data_generation_id:identity.generationId,
+   manifest_hash:identity.manifestHash,data_generation_source_cycle_id:identity.sourceCycleId,committed_at:identity.committedAt};
+  const check=async (fail,expected)=>{
+   const pool={connect:async()=>({release(){},async query(q){
+    if(!q.includes('projection_meta'))return {rows:[]};
+    if(fail)throw Error('postgres-generation-mismatch');
+    return {rows:Object.entries(metadata).map(([key,value])=>({key,value}))};
+   }})};
+   await assert.rejects(readPostgresRecommendationCenter(pool,{publicationIdentity:{...identity,sourceCycleId:'cycle-b'}}),e=>{
+    assert.equal(isReviewTransition(e),expected);assert.equal(e.statusCode,503);
+    assert(!JSON.stringify(e).includes(identity.generationId));return true;
+   });
+  };
+  await check(false,true);await check(true,false);
+  delete metadata.manifest_hash;await check(false,false);
+ }finally{if(old===undefined)delete process.env.FOOTBALL_STORAGE_MODE;else process.env.FOOTBALL_STORAGE_MODE=old;}
+});
+
+test('only a confirmed PostgreSQL handoff retains public totals, without extending their lifetime',async()=>{
+ let now=Date.parse('2026-12-14T02:01:00Z'),mode='ok',calls=0;
+ const row={publishedRecords:1,distinctEvents:1,won:1,lost:0,settled:1,hitRate:1,pending:0,unknown:0,void:0,disputed:0};
+ const coverage={version:'published-review-coverage-v1',asOf:new Date(now).toISOString(),complete:true,
+  rejected:[],identityConflicts:[],selectionConflicts:[],overall:{selectedTrackRecords:3},tracks:{manual:row,trained:row,legacy:row}};
+ const read=()=>readPublicOverview({clock:()=>now,readOfficial:()=>{throw Error('test');},
+  readNative:()=>({rows:[{id:mode}]}),readCenter:()=>{
+   calls++;
+   if(mode==='ok')return {publishedCoverage:coverage,resultAsOf:coverage.asOf};
+   if(mode==='zero')return {review:{statistics:{single:{won:0,settled:0}}}};
+   throw Object.assign(Error('private'),{code:'POSTGRES_REQUIRED_READ_UNAVAILABLE',mismatchedPublication:mode==='switch'?identity:null});
+  }});
+ const get=createPublicOverviewReader(read,()=>now);
+ const [first,concurrent]=await Promise.all([get(),get()]);
+ assert.equal(calls,1);assert.equal(first,concurrent);assert.equal(first.reviewStatus,'ready');
+ assert.equal(first.review.tracks.manual.won,1);
+ mode='switch';now+=11000;
+ const held=await get();
+ assert.equal(held.reviewStatus,'retained');assert.equal(held.matches[0].id,'switch');
+ assert.deepEqual(held.review,{tracks:first.review.tracks,updatedAt:null,summary:null,example:null});
+ assert(!JSON.stringify(held).includes('private'));
+ now+=108999;assert.equal((await get()).reviewStatus,'retained');
+ now++;assert.equal((await get()).reviewStatus,'transition');assert.equal((await get()).review.tracks,null);
+ now+=1500;mode='ok';assert.equal((await get()).reviewStatus,'ready');
+ now+=10000;mode='other';assert.equal((await get()).reviewStatus,'unavailable');assert.equal((await get()).review.tracks,null);
+ now+=1500;mode='switch';assert.equal((await get()).reviewStatus,'transition');
+ now+=1500;mode='zero';assert.equal((await get()).review.summary.settled,0);
+ now=Date.parse('2026-12-14T15:59:59Z');mode='ok';await get();mode='switch';now+=1000;
+ assert.equal((await get()).reviewStatus,'transition');
+});
 
 test('public review returns validated totals per track and never exposes the ledger or partial coverage',()=>{
  const now=signedFixture.NOW,asOf=new Date(now).toISOString();

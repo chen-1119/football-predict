@@ -26,6 +26,7 @@ async function mount(role = 'admin') {
       if (id === '../context/AccountContext') return { useAccount: () => account };
       if (id === '../services/accountApi') return { accountRequest: async path => { requests.push({ path }); return { ok: true, rows }; } };
       if (id === '../components/ResearchEvidenceArchive') return { ResearchEvidenceArchive: 'research-evidence-archive' };
+      if (id === '../components/ManualPublicationPanel') return { ManualPublicationPanel: 'manual-publication' };
       if (id.endsWith('.css')) return {};
       throw Error(id);
     }
@@ -39,8 +40,13 @@ async function mount(role = 'admin') {
     async submit() { await find(node => node.type === 'form').props.onSubmit({ preventDefault() {} }); render(); } };
 }
 
+test('the operator publication panel is scoped to the active account', async () => {
+  const h = await mount('operator');
+  assert.equal(h.find(node => node.type === 'manual-publication').props.userId, h.account.user.id);
+});
 test('regular users cannot load the admin list or see a mutation form', async () => {
   const h = await mount('user'); assert.equal(h.requests.length, 0); assert.equal(h.find(node => node.type === 'form'), undefined);
+  assert.equal(h.find(node => node.type === 'manual-publication'), undefined);
   assert.match(h.text(), /仅供运营和管理员/);
 });
 

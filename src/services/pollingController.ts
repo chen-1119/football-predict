@@ -9,6 +9,7 @@ export interface PollingOptions<T> {
   onSettled?: () => void;
   isVisible?: () => boolean;
   intervalMs?: number;
+  nextIntervalMs?: (data: T) => number;
   timeoutMs?: number;
   maxRetryMs?: number;
   clock?: PollingClock;
@@ -38,9 +39,12 @@ export function createPollingController<T>(options: PollingOptions<T>) {
     const controller = new AbortController(); active = controller;
     timeout = clock.setTimeout(() => controller.abort(), timeoutMs);
     let terminal = false;
+    let nextInterval = intervalMs;
     try {
       const value = await options.request(controller.signal);
       if (!stopped && active === controller && !controller.signal.aborted) {
+        const requestedInterval = options.nextIntervalMs?.(value);
+        if (requestedInterval && Number.isFinite(requestedInterval) && requestedInterval > 0) nextInterval = requestedInterval;
         options.onData(value); failures = 0;
       } else if (!stopped && controller.signal.aborted) {
         throw new Error('Polling response exceeded its request deadline');
@@ -57,7 +61,7 @@ export function createPollingController<T>(options: PollingOptions<T>) {
       if (active === controller) active = undefined;
       if (!stopped) {
         options.onSettled?.();
-        if (!terminal) schedule(failures ? Math.min(maxRetryMs, intervalMs * 2 ** Math.min(failures - 1, 10)) : intervalMs);
+        if (!terminal) schedule(failures ? Math.min(maxRetryMs, intervalMs * 2 ** Math.min(failures - 1, 10)) : nextInterval);
       }
     }
   }

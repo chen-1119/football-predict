@@ -28,6 +28,26 @@ async function harness({data=overview(),failure=false,matchId,route={pathname:'/
 }
 const cards=t=>nodes(t,n=>n.type==='article'&&n.props.className==='public-fixture');
 
+test('known handoff marks old totals, retries quickly, then resumes normal visible polling',async()=>{
+ const data=overview(),one={published:1,settled:1,won:1,lost:0,pending:0,unknown:0,void:0,disputed:0,hitRate:1};
+ data.reviewStatus='retained';
+ data.review={updatedAt:null,summary:null,example:null,tracks:{asOf:data.sourceUpdatedAt,manual:one,trained:one,legacy:one}};
+ const u=await harness({data});
+ assert.match(words(u.render()),/上次核验/);assert.match(words(u.render()),/1 \/ 1/);
+ u.setResponder(async()=>({ok:true,json:async()=>({...overview(),reviewStatus:'ready'})}));
+ await u.advance(2999);assert.equal(u.fetches.length,1);
+ await u.advance(1);assert.equal(u.fetches.length,2);
+ assert.doesNotMatch(words(u.render()),/上次核验/);assert.match(words(u.render()),/8 \/ 20/);
+ await u.advance(29999);assert.equal(u.fetches.length,2);
+ await u.advance(1);assert.equal(u.fetches.length,3);u.unmount();
+});
+test('cold handoff never turns missing totals into an empty record or zero wins',async()=>{
+ const data={...overview(),reviewStatus:'transition',review:{updatedAt:null,summary:null,tracks:null,example:null}};
+ const u=await harness({data});
+ assert.match(words(u.render()),/数据切换中/);assert.doesNotMatch(words(u.render()),/已结算单场|命中 \/ 已结算|0\.0%/);
+ assert.ok(cards(u.render()).length);u.unmount();
+});
+
 test('today previews the first four kickoffs and searches all fixtures for the issue', async () => {
  const data = overview();
  data.matches = [6, 2, 3, 4, 5, 1].map(n => ({

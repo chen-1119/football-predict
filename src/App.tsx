@@ -1,4 +1,4 @@
-import { Component, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, Fragment, lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import {
   BrowserRouter,
   Navigate,
@@ -291,9 +291,14 @@ function ToolsHub({ openGlossary }: { openGlossary: () => void }) {
 }
 
 function RequireAccess({ children }: { children: ReactNode }) {
-  const { isAccessVerified } = useApp();
+  const { isAccessVerified, accessSession } = useApp();
   const account = useAccount();
   const location = useLocation();
+  // A direct account or code-session change can leave access active throughout.
+  // Remount private stores before rendering the next viewer, using only a local counter as the key.
+  const viewer = account.user?.id ?? accessSession;
+  const [boundary, setBoundary] = useState({ viewer, revision: 0 });
+  if (boundary.viewer !== viewer) setBoundary({ viewer, revision: boundary.revision + 1 });
 
   if (account.loading) return <LoadingPanel />;
   if (location.pathname.startsWith('/match/') && new URLSearchParams(location.search).has('date')) return <PublicBrowse />;
@@ -309,7 +314,7 @@ function RequireAccess({ children }: { children: ReactNode }) {
     return <Navigate to={account.user ? '/account' : `/auth?returnTo=${encodeURIComponent(location.pathname + location.search)}`} replace state={{ from: location }} />;
   }
 
-  return <>{children}</>;
+  return <Fragment key={boundary.revision}>{children}</Fragment>;
 }
 
 const cardKeys = ['data-decision-id', 'data-combo-id', 'data-follow-id',

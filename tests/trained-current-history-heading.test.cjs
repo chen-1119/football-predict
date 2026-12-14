@@ -21,7 +21,7 @@ function fixture(count = 4, modelDay = day) {
       sp: 2, originalSp: 2, scores: [[1, 0]], reason: 'Synthetic editorial layout fixture', limitations: ['synthetic-only'],
       analysisUrl: 'https://example.invalid/synthetic', quoteObservedAt: '2026-10-22T12:00:00Z', cutoffAt: '2026-10-22T18:00:00Z' })) } };
 }
-function renderCenter(data, { failed = false, authorizationRequired = false, tab = 'single', language = 'zh', mode = 'recommendations' } = {}) {
+function renderCenter(data, { failed = false, authorizationRequired = false, transitioning = false, reviewDenied = false, tab = 'single', language = 'zh', mode = 'recommendations' } = {}) {
   const cache = new Map();
   function compile(relative) {
     if (cache.has(relative)) return cache.get(relative).exports;
@@ -31,8 +31,8 @@ function renderCenter(data, { failed = false, authorizationRequired = false, tab
       target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX } }).outputText;
     vm.runInNewContext(code, { module, exports: module.exports, Date: class extends Date { static now() { return now; } }, Intl, Set,
       require(id) {
-        if (id === '../../hooks/useRecommendationCenter') return { useRecommendationCenter: () => ({ data, loading: false, failed, authorizationRequired, refresh() {} }) };
-        if (id === '../../hooks/useRecommendationReviewPage') return { useRecommendationReviewPage: () => ({ data: null, loading: false, failed: false, authorizationRequired: false, refresh() {} }) };
+        if (id === '../../hooks/useRecommendationCenter') return { useRecommendationCenter: () => ({ data, loading: false, failed, authorizationRequired, transitioning, refresh() {} }) };
+        if (id === '../../hooks/useRecommendationReviewPage') return { useRecommendationReviewPage: () => ({ data: null, loading: false, failed: reviewDenied, authorizationRequired: reviewDenied, refresh() {} }) };
         if (id.endsWith('.css')) return {};
         if (id === 'lucide-react' || id.startsWith('../') && !id.includes('/services/') || id.startsWith('./') && !['./LeagueBaselineDirections', './ReviewedAnalysis'].includes(id)) return new Proxy({}, { get: () => () => null });
         if (id.startsWith('.')) for (const suffix of ['', '.ts', '.tsx', '.cjs']) {
@@ -84,26 +84,110 @@ test('failure and access recovery links keep the requested pick type', () => {
     assert.ok(html.includes('href="/auth?returnTo=' + encodeURIComponent('/best?tab=' + tab) + '"'));
   }
 });
-test('zero current model rows preserves the existing yesterday history fallback', () => {
-  const html = renderCenter(fixture(0)); assert.match(html, /<h1 id="rc-title">历史推荐<\/h1>/); assert.match(html, /比赛日 2026-10-22/);
+test('no new picks today leaves old publications in their own dated archive', () => {
+  const html = renderCenter(fixture(0));
+  assert.match(html, /<h1 id="rc-title">今日推荐<\/h1>/);
+  assert.match(html, /比赛日 2026-10-23/);
+  assert.match(html, /今日暂无新推荐/);
+  assert.match(html, /<details[^>]+data-reviewed-archive="2026-10-22"><summary>.*历史推荐 · 2026-10-22/);
+  assert.match(html, /历史记录，非今日新荐/);
 });
 test('old model rows cannot claim the current heading or appear as current records', () => {
-  const html = renderCenter(fixture(4, '2026-10-22')); assert.match(html, /<h1 id="rc-title">历史推荐<\/h1>/);
+  const html = renderCenter(fixture(4, '2026-10-22')); assert.match(html, /<h1 id="rc-title">今日推荐<\/h1>/);
+  assert.match(html, /今日暂无新推荐/);
   assert.equal((html.match(/class="rc-paper__record" data-model-hash=/g) || []).length, 0);
 });
 test('English heading uses today while preserving the historical editorial date', () => {
   const html = renderCenter(fixture(), { language: 'en' }); assert.match(html, /Today’s Recommendations/); assert.match(html, /MATCH DAY 2026-10-23/);
 });
-test('combo tabs without displayed model rows retain their historical date', () => {
+test('combo tabs keep today as the heading and link to their own historical date', () => {
   for (const tab of ['two', 'three']) {
     const html = renderCenter(fixture(), { tab });
-    assert.match(html, /<h1 id="rc-title">历史推荐<\/h1>/); assert.match(html, /比赛日 2026-10-22/);
+    assert.match(html, /<h1 id="rc-title">今日推荐<\/h1>/); assert.match(html, /比赛日 2026-10-23/);
+    assert.match(html, /历史推荐 · 2026-10-22/);
     assert.ok(html.includes('href="/review?tab=' + tab + '&amp;historyDay=2026-10-22"'));
   }
 });
-test('failed or unauthorized reads never display retained model or editorial rows', () => {
-  for (const options of [{ failed: true }, { authorizationRequired: true }]) {
-    const html = renderCenter(fixture(), options); assert.doesNotMatch(html, /data-model-hash=/); assert.doesNotMatch(html, /data-reviewed-history=/);
+test('verified archives survive a transient outage but authorizations fail closed for both requests', () => {
+  const retained = renderCenter(fixture(), { failed: true });
+  assert.match(retained, /刷新失败，保留上次核验的历史记录/);
+  assert.match(retained, /data-reviewed-history="true"/);
+  assert.doesNotMatch(retained, /data-model-hash=|今日暂无新推荐/);
+  for (const options of [{ authorizationRequired: true }, { mode: 'review', authorizationRequired: true }, { mode: 'review', reviewDenied: true }]) {
+    const html = renderCenter(fixture(), options);
+    assert.match(html, /登录/);
+    assert.doesNotMatch(html, /data-model-hash=|data-reviewed-history=|2026-10-22|推荐同步|赛果核对/);
   }
 });
+
+test('a missing market clock is independent from the result clock and verified zero counts', () => {
+  const data = fixture(0);
+  data.inputAsOf = null;
+  data.resultAsOf = '2026-10-23T12:19:00.000Z';
+  data.lanes.publish.lastSuccessAt = '2026-10-23T12:21:00.000Z';
+  data.coverage = { businessDate: day, targetCount: 6, missing: [], hasMore: true };
+  const html = renderCenter(data);
+  assert.match(html, /行情更新 等待赛前行情输入/);
+  assert.match(html, /赛果核对 [^<]*20:19/);
+  assert.match(html, /推荐同步 [^<]*20:21/);
+  assert.match(html, /目标比赛<\/span><strong>6<\/strong>/);
+  assert.match(html, /已发布方向<\/span><strong>0<\/strong>/);
+  assert.doesNotMatch(html, /行情更新延迟|行情更新 —/);
+  const pending = renderCenter(data, { failed: true });
+  assert.match(pending, /今日推荐暂时无法核验/);
+  assert.doesNotMatch(pending, /今日暂无新推荐|已发布方向<\/span><strong>0/);
+  assert.match(pending, /赛果核对 [^<]*20:19/);
+  for (const snapshot of [null, data]) {
+    const transition = renderCenter(snapshot, { failed: true, transitioning: true });
+    assert.match(transition, /数据切换中/);
+    assert.doesNotMatch(transition, /今日暂无新推荐|今日推荐读取失败|今日暂无合格双选研究/);
+    if (snapshot) assert.match(transition, /历史推荐 · 2026-10-22/);
+  }
+  data.coverage.targetCount = 0;
+  assert.match(renderCenter(data), /当前竞彩日暂无目标比赛/);
+  const empty = renderCenter(null, { failed: true });
+  assert.match(empty, /今日推荐读取失败/);
+  assert.doesNotMatch(empty, /今日暂无新推荐|已发布方向|赛果核对/);
+});
 module.exports = { fixture, renderCenter };
+
+test('private route keys advance on identity changes without exposing viewer identifiers', () => {
+  const app = fs.readFileSync(path.join(root, 'src/App.tsx'), 'utf8');
+  const code = app.slice(app.indexOf('function RequireAccess('), app.indexOf('const cardKeys ='));
+  const source = ts.transpileModule('export ' + code, { compilerOptions: {
+    jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022,
+  } }).outputText;
+  const jsx = (type, props, key) => ({type, props, key});
+  let appState = { isAccessVerified: true, accessSession: null };
+  const account = { user: { id: 'first-member' }, loading: false };
+  let state, dirty;
+  const module = { exports: {} };
+  vm.runInNewContext(source, {
+    module, exports: module.exports, require: id => { assert.equal(id, 'react/jsx-runtime'); return { jsx, jsxs: jsx }; },
+    useLocation: () => ({pathname: '/best', search: ''}), useAccount: () => account, useApp: () => appState,
+    Fragment: 'fragment', PublicBrowse: 'preview',
+    useState: initial => [state ??= initial, next => { state = next; dirty = true; }],
+  });
+  function draw() {
+    const render = () => module.exports.RequireAccess({children: 'private'});
+    dirty = false;
+    const first = render();
+    const result = dirty ? render() : first;
+    assert.doesNotMatch(JSON.stringify(result), /member|token-/);
+    return result;
+  }
+  const initial = draw();
+  account.user = { id: 'first-member' };
+  assert.equal(draw().key, initial.key);
+  account.user = { id: 'second-member' };
+  const next = draw();
+  assert.notEqual(next.key, initial.key);
+  account.user = null;
+  appState.accessSession = { token:'token-one' };
+  const codeOne = draw();
+  assert.notEqual(codeOne.key, next.key);
+  appState.accessSession = { token:'token-two' };
+  assert.notEqual(draw().key, codeOne.key);
+  appState = { isAccessVerified: false, accessSession: null };
+  assert.equal(draw().type, 'preview');
+});

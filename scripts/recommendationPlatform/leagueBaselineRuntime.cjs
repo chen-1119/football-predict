@@ -9,6 +9,17 @@ const {readLiveOfficialSnapshot}=require('./liveOfficialHandicap.cjs');
 const {day}=require('../../src/services/publishedForecastPolicy.cjs');
 const ns=require('../../src/services/prematchV3Clock.cjs').epochNanoseconds;
 const code=e=>/^LEAGUE_MODEL_[A-Z_]+$/.test(e?.code||'')?e.code:'LEAGUE_MODEL_CYCLE_FAILED';
+// Only expose fixed labels in the optional match-day diagnostic. A cycle can
+// check an existing forecast again after sales close, so these are observations
+// of this pass, never publication or settlement counts.
+const checkLabels=new Map([
+  ['LEAGUE_MODEL_PROSPECTIVE_NOT_OPEN','not-open'],
+  ['LEAGUE_MODEL_BEFORE_OPENING','before-opening'],
+  ['LEAGUE_MODEL_PROSPECTIVE_CUTOFF','cutoff'],
+  ['LEAGUE_MODEL_NO_SIGNED_PRICE','no-price'],
+  ['LEAGUE_MODEL_TEAM_MAPPING_MISSING','no-team'],
+  ['LEAGUE_MODEL_ACK_MISSING','pending-ack'],
+]);
 const RETRY_ACK = Symbol('rolled-back-ack');
 const TRANSIENT_ABORTS = new Set(['40001', '40P01', '55P03']);
 function transaction(pool,readOnly,action){
@@ -114,11 +125,18 @@ async function run({pool,trustRegistry}={}){
   report.status='awaiting-mapped-events';
   const snapshot=readLiveOfficialSnapshot();m.check(snapshot,'SOURCE_MISSING');
   const grouped=new Map();for(const match of batch.matches){const id=String(match.sourceMatchId||'');const group=grouped.get(id)||[];group.push(match);grouped.set(id,group);}
+  const checkedAt=new Date().toISOString(),businessDate=day(Date.parse(checkedAt)),checks=[];
   let attempted=0;
   for(const rows of grouped.values()){
     const match=rows[0];if(match.businessDate!==day(Date.now()))continue;
+    const sourceMatchId=String(match.sourceMatchId||'').replace(/^sporttery_/,'');
+    const item={sourceMatchId,outcome:'unverified'};
+    checks.push(item);
     const packets=batch.models.packets.filter(p=>p.bindings.some(b=>b.leagueId===String(match.leagueId)));
-    if(!packets.length)continue;
+    if(!packets.length){
+      if(match.leagueId&&rows.every(r=>r.businessDate===businessDate&&r.leagueId===match.leagueId))item.outcome='no-league';
+      continue;
+    }
     if(++attempted>32){report.reasons.push('LEAGUE_MODEL_BATCH_BOUND');break;}
     try{
       m.check(packets.length===1&&new Set(rows.map(m.hash)).size===1,'AMBIGUOUS_EVENT');
@@ -131,7 +149,12 @@ async function run({pool,trustRegistry}={}){
         else{report.existingUnacknowledged++;block('LEAGUE_MODEL_ACK_MISSING');}
       }
       if(result.acknowledged&&!report.adoptedModels.includes(record.modelHash))report.adoptedModels.push(record.modelHash);
-    }catch(e){block(code(e));}
+      item.outcome=result.acknowledged||result.existingAcknowledged?'recorded':'pending-ack';
+    }catch(e){const reason=code(e);block(reason);item.outcome=checkLabels.get(reason)||'unverified';}
+  }
+  if(checks.length>0&&checks.length<=32&&day(Date.now())===businessDate
+    &&checks.every(c=>/^\d{1,24}$/.test(c.sourceMatchId))&&new Set(checks.map(c=>c.sourceMatchId)).size===checks.length){
+    report.modelChecks={businessDate,checkedAt,checks};
   }
   report.status=report.acknowledged||report.existingAcknowledged?'reference-recorded':report.blocked?'blocked':'awaiting-mapped-events';return report;
 }

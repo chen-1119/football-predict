@@ -6,7 +6,7 @@ const { spawn } = require("node:child_process");
 const { Worker } = require("node:worker_threads");
 const crypto = require("node:crypto");
 const { createAccounts } = require("./accounts.cjs");
-const { publicFixture, readPublicOverview, resolvePublicScheduleIdentity } = require("./publicProduct.cjs");
+const { publicFixture, readPublicOverview, createPublicOverviewReader, isReviewTransition, resolvePublicScheduleIdentity } = require("./publicProduct.cjs");
 const zlib = require("node:zlib");
 const { readStorageMode, retiredSqliteStatus } = require("./storageMode.cjs");
 const accessCodeSecret = process.env.ACCESS_CODE_SECRET;
@@ -11572,17 +11572,12 @@ const accountSystem = postgresPool ? createAccounts({
   hasSessionCookie: () => false,
   handle: async (req,res,url) => {if(!url.pathname.startsWith('/api/account/'))return false;sendJson(res,{ok:false,error:'Account service unavailable'},503);return true;},
 };
-let publicProductCache = null;
-let publicProductInflight = null;
-const buildPublicProduct = async () => {
-  if (publicProductCache && Date.now()-publicProductCache.at<10000) return publicProductCache.value;
-  if (publicProductInflight) return publicProductInflight;
-  publicProductInflight = (async () => {
+const buildPublicProduct = createPublicOverviewReader(async () => {
     if (!postgresPool || !shouldPreferPostgresRead()) throw new Error("PUBLIC_DATA_UNAVAILABLE");
     const maxSourceAgeMinutes=boundedRuntimeEnv(process.env,"SOURCE_MAX_AGE_MINUTES",{
       fallback:20,min:1,max:30*24*60,
     });
-    const value=await readPublicOverview({
+    return readPublicOverview({
       readOfficial:day=>require('./officialScheduleRead.cjs').read(day),
       readNative:()=>buildV1CurrentPayload(new URL("http://localhost/api/v1/matches/current?view=list")),
       readCenter:()=>readPostgresRecommendationCenter(postgresPool,{
@@ -11591,11 +11586,7 @@ const buildPublicProduct = async () => {
       }),
       maxSourceAgeMs:maxSourceAgeMinutes*60000,
     });
-    publicProductCache={at:Date.now(),value};
-    return value;
-  })();
-  try{return await publicProductInflight;}finally{publicProductInflight=null;}
-};
+});
 const researchArchiveModule = require('./researchArchiveRead.cjs');
 const researchHttpHandler = require('./researchHttp.cjs').createResearchHttp({
   archivePool: postgresPool,
@@ -11632,7 +11623,14 @@ const handleApi = async (req, res, url) => {
     if (process.env.PUBLIC_PREVIEW_ENABLED !== "1") return sendJson(res,{ok:false,error:"public preview unavailable"},404);
     if (req.method !== "GET" && req.method !== "HEAD") return sendJson(res,{ok:false,error:"method not allowed"},405);
     try {
-      if (url.pathname === "/api/public/overview") return sendJsonCached(req,res,await buildPublicProduct(),{maxAgeSeconds:5});
+      if (url.pathname === "/api/public/overview") {
+        const overview=await buildPublicProduct();
+        if (overview.reviewStatus!=='ready' || !overview.scheduleAvailable) {
+          res.setHeader('Cache-Control','no-store');
+          return sendJson(res, overview);
+        }
+        return sendJsonCached(req,res,overview,{maxAgeSeconds:5});
+      }
       const id=decodeURIComponent(url.pathname.slice("/api/public/matches/".length));
       if (!/^[a-zA-Z0-9_-]{1,120}$/.test(id)) return sendJson(res,{ok:false,error:"invalid match"},400);
       const archiveDate = url.searchParams.get('date');
@@ -11845,6 +11843,9 @@ const handleApi = async (req, res, url) => {
       recommendationAuthorityPolicy: currentRecommendationPolicy,
       includeReviewedHistory: true,
       ...(reviewedBusinessDate !== undefined ? { reviewedBusinessDate } : {}),
+    }).catch(error => {
+      if (isReviewTransition(error)) return null;
+      throw error;
     });
     if (!payload) return sendJson(res, { ok: false, error: "combo update pending" }, 503);
     return sendJson(res, { ok: true, ...payload });
