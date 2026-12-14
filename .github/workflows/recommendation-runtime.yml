@@ -150,6 +150,9 @@ on:
       - 'scripts/verifyPromotionEvidenceAudit.cjs'
       - 'scripts/promotionEvidenceAudit.cjs'
       - 'src/components/ResearchEvidenceArchive.tsx'
+      - 'scripts/predictionCapabilityAudit.cjs'
+      - 'scripts/verifyPredictionCapabilityAudit.cjs'
+      - 'tests/postgres-projection-row-pass.test.cjs'
       - 'tests/research-report-archive-client.test.cjs'
       - 'tests/model-settlement-publication.test.cjs'
       - 'scripts/walkForwardValidation.cjs'
@@ -379,6 +382,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - name: Report archive, quote cutoff and promotion evidence contracts
         run: |
+          node scripts/verifyPredictionCapabilityAudit.cjs
           node --test tests/research-report-archive-client.test.cjs tests/model-settlement-publication.test.cjs
           node scripts/verifyPredictionFeatureAsOf.cjs
           node scripts/verifyPromotionEvidenceAudit.cjs

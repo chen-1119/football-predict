@@ -7,7 +7,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {
-  createFileJsonPayload, isFileJsonPayload, fileJsonPayloadChunks,
+  createFileJsonPayload, isFileJsonPayload, fileJsonPayloadChunks, verifyFileJsonPayload,
   MAX_FILE_JSON_BYTES, FILE_JSON_CHUNK_BYTES,
 } = require("../scripts/postgresFileJsonPayload.cjs");
 const { insertBatches, streamIteratorInsert } = require("../scripts/postgresProjectionSync.cjs");
@@ -260,6 +260,20 @@ test('unchanged file sources still verify complete bytes and hashes without reas
   assert.equal(await withPostgresTransaction(db.pool, client => insertBatches(options(client, [row('archive', changedText)]))), 1);
   assert.equal(db.state.committed.get('archive').payload, JSON.stringify(JSON.parse(raw)));
   assert.equal(db.state.assembled, 2);
+
+  // Locked no-op must also reject invalid UTF-8 around the block boundary.
+  const width = FILE_JSON_CHUNK_BYTES - 3;
+  for (const offset of [0, 1, 2, 3, 4]) {
+    const prefix = Buffer.from('"' + 'a'.repeat(width - offset - 1));
+    const raw = Buffer.concat([prefix, Buffer.from('⚽🌏' + 'b'.repeat(width * 2) + '"')]);
+    const hash = crypto.createHash("sha256");
+    await verifyFileJsonPayload(spool(raw), bytes => hash.update(bytes));
+    assert.equal(hash.digest("hex"), sha(raw));
+    for (const invalid of [[0xf0, 0x80, 0x80, 0x80], [0xfe], [0xe2, 0x82]]) {
+      await assert.rejects(verifyFileJsonPayload(spool(Buffer.concat([prefix, Buffer.from(invalid)]))),
+        { code: "POSTGRES_FILE_JSON_UTF8_INVALID" });
+    }
+  }
 });
 
 test('unchanged lookup cannot bypass source mutation or metadata updates', async () => {
