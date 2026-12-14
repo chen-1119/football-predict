@@ -260,9 +260,8 @@ test('unchanged file sources still verify complete bytes and hashes without reas
   assert.equal(await withPostgresTransaction(db.pool, client => insertBatches(options(client, [row('archive', changedText)]))), 1);
   assert.equal(db.state.committed.get('archive').payload, JSON.stringify(JSON.parse(raw)));
   assert.equal(db.state.assembled, 2);
-});
 
-test("locked no-op hashes every raw byte and rejects invalid UTF-8 around the block boundary", async () => {
+  // Locked no-op must also reject invalid UTF-8 around the block boundary.
   const width = FILE_JSON_CHUNK_BYTES - 3;
   for (const offset of [0, 1, 2, 3, 4]) {
     const prefix = Buffer.from('"' + 'a'.repeat(width - offset - 1));
