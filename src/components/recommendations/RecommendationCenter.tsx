@@ -378,6 +378,11 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
   const trainedTodayVisible=!review&&!failed&&!authorizationRequired&&tab==='single'&&currentDay&&data?.leagueBaseline?.businessDate===data.businessDate&&(data.leagueBaseline.records.length>0);
   const displayDay=review ? reviewDay : today;
   const publicationUnavailable=failed||!currentDay||data?.lanes.publish?.status==='error';
+  const coverageData=publicationUnavailable?undefined:data;
+  const renderDayCoverage=(data:RecommendationCenterData|null|undefined)=>(
+    <DayCoverage coverage={data?.coverage} businessDate={today} qualifiedOnly={qualifiedOnly}
+      onQualifiedOnlyChange={setQualifiedOnly} onSelectMatch={onSelectMatch} language={language}/>
+  );
   const waitingForToday=!review&&!loading&&tab==='single'&&!reviewedToday&&!trainedTodayVisible&&!data?.current.length;
   const todayCounts=!review&&tab==='single'&&data?.strategySwitch&&!publicationUnavailable
     ? reviewedCoverageCounts(data,now) : null;
@@ -467,7 +472,7 @@ export function RecommendationCenter({language,onSelectMatch,mode='recommendatio
       {(!review||data?.resultAsOf)&&<span>{zh?'赛果核对':'Results checked'} {data?.resultAsOf?format(data.resultAsOf,language)
         :loading?(zh?'读取中':'Loading'):failed?(zh?'暂不可读':'Unavailable'):(zh?'等待赛果':'Awaiting results')}</span>}
     </div>
-    {!review&&tab==='single'&&(data?.strategySwitch?<PublishedDirectionCoverage data={publicationUnavailable?undefined:data} now={now} zh={zh}/>:<DayCoverage coverage={publicationUnavailable?undefined:data?.coverage} businessDate={today} qualifiedOnly={qualifiedOnly} onQualifiedOnlyChange={setQualifiedOnly} onSelectMatch={onSelectMatch} language={language}/>)}
+    {!review&&tab==='single'&&(data?.strategySwitch?<PublishedDirectionCoverage data={coverageData??undefined} now={now} zh={zh}/>:renderDayCoverage(coverageData))}
     {!review&&tab==='single'&&sameDirection&&<details className="rc-direction-record-evidence"><summary>{zh?'查看原HAD记录依据':'View frozen HAD record evidence'}</summary><p className="rc-notice rc-notice--concentration" role="note" data-direction-concentration={sameDirection.direction}>{zh?`原冻结HAD记录同向：当前竞彩日 ${sameDirection.count} 场胜平负记录均为${title(sameDirection.direction,true)}，其中可能包含条件分支；这不是当前主方向汇总，也不能据此判断命中率。`:`Frozen HAD records: all ${sameDirection.count} match-day 1X2 records are ${title(sameDirection.direction,false)}, including possible conditional branches. This is not a current-primary aggregate and does not establish accuracy.`}</p></details>}
     {!review&&tab==='single'&&priceUnsupported>0&&<p className="rc-notice rc-notice--price" role="note" data-price-unsupported={priceUnsupported}>{zh?`价格提示：今天 ${priceUnsupported} / ${data?.current.length??0} 场冻结模型方向的“模型概率 × SP − 1”为负。入选不等于价格已验证；这些方向仅供复盘研究。`:`Price check: ${priceUnsupported} / ${data?.current.length??0} frozen model directions have negative model probability × SP − 1. Reference admission does not validate price; these directions remain research references.`}</p>}
     {!review&&tab==='single'&&currentDay&&!failed&&data&&<details className="rc-dual-research-evidence"><summary>{zh?'双选研究依据 · 非正式推荐':'Dual-choice study evidence · not formal picks'}</summary><section className="rc-dual-research-list" aria-label={zh?'双选研究':'Dual-choice study'}>

@@ -69,7 +69,8 @@ return {subscribe,getSnapshot,getServerSnapshot,refresh:()=>refreshRequest()};
 export function useRecommendationCenter(reviewedBusinessDate?:string){
  // The access boundary owns the lifetime of private data. A new subscriber
  // must not see a previous viewer's snapshot before their cleanup runs.
- const store=useMemo(()=>createRecommendationCenterStore(reviewedBusinessDate),[reviewedBusinessDate]);
+ const currentStore=useMemo(()=>createRecommendationCenterStore(),[]);
+ const store=useMemo(()=>reviewedBusinessDate===undefined?currentStore:createRecommendationCenterStore(reviewedBusinessDate),[currentStore,reviewedBusinessDate]);
  const value=useSyncExternalStore(store.subscribe,store.getSnapshot,store.getServerSnapshot);
  return {...value,refresh:store.refresh};
 }
