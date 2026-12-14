@@ -16,6 +16,26 @@ const held = { acquired: false, reason: 'sync lock held', release: assert.fail }
 const skipped = { ok: true, skipped: true, reason: held.reason };
 const failed = { ok: false, phase: 'official-result-failed', errorCode: 'SYNC_WORKER_SHARED_ARTIFACT_BUSY' };
 
+test('the full worker digest still rejects partial or duplicate lock policy changes', () => {
+  // Reuse the pinned publisher boundary without registering its tests twice.
+  const contract = fs.readFileSync(path.join(__dirname, 'worker-fast-result-publisher.test.cjs'), 'utf8');
+  const start = contract.indexOf('const validationBeforeGeneration =');
+  const end = contract.indexOf("test('the installed worker preserves", start);
+  assert.ok(start > 0 && end > start);
+  const { restoreContentionPolicy, assertPublisherBoundary, reviewedContentionChanges } = vm.runInNewContext(
+    contract.slice(start, end) + '\n({ restoreContentionPolicy, assertPublisherBoundary, reviewedContentionChanges });',
+    { assert, crypto: require('node:crypto') },
+  );
+  const workerSource = source.replace(/\r\n/g, '\n');
+  const original = restoreContentionPolicy(workerSource);
+  assert.notEqual(original, workerSource);
+  assertPublisherBoundary(original);
+  for (const [reviewed, previous] of reviewedContentionChanges) {
+    assert.throws(() => assertPublisherBoundary(workerSource.replace(reviewed, () => previous)), assert.AssertionError);
+    assert.throws(() => assertPublisherBoundary(workerSource + reviewed), assert.AssertionError);
+  }
+});
+
 function contention(t, grantAt) {
   const probes = [];
   let time = 0, releases = 0;

@@ -4,6 +4,7 @@ const version = 'research-broker-request-v1';
 const encoder = new TextEncoder();
 const hex = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{64}$/.test(v);
 const day = (n: number) => new Date(n + 8 * 3600000).toISOString().slice(0, 10);
+const exact = (object: object, fields: string[]) => Object.keys(object).sort().join(',') === fields.sort().join(',');
 function check(ok: unknown, message: string): asserts ok { if (!ok) throw Error(message); }
 async function sha(s: string) {
   const hash = await crypto.subtle.digest('SHA-256', encoder.encode(s));
@@ -73,9 +74,14 @@ export async function checkManualPublication(item: ManualPublication, userId: st
       signal:AbortSignal.any([signal, AbortSignal.timeout(limit)]), method:body ? 'POST' : 'GET', body,
       headers:csrf ? {'Content-Type':'application/json','x-csrf-token':csrf} : {},
     });
-    check(response.ok, '服务器未确认请求。请检查账号、场次及报价，再独立读回。');
-    const data = await response.json();
-    check(data?.ok === true && !signal.aborted, '操作中止或返回内容不完整。');
+    check(response.status === 200 && response.redirected === false && response.url === location.origin + path &&
+      /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get('Content-Type') ?? ''),
+      '服务器未确认请求。请检查账号、场次及报价，再独立读回。');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    check(bytes.length > 0 && bytes.length <= maxPublicationBytes && !signal.aborted, '响应不完整或超出上限。');
+    const text = new TextDecoder('utf-8', {fatal:true, ignoreBOM:true}).decode(bytes);
+    const data = JSON.parse(text);
+    check(data?.ok === true && JSON.stringify(data) === text, '响应字段重复或结构异常，请独立读回。');
     return data;
   };
   const session = async () => {
@@ -90,7 +96,14 @@ export async function checkManualPublication(item: ManualPublication, userId: st
   const read = async (csrf: string) => {
     const v = await request(prefix+'publication-read', csrf, item.readBody);
     check(v.recordKey === item.recordKey && v.retryWriteAutomatically === false, '独立读回与原件不符。');
-    if (v.state === 'not-observed' && v.verified === false) return false;
+    const fields = ['ok','state','recordKey','verified','retryWriteAutomatically'];
+    if (v.state === 'not-observed' && v.verified === false) {
+      check(exact(v, fields), '空记录与回执字段冲突，未发起发布。');
+      return false;
+    }
+    check(exact(v, [...fields,'payloadSha256','ackSha256','recordHash','records','frozenAt','publishedAt','modelAdoption','formalEligible']) &&
+      v.frozenAt === item.frozenAt && Date.parse(v.publishedAt) >= Date.parse(item.frozenAt) &&
+      day(Date.parse(v.publishedAt)) === item.date, '发布回执字段或时间与原件不符。');
     check(v.state === 'committed-and-acknowledged' && v.verified === true && hex(v.payloadSha256) &&
       hex(v.ackSha256) && hex(v.recordHash) && v.formalEligible === false && v.modelAdoption === false,
       '发布记录或回执不完整，请仅独立读回。');
@@ -121,6 +134,11 @@ export async function checkManualPublication(item: ManualPublication, userId: st
       const before = performance.now(), wall = Date.now();
       const v = await request(prefix+'publish-readiness', current, item.raw);
       const age = Math.max(performance.now()-before, Date.now()-wall);
+      const readyFields = ['version','ok','recordKey','requestSha256','draftHash','submitAllowed','submitted',
+        'retryWriteAutomatically','state','verified','observedAt'];
+      if (v.state==='ready' || v.state==='waiting') readyFields.push('sourceAgeMs');
+      check(exact(v, readyFields) && Number.isFinite(Date.parse(v.observedAt)) && day(Date.parse(v.observedAt)) === item.date &&
+        Date.parse(v.observedAt) >= Date.parse(item.frozenAt), '核验字段或时间与本期不符。');
       check(v.version === 'research-publish-readiness-v1' && v.requestSha256 === item.requestSha &&
         v.draftHash === item.draftHash && v.recordKey === item.recordKey && v.submitAllowed === false &&
         v.submitted === false && v.retryWriteAutomatically === false, '核验结果与原件不符。');

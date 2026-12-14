@@ -247,16 +247,6 @@ function assertPublisherBoundary(input) {
 
 test('the installed worker preserves the original inline publisher boundary', () => assertPublisherBoundary(workerSource));
 
-test('the full worker digest still rejects partial or duplicate lock policy changes', () => {
-  const original = restoreContentionPolicy(workerSource);
-  assert.notEqual(original, workerSource);
-  assertPublisherBoundary(original);
-  for (const [reviewed, previous] of reviewedContentionChanges) {
-    assert.throws(() => assertPublisherBoundary(workerSource.replace(reviewed, () => previous)), assert.AssertionError);
-    assert.throws(() => assertPublisherBoundary(workerSource + reviewed), assert.AssertionError);
-  }
-});
-
 const previousWorker = restorePreviousGenerationOrder(workerSource);
 const reviewedWorker = previousWorker.replace(previousGenerationOrder, () => reviewedGenerationOrder);
 test('the legacy ordering and the reviewed ordering both reconstruct the pinned original', () => {

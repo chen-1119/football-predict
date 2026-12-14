@@ -50,6 +50,10 @@ on:
       - 'scripts/workerFastResultPublisher.cjs'
       - 'scripts/verifyWorkerFastPublisherIsolation.cjs'
       - 'tests/worker-fast-result-publisher.test.cjs'
+      - 'tests/sync-worker-contention-1214.test.cjs'
+      - 'tests/manual-publication-client.test.cjs'
+      - 'src/services/manualPublication.ts'
+      - 'src/components/ManualPublicationPanel.tsx'
       - 'server/publicProduct.cjs'
       - 'server/publicFixtureHistory.cjs'
       - 'server/publicSignedFixtureArchive.cjs'
@@ -506,6 +510,8 @@ jobs:
         run: node --test tests/bounded-prediction-snapshots.test.cjs
       - name: Original companion custody survives killed writers and bounded complete archive import
         run: node --test tests/public-reference-companion-store.test.cjs
+      - name: Bounded worker contention and operator publication receipts
+        run: node --test tests/sync-worker-contention-1214.test.cjs tests/manual-publication-client.test.cjs
       - name: Fixed worker fast publisher owns actual close and preserves native receipts
         run: node --test tests/worker-fast-result-publisher.test.cjs && node --max-old-space-size=128 scripts/verifyWorkerFastPublisherIsolation.cjs
         env:

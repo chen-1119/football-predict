@@ -23,28 +23,41 @@ async function scenario(mode){
     readCount++;
     assert.equal(body.recordKey,key);assert.equal(body.action,'publication-read');
     const found=mode==='already'||(sent&&mode!=='lost');
-    result={...result,recordKey:key,verified:found,retryWriteAutomatically:false,state:found?'committed-and-acknowledged':'not-observed',
+    result={...result,recordKey:key,verified:found,retryWriteAutomatically:false,state:found?'committed-and-acknowledged':'not-observed'};
+    if(found||mode==='contradiction')Object.assign(result,{frozenAt:draft.frozenAt,publishedAt:new Date(now).toISOString(),
      payloadSha256:'a'.repeat(64),ackSha256:'b'.repeat(64),recordHash:'c'.repeat(64),modelAdoption:false,formalEligible:false,
-     records:records.map(r=>({...r,sp:mode==='changed'?2.7:r.sp,selection:mode==='mismatch'?'invalid':r.selection}))};
+     records:records.map(r=>({...r,sp:mode==='changed'?2.7:r.sp,selection:mode==='mismatch'?'invalid':r.selection}))});
    }else if(url.endsWith('/publish-readiness')){
     assert.equal(opts.body,request);assert.equal(sent,false);
     result={...result,version:'research-publish-readiness-v1',requestSha256:mode==='tampered'?'abc':policy.sha(request),draftHash:policy.hash(draft),
-     recordKey:key,submitAllowed:false,submitted:false,retryWriteAutomatically:false,verified:false,state:'ready',sourceAgeMs:mode==='stale'?12000:10};
+     recordKey:key,submitAllowed:false,submitted:false,retryWriteAutomatically:false,verified:false,state:'ready',observedAt:new Date(now).toISOString(),sourceAgeMs:mode==='stale'?12000:10};
+    if(mode==='contradictory-ready')result.ackSha256='c'.repeat(64);
    }else{
     assert.equal(url,'/api/operator/research/publish');assert.equal(sent,false);
     assert.equal(opts.body,request);assert.equal(readCount,1);sent=true;
     if(mode==='lost')throw Error('lost');
    }
   }
-  return {ok:true,json:async()=>result};
+  const ready=url.endsWith('/publish-readiness'),read=url.endsWith('/publication-read');
+  const broken=read&&mode==='duplicate'||ready&&mode==='duplicate-ready';
+  const text=JSON.stringify(result).replace('{"ok":true',broken?'{"ok":false,"ok":true':'{"ok":true');
+  return {status:read&&mode==='accepted'||ready&&mode==='accepted-ready'?202:200,redirected:read&&mode==='redirect',
+   url:'https://example.test'+(read&&mode==='path'?'/wrong':url),headers:{get:()=>mode==='html'?'text/html':'application/json; charset=utf-8'},
+   arrayBuffer:async()=>new TextEncoder().encode(text).buffer};
  }
- vm.runInNewContext(js,{module:mod,exports:mod.exports,TextEncoder,TextDecoder,crypto:webcrypto,AbortSignal,Date:class extends Date{static now(){return now;}},
+ vm.runInNewContext(js,{module:mod,exports:mod.exports,TextEncoder,TextDecoder,crypto:webcrypto,location:{origin:'https://example.test'},AbortSignal,Date:class extends Date{static now(){return now;}},
   performance:{now:()=>now},fetch,setTimeout:fn=>{now+=3500;fn();},navigator:{locks:{request:(_key,_opts,fn)=>fn(true)}},
   localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)}});
  const api=mod.exports,item=await api.prepareManualPublication(Buffer.from(request));
  return {api,item,calls,request,attempt:(write=true,id='user1')=>api.checkManualPublication(item,id,write,new AbortController().signal),
   writes:()=>calls.filter(url=>url.endsWith('/publish')).length,block:()=>{role='user';},expire:()=>{now+=86400000;}};
 }
+test('ambiguous, redirected or contradictory reads or readiness never result in a submission',async()=>{
+ for(const mode of ['accepted','accepted-ready','path','html','redirect','duplicate','duplicate-ready','contradiction','contradictory-ready']){
+  const s=await scenario(mode);
+  await assert.rejects(s.attempt(),undefined,mode);assert.equal(s.writes(),0,mode);
+ }
+});
 test('file preparation and independent read never submit, even with a verified prior ACK',async()=>{
  const s=await scenario('already');assert.deepEqual(s.calls,[]);assert.equal(s.item.requestSha,policy.sha(s.request));
  await assert.rejects(s.api.prepareManualPublication(Buffer.from(s.request+' ')));
