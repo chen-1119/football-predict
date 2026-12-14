@@ -492,15 +492,48 @@ const buildCapabilityAudit = ({
   };
 };
 
-const readJson = (file, fallback) => {
-  if (!fs.existsSync(file)) return fallback;
-  try {
-    return require("../server/chunkedJsonFile.cjs").readChunkedJsonFile(file).value;
-  } catch (error) {
-    if (path.basename(file) === "prediction-snapshots.json") throw error;
-    return fallback;
-  }
+const inputIdentity = file => {
+  const stat = fs.lstatSync(file, { bigint: true, throwIfNoEntry: false });
+  if (!stat) return null;
+  if (!stat.isFile() || stat.isSymbolicLink()) throw new Error("unsafe capability audit input");
+  return { inode: [stat.dev, stat.ino].join(":"), stamp: [stat.size, stat.mtimeNs, stat.ctimeNs].join(":") };
 };
+
+// Bind the digest to the exact bytes parsed. Only a proven atomic replacement
+// may restart the complete read once. Never accept a partially mutated file.
+function readCapabilityInputs(files) {
+  const { readChunkedJsonFile } = require("../server/chunkedJsonFile.cjs");
+  const keys = Object.keys(files);
+  const identify = () => Object.fromEntries(keys.map(key => [key, inputIdentity(files[key])]));
+  for (let attempt = 0; ; attempt++) {
+    const before = identify();
+    if (!before.snapshots) throw new Error("prediction snapshot missing from capability audit");
+    const inputs = { sourceHashes: {} };
+    let reading, failure;
+    try {
+      for (const key of keys) {
+        reading = key;
+        if (!before[key]) {
+          inputs.sourceHashes[key] = null;
+          continue;
+        }
+        const { value, evidence } = readChunkedJsonFile(files[key]);
+        inputs[key] = value;
+        inputs.sourceHashes[key] = evidence.sha256;
+      }
+    } catch (error) {
+      if (error.code !== "GENERATION_FILE_CHANGED") throw error;
+      failure = error;
+    }
+    const after = identify();
+    const changed = keys.filter(key => before[key]?.inode !== after[key]?.inode || before[key]?.stamp !== after[key]?.stamp);
+    if (!failure && !changed.length) return inputs;
+    if (attempt || !changed.length || (failure && !changed.includes(reading))
+      || changed.some(key => !before[key] || !after[key] || before[key].inode === after[key].inode)) {
+      throw failure || Object.assign(new Error("capability audit input changed"), { code: "GENERATION_FILE_CHANGED" });
+    }
+  }
+}
 
 const writeJsonAtomic = (file, value) => {
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -527,18 +560,7 @@ const main = () => {
         || path.join(storeDir, "entity-resolution", "team-registry.json"),
     ),
   };
-  const sourceHashes = Object.fromEntries(Object.entries(files).map(([key, file]) => [
-    key,
-    fs.existsSync(file) ? require("../server/dataGenerationStore.cjs").sha256File(file) : null,
-  ]));
-  const audit = buildCapabilityAudit({
-    matches: readJson(files.matches, []),
-    snapshots: readJson(files.snapshots, []),
-    evaluation: readJson(files.evaluation, {}),
-    apiFootballMeta: readJson(files.apiFootballMeta, {}),
-    entityRegistry: readJson(files.entityRegistry, {}),
-    sourceHashes,
-  });
+  const audit = buildCapabilityAudit(readCapabilityInputs(files));
   const outputFile = path.resolve(
     process.env.CAPABILITY_AUDIT_OUTPUT_FILE
       || path.join(storeDir, "model-artifacts", "prediction-capability-audit.json"),
@@ -572,6 +594,7 @@ if (require.main === module) {
 
 module.exports = {
   VERSION,
+  readCapabilityInputs,
   acquisitionQueueFor,
   buildCapabilityAudit,
   coverageFor,

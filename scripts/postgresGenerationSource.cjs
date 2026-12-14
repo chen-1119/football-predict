@@ -426,8 +426,18 @@ function createPostgresGenerationSource(options = {}) {
   const inventories = new Map();
   let handoffStarted = false, handoffReceipt = null;
   const assertOpen = () => { if (closed) throw new Error("native projection source is closed"); };
+  const identityKeys = Object.keys(publication);
+  let staged = null;
+  const assertStagedFile = () => {
+    if (!staged) return;
+    const current = fs.lstatSync(staged.path, { bigint: true });
+    if (!current.isFile() || ["dev", "ino", "size", "mtimeNs", "ctimeNs"].some(key => current[key] !== staged.stat[key]))
+      throw new Error("staged prediction source changed");
+  };
   const assertUnchanged = () => {
     assertOpen();
+    if (staged && identityKeys.some(key => publication[key] !== active.identity[key]))
+      throw new Error("staged publication identity changed");
     if (Date.now() >= Date.parse(lease.expiresAt)) throw new Error("native projection generation read lease expired");
     assertActivePublicationPointerUnchanged({ storeDir, expected: active });
   };
@@ -443,6 +453,14 @@ function createPostgresGenerationSource(options = {}) {
   const prepare = async (pgClient, { mode }) => {
     if (client) throw new Error("native projection source was already prepared");
     if (mode === "fast-result") throw new Error("native base projection cannot impersonate a fast-result publication");
+    if (staged) {
+      if (mode !== "incremental") throw new Error("staged projection mode changed");
+      assertUnchanged();
+      assertStagedFile();
+      // Rehash the original under the projection lock before using any rows.
+      archiveRows.assertSourceUnchanged();
+      assertUnchanged();
+    }
     client = pgClient;
     syncMeta = read("sync-meta.json");
     if (!syncMeta || typeof syncMeta !== "object" || Array.isArray(syncMeta)) throw new Error("native projection sync metadata missing");
@@ -481,12 +499,31 @@ function createPostgresGenerationSource(options = {}) {
     // a fresh result observation or reset an established high-water ledger.
     for (const row of rows) if (row.key !== "fast_result_generation_reconciliation") meta[row.key] = row;
   };
+  const prepareArchiveRows = () => {
+    archiveRows = spoolGenerationRows(active.context, "prediction-snapshots.json", 1000000, options.referenceTempDir, true);
+    scratch.add(archiveRows);
+  };
+  // Only immutable file work is eligible here. Database state, partition
+  // admission, guard construction and publication CAS stay inside the writer.
+  const stageImmutableRows = requestFingerprint => {
+    assertUnchanged();
+    if (client || staged || archiveRows || requestFingerprint !== fingerprint) throw new Error("invalid projection staging request");
+    const entry = active.context.manifest.files.find(file => file.path === "prediction-snapshots.json");
+    if (!Number.isSafeInteger(entry?.rows) || entry.rows < 0 || entry.rows > 1000000) return false;
+    const file = path.join(active.context.generationDir, entry.path);
+    staged = { path: file, stat: fs.lstatSync(file, { bigint: true }) };
+    assertStagedFile();
+    prepareArchiveRows();
+    assertStagedFile();
+    assertUnchanged();
+    return true;
+  };
   async function* matchRows() {
     const snapshots = match => {
       assertUnchanged();
       // The selector only looks up this provider match ID. Index every row on
       // disk, then materialize just that match's original complete history.
-      if (!archiveRows) { archiveRows = spoolGenerationRows(active.context, "prediction-snapshots.json", 1000000, options.referenceTempDir, true); scratch.add(archiveRows); }
+      if (!archiveRows) prepareArchiveRows();
       return { rows: [...archiveRows.rowsForSource(archiveSourceKey(match))] };
     };
     try {
@@ -606,7 +643,7 @@ function createPostgresGenerationSource(options = {}) {
   }
   return {
     kind: "native-generation", path: active.context.generationDir || `generation:${publication.generationId}`,
-    bytes: 0, publication, meta, fingerprint, prepare, assertUnchanged,
+    bytes: 0, publication, meta, fingerprint, prepare, assertUnchanged, stageImmutableRows,
     tableRows(table) {
       assertOpen(); if (!client) throw new Error("native source requires transaction preparation");
       if (table === "match_snapshots") return matchRows();
@@ -629,15 +666,24 @@ function createPostgresGenerationSource(options = {}) {
           proof.checkTime();
           pointerLock = acquirePointerCommitLock({ lockDir, timeoutMs: 0 });
           assertUnchanged();
+          assertStagedFile();
           proof.checkTime();
           handoffReceipt = { type: "projection-lock-handoff-acquired", runId: proof.runId, waitMs: proof.waitMs };
         });
       }
       assertUnchanged(); // Lock remains held through COMMIT or ROLLBACK.
+      assertStagedFile();
     },
     close() {
       if (closed) return; closed = true;
-      try { for (const resource of scratch) resource.close(); scratch.clear(); }
+      try {
+        let failure;
+        for (const resource of scratch) {
+          try { resource.close(); } catch (error) { failure ||= error; }
+        }
+        scratch.clear();
+        if (failure) throw failure;
+      }
       finally { try { pointerLock?.release(); } finally { lease.release(); } }
       // Diagnostic only. Success still requires a committed run and readback.
       if (handoffReceipt) try { console.warn(JSON.stringify(handoffReceipt)); } catch { /* best effort */ }

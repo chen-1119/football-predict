@@ -175,7 +175,7 @@ function canSubmitReport(report: Report) {
   }
   catch { return false; }
 }
-function verifyReport(result: JsonObject, report: Report, write: boolean) {
+async function verifyReport(result: JsonObject, report: Report, write: boolean, signal: AbortSignal, sessionExpiresAt: number) {
   check(result.ok === true && result.key === report.key && result.retryWriteAutomatically === false, '回执标识或状态不符。');
   if (!write && result.state === 'not-observed') {
     record(result, 'key,ok,retryWriteAutomatically,state');
@@ -192,8 +192,7 @@ function verifyReport(result: JsonObject, report: Report, write: boolean) {
         && typeof result.submitted === 'boolean' && (result.submitted || !result.inserted), '恢复回执与原请求不符。');
       if (result.replayedReceipt === true) {
         fields.push('replayedReceipt', 'originalFinishedAt');
-        check(timestamp(result.originalFinishedAt) >= timestamp(result.receivedAt)
-          && timestamp(result.originalFinishedAt) <= Date.now(), '历史回执时间不符。');
+        check(timestamp(result.originalFinishedAt) >= timestamp(result.receivedAt), '历史回执时间不符。');
       }
     }
     if (!report.recovery || result.submitted === true) {
@@ -204,9 +203,32 @@ function verifyReport(result: JsonObject, report: Report, write: boolean) {
   record(result, fields.sort().join(','));
   check(result.state === 'report-archived' && result.sha256 === report.sha256 && result.originalJson === report.json
     && result.bytes === report.bytes && result.generatedAt === report.generatedAt
-    && typeof result.receivedAt === 'string' && timestamp(result.receivedAt) >= timestamp(report.generatedAt) && timestamp(result.receivedAt) <= Date.now()
+    && typeof result.receivedAt === 'string' && timestamp(result.receivedAt) >= timestamp(report.generatedAt)
     && result.readbackVerified === true && result.verificationScope === 'archive-byte-integrity-only'
     && result.published === false && result.recommendationEligibilityVerified === false, '原文或归档回执不符。');
+  // Wait locally once for a small clock lead. Never advance the acceptance
+  // clock, extend a session or repeat the request to obtain a new receipt.
+  signal.throwIfAborted();
+  const received = timestamp(result.receivedAt);
+  const finished = result.replayedReceipt === true ? timestamp(result.originalFinishedAt) : received;
+  const delay = finished - Date.now();
+  if (delay > 0) {
+    check(delay <= 1500, '回执时间超前，请核对设备时间并独立读回。');
+    await new Promise<void>((resolve, reject) => {
+      function abort() {
+        clearTimeout(timer);
+        reject(signal.reason);
+      }
+      const timer = setTimeout(() => {
+        signal.removeEventListener('abort', abort);
+        resolve();
+      }, delay);
+      signal.addEventListener('abort', abort, { once: true });
+    });
+  }
+  signal.throwIfAborted();
+  const now = Date.now();
+  check(received <= now && finished <= now && sessionExpiresAt > now, '回执或会话时间不符，请独立读回。');
   const outcome = result.replayedReceipt === true ? 'replayed'
     : result.inserted === true ? 'inserted' : 'existing';
   return { receivedAt: result.receivedAt, outcome };
@@ -287,7 +309,7 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
     }
     const result = attempt ? await request(writePath(report), report.request, attempt)
       : await request('/api/operator/research/report-read', report.readRequest);
-    return verifyReport(result, report, !!attempt);
+    return verifyReport(result, report, !!attempt, signal, timestamp(session.sessionExpiresAt));
   }
   for (const report of reports) {
     progress(report.key, '正在独立读回…');

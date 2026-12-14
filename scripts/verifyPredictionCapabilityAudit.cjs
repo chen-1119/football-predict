@@ -313,5 +313,55 @@ check(strong.learningReadiness.status === "candidate-review", "sufficient eviden
 check(strong.learningReadiness.blockers.length === 0, "healthy synthetic evidence has no learning blocker");
 check(strong.learningReadiness.productionActivationAllowed === false, "even healthy audit still requires the separate promotion/runtime contract");
 
+{
+  const fs = require("node:fs"), path = require("node:path"), crypto = require("node:crypto");
+  const { readCapabilityInputs } = require("./predictionCapabilityAudit.cjs");
+  const reader = require("../server/chunkedJsonFile.cjs");
+  const root = fs.mkdtempSync(path.join(require("node:os").tmpdir(), "audit-inputs-"));
+  const files = { matches: path.join(root, "matches.json"), snapshots: path.join(root, "custom.json") };
+  const read = reader.readChunkedJsonFile;
+  try {
+    fs.writeFileSync(files.matches, "[]");
+    assert.throws(() => readCapabilityInputs(files), /snapshot missing/);
+    fs.writeFileSync(files.snapshots, "[1]");
+    const replace = (file, text) => {
+      fs.writeFileSync(file + ".new", text);
+      fs.renameSync(file + ".new", file);
+    };
+    for (const mode of ["stable", "replaced", "previous", "churning", "mutated"]) {
+      let passes = 0;
+      reader.readChunkedJsonFile = file => {
+        const result = read(file);
+        if (file !== files.snapshots) return result;
+        passes++;
+        if (mode === "mutated") fs.appendFileSync(file, " ");
+        if (mode === "previous" && passes === 1) replace(files.matches, "[2]");
+        if (mode === "churning" || (mode === "replaced" && passes === 1)) {
+          replace(file, "[3]");
+          throw Object.assign(new Error("changed"), { code: "GENERATION_FILE_CHANGED" });
+        }
+        return result;
+      };
+      if (["churning", "mutated"].includes(mode)) {
+        assert.throws(() => readCapabilityInputs(files), { code: "GENERATION_FILE_CHANGED" });
+      } else {
+        const inputs = readCapabilityInputs(files);
+        for (const [key, file] of Object.entries(files)) {
+          const raw = fs.readFileSync(file);
+          assert.deepEqual(inputs[key], JSON.parse(raw));
+          assert.equal(inputs.sourceHashes[key], crypto.createHash("sha256").update(raw).digest("hex"));
+        }
+      }
+      assert.equal(passes, ["stable", "mutated"].includes(mode) ? 1 : 2);
+    }
+    reader.readChunkedJsonFile = read;
+    fs.writeFileSync(files.snapshots, "[");
+    assert.throws(() => readCapabilityInputs(files));
+  } finally {
+    reader.readChunkedJsonFile = read;
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+}
+
 collectorContext.cleanup();
 console.log(`Prediction capability audit verification passed (${assertions} assertions).`);

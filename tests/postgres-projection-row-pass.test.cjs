@@ -179,6 +179,39 @@ test("native projection still rejects invalid row counts, metadata binding and m
   }
 });
 
+test("leased pre-staging rejects replacement, rotation and changed identity and releases scratch", async t => {
+  for (const scenario of ["changed", "rotated", "identity", "stable"]) {
+    const f = fixture(t), scratch = path.join(f.options.storeDir, "scratch");
+    fs.mkdirSync(scratch);
+    const source = createPostgresGenerationSource({ ...f.options, referenceTempDir: scratch });
+    try {
+      assert.throws(() => source.stageImmutableRows("wrong"), /invalid projection staging request/);
+      assert.equal(source.stageImmutableRows(source.fingerprint), true);
+      assert.equal(f.leases().length, 1);
+      assert.ok(fs.readdirSync(scratch).length);
+      assert.throws(() => source.stageImmutableRows(source.fingerprint), /invalid projection staging request/);
+      if (scenario === "rotated") f.publish("second");
+      if (scenario === "identity") source.publication.generationId = "other";
+      if (scenario === "changed") {
+        const file = f.file(predictions);
+        // Windows can refuse a direct overwrite of an open source handle.
+        fs.renameSync(file, file + ".previous");
+        fs.copyFileSync(file + ".previous", file);
+      }
+      let queries = 0;
+      const client = { query() { queries++; throw new Error("fixture database boundary"); } };
+      await assert.rejects(source.prepare(client, { mode: "incremental" }),
+        scenario === "stable" ? /fixture database boundary/ : scenario === "rotated"
+          ? { code: "DATA_GENERATION_POINTER_CHANGED" } : /staged .* changed/);
+      assert.equal(queries, Number(scenario === "stable"));
+      if (scenario === "changed") assert.throws(() => source.beforeCommit(), /staged prediction source changed/);
+    } finally { source.close(); }
+    assert.deepEqual(fs.readdirSync(scratch), []);
+    assert.deepEqual(f.leases(), []);
+    assert.equal(fs.existsSync(f.paths.pointerLockDir), false);
+  }
+});
+
 test("a rotated generation cannot commit and the failed caller still releases lock and lease", t => {
   const f = fixture(t);
   const source = createPostgresGenerationSource(f.options);

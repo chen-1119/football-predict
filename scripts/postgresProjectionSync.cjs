@@ -4,7 +4,7 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 const { snapshotUpsertConflict } = require("./postgresSnapshotUpsert.cjs");
-const { isFileJsonPayload, fileJsonPayloadChunks } = require("./postgresFileJsonPayload.cjs");
+const { isFileJsonPayload, fileJsonPayloadChunks, verifyFileJsonPayload } = require("./postgresFileJsonPayload.cjs");
 const { privateArtifactStorage } = require("./runtimePrivateModelArtifactStore.cjs");
 const {
   createPostgresPool,
@@ -227,7 +227,7 @@ const insertFileSourceRow = async ({ client, row, payload, onFileBytes, batchByt
     if (existing.rows[0]?.unchanged === true) {
       // An admitted descriptor is not proof that its file stayed unchanged.
       // Exhaust the same lossless byte/hash/stat verifier even for a no-op.
-      for await (const ignored of fileJsonPayloadChunks(payload, { onBytes: onFileBytes })) void ignored;
+      await verifyFileJsonPayload(payload, onFileBytes);
       return { rowCount: 0 };
     }
     // The caller owns the transaction. Failure leaves its rollback responsible
@@ -1663,12 +1663,33 @@ const syncPostgresProjectionFromSource = async (source, options = {}) => {
       throw new Error("projection source metadata and publication identity disagree");
     source.assertUnchanged();
     pool = options.pool || createProjectionWritePool(mode);
-    const arena = loadAiArena(aiArenaPath);
     await ensureProjectionSchema(source, pool);
+    const requestIdentity = stableStringify(publication);
+    const checkRequest = () => {
+      if (source.fingerprint !== fingerprint || stableStringify(source.publication) !== requestIdentity
+        || stableStringify(publicationFromMeta(meta)) !== requestIdentity)
+        throw new Error("staged projection request changed");
+    };
+    let stagedMs = null;
+    if (mode === "incremental" && source.kind === "native-generation" && source.stageImmutableRows) {
+      // This hint can only skip optional file work. The authoritative check,
+      // including the no-op path, still runs under the advisory lock.
+      const hint = options.force === true ? null : (await pool.query(
+        "SELECT source_fingerprint FROM football.projection_runs ORDER BY committed_at DESC, run_id DESC LIMIT 1"
+      )).rows[0];
+      if (hint?.source_fingerprint !== fingerprint) {
+        const start = Date.now();
+        if (source.stageImmutableRows(fingerprint)) stagedMs = Math.max(0, Date.now() - start);
+      }
+      source.assertUnchanged();
+    }
+    const arena = loadAiArena(aiArenaPath);
 
     let transactionResult;
     const result = await withPostgresTransaction(pool, async (client) => {
       await client.query("SELECT pg_advisory_xact_lock(hashtext($1))", ["football-postgres-projection-sync-v1"]);
+      const lockedAt = Date.now();
+      if (stagedMs !== null) checkRequest();
       if (source.prepare) await source.prepare(client, { mode });
       const existing = await client.query(`
         SELECT run_id, source_fingerprint
@@ -1849,6 +1870,7 @@ const syncPostgresProjectionFromSource = async (source, options = {}) => {
         durationMs,
         JSON.stringify({
           sourceKind: source.kind,
+          ...(stagedMs === null ? {} : { immutableStageMs: stagedMs, lockToReceiptMs: Math.max(0, Date.now() - lockedAt) }),
           sqliteBytes: source.kind === "sqlite" ? source.bytes : 0,
           exportedAt: meta.exported_at?.value || null,
           aiArenaVersion: arena?.version || null,
@@ -1876,6 +1898,7 @@ const syncPostgresProjectionFromSource = async (source, options = {}) => {
       source.assertUnchanged();
       // Preserve the publication CAS lock through the asynchronous COMMIT.
       if (source.beforeCommit) await source.beforeCommit();
+      if (stagedMs !== null) checkRequest();
     } });
     return result;
   } finally {

@@ -43,7 +43,7 @@ const flatten = node => Array.isArray(node) ? node.flatMap(flatten) : node && ty
   ? [node, ...flatten(node.props.children)] : [];
 const words = node => Array.isArray(node) ? node.map(words).join('') : node && typeof node === 'object'
   ? words(node.props.children) : node == null || typeof node === 'boolean' ? '' : String(node);
-function mount({ trusted = new Map(), markers = new Map(), rows = new Map(), role = 'operator', admit, respond = (_, value) => value, locked = false } = {}) {
+function mount({ clock, trusted = new Map(), markers = new Map(), rows = new Map(), role = 'operator', admit, respond = (_, value) => value, locked = false } = {}) {
   const calls = [], states = [], refs = [], service = inMemoryService(rows);
   let index, tree, cancel, held;
   const react = { useState(initial) {
@@ -57,7 +57,7 @@ function mount({ trusted = new Map(), markers = new Map(), rows = new Map(), rol
     if (name === 'react/jsx-runtime') return { jsx, jsxs: jsx, Fragment: 'fragment' };
     if (name.endsWith('/researchEvidenceArchiveClient')) return {};
     throw Error(name);
-  }, crypto: crypto.webcrypto, TextEncoder, TextDecoder, AbortController, AbortSignal,
+  }, setTimeout, clearTimeout, ...clock, crypto: crypto.webcrypto, TextEncoder, TextDecoder, AbortController, AbortSignal,
   location: { origin: 'https://football.example' },
   localStorage: { getItem: key => markers.get(key) ?? null, setItem: (k, v) => markers.set(k, v),
     removeItem(key) { assert.equal(held?.name, key); assert.equal(held?.mode, 'exclusive'); markers.delete(key); } },
@@ -332,6 +332,45 @@ test('only broker-verified original failure hashes and a completed 55P03 may rea
     await ui.preview(JSON.stringify({ entries: [e] })); ui.confirm(); await ui.recover();
     assert.deepEqual(ui.posts(), [e.readRequest, e.request]); assert.equal(ui.rows.size, 0);
     assert.equal(ui.button(recoverButton), undefined); assert.match(ui.text(), /本批已停止/);
+  }
+});
+
+test('receipt clock checks wait locally once and preserve the write marker and independent read', async () => {
+  for (const mode of ['ahead', 'local-ahead', 'replayed', 'far', 'invalid', 'stalled', 'abort', 'expired']) {
+    const trusted = new Map(), e = failedArchive(trusted);
+    const base = Date.now();
+    let now = base, waits = 0, cleared = 0;
+    const clock = {
+      Date: class extends Date { static now() { return now; } },
+      setTimeout(fn, delay) {
+        waits++;
+        assert.equal(delay, 480);
+        queueMicrotask(() => {
+          if (mode === 'abort') return ui.cancel();
+          if (mode !== 'stalled') now += delay;
+          fn();
+        });
+        return 1;
+      },
+      clearTimeout(id) { assert.equal(id, 1); cleared++; },
+    };
+    const ui = mount({ clock, trusted, respond(_, value, n) {
+      if (mode === 'expired' && n === 3) return { ...value, sessionExpiresAt: new Date(base + 100).toISOString() };
+      if (n !== 4 && n !== 6) return value;
+      const lead = ['replayed', 'local-ahead'].includes(mode) ? -50 : mode === 'far' ? 60000 : 480;
+      const reply = { ...value, receivedAt: new Date(base + lead).toISOString() };
+      if (mode === 'invalid') reply.published = true;
+      if (mode === 'replayed' && n === 4)
+        return { ...reply, replayedReceipt: true, originalFinishedAt: new Date(base + 480).toISOString() };
+      return reply;
+    } });
+    await ui.preview(JSON.stringify({ entries: [e] })); ui.confirm(); await ui.recover();
+    const ok = ['ahead', 'local-ahead', 'replayed'].includes(mode);
+    assert.deepEqual(ui.posts(), ok ? [e.readRequest, e.request, e.readRequest] : [e.readRequest, e.request], mode);
+    assert.equal(waits, ['local-ahead', 'invalid', 'far'].includes(mode) ? 0 : 1, mode);
+    assert.equal(cleared, Number(mode === 'abort'));
+    assert.equal(ui.markers.size, 1);
+    if (ok) assert.match(ui.text(), mode === 'replayed' ? /历史回执，已独立核对原件/ : /本次新增/);
   }
 });
 

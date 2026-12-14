@@ -3,6 +3,7 @@
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
+const { isUtf8 } = require("node:buffer");
 const { StringDecoder } = require("node:string_decoder");
 
 const MAX_FILE_JSON_BYTES = 768 * 1024 * 1024;
@@ -55,7 +56,8 @@ const createFileJsonPayload = (filePath, { bytes, sha256, maxBytes = MAX_FILE_JS
 
 const isFileJsonPayload = payload => Boolean(payload && admitted.has(payload));
 
-async function* fileJsonPayloadChunks(payload, { onBytes } = {}) {
+const VERIFY_ONLY = Symbol("verify-only");
+async function* fileJsonPayloadChunks(payload, { onBytes, [VERIFY_ONLY]: verifyOnly } = {}) {
   if (!isFileJsonPayload(payload)) throw failure("Unbranded JSON file payload");
   if (onBytes !== undefined && typeof onBytes !== "function") throw failure("Invalid JSON payload byte observer");
   const expected = admitted.get(payload);
@@ -76,6 +78,13 @@ async function* fileJsonPayloadChunks(payload, { onBytes } = {}) {
       const raw = buffer.subarray(0, length);
       rawHash.update(raw);
       if (onBytes) onBytes(raw);
+      // A complete valid UTF-8 block re-encodes byte for byte. Only a
+      // locked no-op can discard its string. A split code point, malformed
+      // block or unavailable decoder state takes the original lossless path.
+      if (verifyOnly && decoder.lastNeed === 0 && isUtf8(raw)) {
+        textHash.update(raw);
+        continue;
+      }
       const piece = decoder.write(raw);
       textHash.update(piece);
       if (piece) yield piece;
@@ -97,4 +106,8 @@ async function* fileJsonPayloadChunks(payload, { onBytes } = {}) {
   }
 }
 
-module.exports = { createFileJsonPayload, isFileJsonPayload, fileJsonPayloadChunks, MAX_FILE_JSON_BYTES, FILE_JSON_CHUNK_BYTES };
+async function verifyFileJsonPayload(payload, onBytes) {
+  for await (const ignored of fileJsonPayloadChunks(payload, { onBytes, [VERIFY_ONLY]: true })) void ignored;
+}
+
+module.exports = { verifyFileJsonPayload, createFileJsonPayload, isFileJsonPayload, fileJsonPayloadChunks, MAX_FILE_JSON_BYTES, FILE_JSON_CHUNK_BYTES };
