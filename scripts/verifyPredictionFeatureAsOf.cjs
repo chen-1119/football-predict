@@ -3,6 +3,8 @@ const {
   buildPredictionFeatureSnapshot,
   candidateExternalMarketEvidence,
   oddsTrendForMatch,
+  buildOddsHistoryRowLookup,
+  attachOddsTrends,
 } = require("./syncData.cjs");
 
 const baseMatch = (externalUpdatedAt) => ({
@@ -93,6 +95,22 @@ const hhadExternalEvidence = candidateExternalMarketEvidence(
 assert.equal(hhadExternalEvidence.available, false);
 assert.equal(hhadExternalEvidence.reason, "external-had-market-not-hhad-outcome-evidence");
 
+{
+  const sample = { ...baseMatch("2026-07-01T10:30:00.000Z"), predictionMeta: { cutoffTime: "2026-07-01T10:30:00.000Z" } };
+  const original = ["09", "10", "11"].flatMap(hour => ["asof-test", "other"].map(sourceMatchId => ({
+    sourceMatchId, capturedAt: "2026-07-01T"+hour+":00:00.000Z", odds1: 2, oddsX: 3, odds2: 4,
+  })));
+  const index = buildOddsHistoryRowLookup(original);
+  const invalid = [...original, { sourceMatchId: {}, capturedAt: "bad" }];
+  assert.equal(buildOddsHistoryRowLookup(invalid)(sample), invalid);
+  assert.deepEqual(index({ id: "sporttery_asof-test" }), original.filter(row => row.sourceMatchId === "asof-test"));
+  const [first, other] = attachOddsTrends([sample, { ...sample, id: "sporttery_unseen", sourceMatchId: "" }], index);
+  assert.deepEqual(first.oddsTrend, oddsTrendForMatch(sample, original));
+  assert.equal(first.oddsTrend.sampleSize, 2);
+  assert.equal(other.oddsTrend, undefined);
+  const early = { ...sample, buyEndTime: "2026-07-01 17:30:00", predictionMeta: {cutoffTime:"2026-07-01T09:30:00Z"} };
+  assert.equal(attachOddsTrends([early], index)[0].oddsTrend, undefined);
+}
 const trend = oddsTrendForMatch(baseMatch("2026-07-01T10:30:00.000Z"), [
   { sourceMatchId: "asof-test", capturedAt: "2026-07-01T10:00:00.000Z", odds1: 2.2, oddsX: 3.1, odds2: 3.25 },
   { sourceMatchId: "asof-test", capturedAt: "2026-07-01T10:30:00.000Z", odds1: 2.1, oddsX: 3.2, odds2: 3.4 },

@@ -199,6 +199,24 @@ const baseline = buildPromotionEvidenceAudit({
 equal(baseline.version, PROMOTION_EVIDENCE_AUDIT_VERSION);
 equal(baseline.records.length, 2, "one latest decision must create HAD and HHAD records");
 equal(baseline.summary.finishedMatches, 1);
+for (const value of [null, undefined, "", " ", false, true, [], [0], "0x0", "1e0", -1, 0.5]) {
+  for (const field of ["scoreHome", "scoreAway"]) {
+    const missing = buildPromotionEvidenceAudit({ matches: [{ ...match, [field]: value }], snapshots: [snapshot], generatedAt });
+    equal(missing.summary.finishedMatches, 0);
+    equal(missing.records.length, 0);
+  }
+}
+const both = { phase: "review", matchId: match.id, sourceMatchId: match.sourceMatchId };
+const indexed = buildPromotionEvidenceAudit({
+  matches: [{ ...match, scoreHome: "0", scoreAway: 0 }],
+  snapshots: [both, both, { phase: "review", matchId: match.id }, { phase: "review", sourceMatchId: match.sourceMatchId },
+    { ...both, matchId: "wrong" }, { ...both, sourceMatchId: "wrong" }, { phase: "review" },
+    { phase: "review", decisionSnapshot: { matchId: match.id } }],
+  generatedAt,
+});
+equal(indexed.summary.finishedMatches, 1);
+equal(indexed.summary.selection.identityCandidateRows, 5);
+equal(indexed.summary.selection.nonV2Rejected, 5);
 equal(baseline.summary.officialFinishedMatches, 1);
 equal(baseline.summary.matchedFinishedMatches, 1);
 equal(baseline.summary.eligibleRows, 2);

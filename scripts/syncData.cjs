@@ -6062,9 +6062,10 @@ function predictionGameplayMarket(prediction) {
   return role;
 }
 
-function isFormalMainPredictionForMetrics(match, prediction, publicationIndex = null) {
-  if (!prediction || isReferencePrediction(prediction)) return false;
-  if (!resolvePublishedRecommendation(match, prediction, publicationIndex)) return false;
+function formalPublicationForMetrics(match, prediction, publicationIndex) {
+  if (!prediction || isReferencePrediction(prediction)) return null;
+  const publication = resolvePublishedRecommendation(match, prediction, publicationIndex);
+  if (!publication) return null;
   const officialOdds = Number(prediction.odds);
   const officialHandicapLine = prediction.oddsPoolCode === "HHAD"
     ? (prediction.handicapLine ?? match?.handicapLine)
@@ -6073,7 +6074,11 @@ function isFormalMainPredictionForMetrics(match, prediction, publicationIndex = 
     prediction,
     officialOdds,
     officialHandicapLine
-  );
+  ) ? publication : null;
+}
+
+function isFormalMainPredictionForMetrics(match, prediction, publicationIndex = null) {
+  return Boolean(formalPublicationForMetrics(match, prediction, publicationIndex));
 }
 
 function predictionProfileKey(match) {
@@ -6257,14 +6262,15 @@ function createCalibrationCollector(publicationIndex) {
       const totalGoals = match.scoreHome + match.scoreAway;
       const finalProbabilities = match.probabilityModel?.oneXTwo?.final;
       const marketProbabilities = match.probabilityModel?.oneXTwo?.market;
-      const profileKey = predictionProfileKey(match);
+      let profileKey;
 
       for (const prediction of match.predictions || []) {
         if (!prediction || prediction.tipCode === "WATCH") continue;
-        if (!isFormalMainPredictionForMetrics(match, prediction, publicationIndex)) continue;
         if (prediction.resultStatus !== "WON" && prediction.resultStatus !== "LOST") continue;
-        const publication = resolvePublishedRecommendation(match, prediction, publicationIndex);
+        const publication = formalPublicationForMetrics(match, prediction, publicationIndex);
+        if (!publication) continue;
         if (!settlements.observe(match, prediction, publication)) continue;
+        profileKey ??= predictionProfileKey(match);
         const marketType = predictionGameplayMarket(prediction);
         const isOneXTwo = marketType === "1X2";
         const probability = isOneXTwo && finalProbabilities
@@ -15942,6 +15948,32 @@ function oddsHistoryRowBeforeCutoff(row) {
   return capturedMs <= Math.min(...limits);
 }
 
+// Index each input separately and keep its exact row order, including ties,
+// duplicate observations and reused provider ids. Only the original readers
+// decide event identity, pools, cutoffs and eligibility for each match.
+function buildOddsHistoryRowLookup(historyRows) {
+  if (!Array.isArray(historyRows)) return () => historyRows;
+  const groups = new Map();
+  for (const row of historyRows) {
+    const id = row?.sourceMatchId;
+    const clock = row?.capturedAt || row?.captureBucket;
+    // Leave non-scalar input to the original scan, including its coercion
+    // failures. In particular the trend scan parses clocks before testing id.
+    if ((id != null && typeof id === "object") || (clock != null && typeof clock === "object")) {
+      return () => historyRows;
+    }
+    const key = normText(id);
+    if (!key) continue;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
+  }
+  return (match) => {
+    const key = normText(match?.sourceMatchId || String(match?.id || "").replace(/^sporttery_/, ""));
+    return groups.get(key) || [];
+  };
+}
+
 function latestOddsSnapshotForMatch(match, historyRows, poolCode = "HAD", handicapLine = null) {
   const sourceMatchId = normText(match?.sourceMatchId || String(match?.id || "").replace(/^sporttery_/, ""));
   if (!sourceMatchId) return null;
@@ -17543,10 +17575,10 @@ function oddsTrendForMatch(match, historyRows) {
   };
 }
 
-function attachOddsTrends(matches, publicDir, historyPayload = null) {
-  const history = historyPayload || loadOddsHistory(publicDir);
+// Both consumers read the same immutable history. Keep their match-specific cutoffs.
+function attachOddsTrends(matches, rowsForMatch) {
   return matches.map((match) => {
-    const trend = oddsTrendForMatch(match, history.rows);
+    const trend = oddsTrendForMatch(match, rowsForMatch(match));
     return trend ? { ...match, oddsTrend: trend } : match;
   });
 }
@@ -18194,8 +18226,9 @@ async function sync() {
       : null;
   };
   const usedFreshOdds = rawMatchesWithOdds.length > 0;
+  const priorOddsForMatch = buildOddsHistoryRowLookup(oddsHistoryBeforeSync.rows);
   let output = combinedRawMatchesForOutput
-    .map((match) => enrichRawMatchWithPredictionSnapshot(match, existingBySourceId, oddsHistoryBeforeSync.rows))
+    .map((match) => enrichRawMatchWithPredictionSnapshot(match, existingBySourceId, priorOddsForMatch(match)))
     .map((match) => attachWorldCupPrior(match, worldCupKimiDataset))
     .map((match) => ({ ...match, eloSnapshot: liveEloSnapshotFor(match) }))
     .map((match) => ({
@@ -18252,14 +18285,15 @@ async function sync() {
         payload: previousOddsHistoryPayload,
       };
   const oddsHistoryPayload = oddsHistory.payload || previousOddsHistoryPayload;
-  output = attachOddsTrends(output, publicDir, oddsHistoryPayload);
+  const trendRowsForMatch = buildOddsHistoryRowLookup(oddsHistoryPayload.rows);
+  output = attachOddsTrends(output, trendRowsForMatch);
   output = attachExternalSignals(output, externalSignals, preMatchSignals);
   // External-signal snapshots may still contain a prior from an older sync.
   // Gate again before rebuilding the published probability model.
   output = output.map((match) => attachWorldCupPrior(match, worldCupKimiDataset));
   output = output.map(applyExternalResultSignal);
   output = output.map((match) => rebuildPublishedPredictionModel(match, modelCalibration));
-  prospectiveAuditMatches = attachOddsTrends(prospectiveAuditMatches, publicDir, oddsHistoryPayload);
+  prospectiveAuditMatches = attachOddsTrends(prospectiveAuditMatches, trendRowsForMatch);
   const predictionExecutionCapture = require("./predictionExecutionCapture.cjs").createPredictionExecutionCapture(capturedAt);
   prospectiveAuditMatches = attachExternalSignals(prospectiveAuditMatches, externalSignals, preMatchSignals);
   prospectiveAuditMatches = prospectiveAuditMatches
@@ -19171,6 +19205,8 @@ if (require.main === module) {
     stripOfficialResultOnlyPredictionContent,
     preserveCanonicalResultOnlyIdentities,
     oddsTrendForMatch,
+    buildOddsHistoryRowLookup,
+    attachOddsTrends,
     officialVoidDisposition,
     parseHandicapLine,
     predictionGameplayMarket,

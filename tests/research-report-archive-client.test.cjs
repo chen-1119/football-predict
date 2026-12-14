@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const vm = require('node:vm');
 const ts = require('typescript');
 const { createResearchWriteService, decodeRequest } = require('../server/researchWriteService.cjs');
+const retry = require('../server/researchArchiveRetry.cjs');
 const store = require('../server/researchReportStore.cjs');
 const component = ts.transpileModule(fs.readFileSync(require.resolve('../src/components/ResearchEvidenceArchive.tsx'), 'utf8'),
   { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX } }).outputText;
@@ -42,7 +43,7 @@ const flatten = node => Array.isArray(node) ? node.flatMap(flatten) : node && ty
   ? [node, ...flatten(node.props.children)] : [];
 const words = node => Array.isArray(node) ? node.map(words).join('') : node && typeof node === 'object'
   ? words(node.props.children) : node == null || typeof node === 'boolean' ? '' : String(node);
-function mount({ markers = new Map(), rows = new Map(), role = 'operator', admit, respond = (_, value) => value, locked = false } = {}) {
+function mount({ trusted = new Map(), markers = new Map(), rows = new Map(), role = 'operator', admit, respond = (_, value) => value, locked = false } = {}) {
   const calls = [], states = [], refs = [], service = inMemoryService(rows);
   let index, tree, cancel, held;
   const react = { useState(initial) {
@@ -68,7 +69,7 @@ function mount({ markers = new Map(), rows = new Map(), role = 'operator', admit
     calls.push({ url, ...init });
     assert.equal(init.mode, 'same-origin'); assert.equal(init.credentials, 'same-origin');
     assert.equal(init.redirect, 'error'); assert.equal(init.cache, 'no-store');
-    if (url !== '/api/operator/research/report') assert.equal(init.headers['x-archive-attempt'], undefined);
+    if (!['/api/operator/research/report', '/api/operator/research/report-retry'].includes(url)) assert.equal(init.headers['x-archive-attempt'], undefined);
     let value;
     if (url === '/api/account/me') {
       assert.equal(init.method, 'GET');
@@ -77,8 +78,18 @@ function mount({ markers = new Map(), rows = new Map(), role = 'operator', admit
     } else {
       assert.equal(init.method, 'POST'); assert.equal(init.headers['x-csrf-token'], 'x'.repeat(43));
       const raw = Buffer.from(init.body), { action } = decodeRequest(raw);
-      assert.ok(['archive', 'archive-read'].includes(action));
-      assert.equal(url, '/api/operator/research/' + (action === 'archive' ? 'report' : 'report-read'));
+      const routes = { archive: 'report', 'archive-read': 'report-read', 'archive-retry': 'report-retry' };
+      assert.ok(Object.hasOwn(routes, action));
+      assert.equal(url, '/api/operator/research/' + routes[action]);
+      if (action === 'archive-retry') {
+        const id = init.headers['x-archive-attempt'];
+        assert.match(id, /^[a-f0-9]{32}$/);
+        assert.equal(markers.get(held.name.replace('archive-attempt:', 'archive-retry-attempt:')), 'read-only:' + id);
+        const refusal = await admit?.(init, held);
+        if (refusal) return refusal;
+        try { retry.verifyFailure(decodeRequest(raw), name => trusted.get(name)); }
+        catch { return Response.json({ ok: false, retryWriteAutomatically: false }, { status: 403 }); }
+      }
       if (action === 'archive') {
         const id = init.headers['x-archive-attempt'];
         assert.match(id, /^[a-f0-9]{32}$/); assert.equal(markers.get(held.name), 'read-only:' + id);
@@ -115,7 +126,7 @@ function mount({ markers = new Map(), rows = new Map(), role = 'operator', admit
       find(n => n.props.id === (file ? 'research-report-file' : 'research-report-text')).props.onChange({ target });
       render(); await click('本地核对并预览报告');
     },
-    read: () => click('仅独立读回报告'),
+    read: () => click('仅独立读回报告'), recover: (twice = false) => click('仅恢复已核对的 55P03 失败报告', twice),
     submit: (twice = false) => { confirm(); return click('核对后仅归档报告', twice); } };
 }
 
@@ -207,6 +218,137 @@ test('unmount after dispatch stops all follow-on operations without clearing the
 });
 
 // The only reversible case is a pre-broker refusal bound to this exact dispatch.
+const recoverButton = '仅恢复已核对的 55P03 失败报告';
+function failedArchive(trusted, day = '2026-10-14', failure = '55P03') {
+  const original = entry(day);
+  const originalRequestJson = original.request, originalRequestSha256 = hash(originalRequestJson);
+  const releaseSha = 'a'.repeat(64), requestSha = originalRequestSha256;
+  const intent = { version: 'research-broker-intent-v1', requestSha, releaseSha, automaticWriteRetry: false,
+    admittedAt: '2026-10-16T10:41:00.000Z' };
+  const receipt = { version: 'research-broker-result-v1', requestSha, releaseSha, automaticWriteRetry: false,
+    finishedAt: '2026-10-16T10:41:02.000Z', code: 1, overflow: false, stdout: '',
+    stderr: JSON.stringify({ ok: false, error: failure, retryWriteAutomatically: false }) + '\n' };
+  const base = '/var/lib/football-research-broker/' + requestSha;
+  const receiptBytes = Buffer.from(JSON.stringify(receipt) + '\n');
+  trusted.set(base + '.receipt.json', receiptBytes);
+  trusted.set(base + '.intent.json', Buffer.from(JSON.stringify(intent)));
+  const retryRequest = { version: 'research-broker-request-v1', action: 'archive-retry',
+    originalRequestJson, originalRequestSha256, failedReceiptSha256: hash(receiptBytes) };
+  return { request: ' ' + JSON.stringify(retryRequest, null, 2) + '\r\n', readRequest: original.readRequest };
+}
+function revise(e, fields) {
+  return { ...e, request: JSON.stringify({ ...JSON.parse(e.request), ...fields }) };
+}
+test('manual retry is single, preserves original marker and verifies independently', async () => {
+  const trusted = new Map(), e = failedArchive(trusted), r = JSON.parse(e.request);
+  const key = store.reportKey(JSON.parse(e.readRequest).businessDate, store.KINDS[0]);
+  const markers = new Map([['archive-attempt:' + key, 'read-only']]);
+  const data = JSON.stringify({ entries: [e] }), ui = mount({ trusted, markers });
+  await ui.preview(data, true);
+  assert.equal(ui.calls.length, 0); assert.equal(ui.button('核对后仅归档报告'), undefined);
+  assert.ok(ui.text().includes(r.originalRequestSha256)); assert.ok(ui.text().includes(r.failedReceiptSha256));
+  assert.equal(ui.button(recoverButton).props.disabled, true);
+  ui.confirm(); await ui.recover(true);
+  assert.deepEqual(ui.posts(), [e.readRequest, e.request, e.readRequest]);
+  assert.equal(markers.get('archive-attempt:' + key), 'read-only');
+  assert.equal(ui.markers.size, 2); assert.equal(ui.rows.size, 1);
+  assert.match(ui.text(), /恢复后已独立核对原件/);
+  const already = mount({ rows: ui.rows, trusted });
+  await already.preview(data); already.confirm(); await already.recover();
+  assert.deepEqual(already.posts(), [e.readRequest]);
+  const batch = mount({ trusted });
+  await batch.preview(JSON.stringify({ entries: [e, failedArchive(trusted, '2026-10-15')] }));
+  assert.equal(batch.button(recoverButton), undefined);
+});
+test('retry refusal must bind the current route, attempt, key and exact bytes and cannot clear markers', async () => {
+  for (const error of ['REPORT_RETRY_NOT_ADMITTED_BUSY', 'REPORT_ARCHIVE_NOT_ADMITTED_BUSY']) {
+    const trusted = new Map(), e = failedArchive(trusted), data = JSON.stringify({ entries: [e] });
+    const ui = mount({ trusted, admit(init) {
+      return refusal({ ...init, body: JSON.parse(init.body).originalRequestJson },
+        { error, requestSha256: hash(init.body) }, { url: 'https://football.example/api/operator/research/report-retry' });
+    } });
+    await ui.preview(data); ui.confirm(); await ui.recover();
+    assert.deepEqual(ui.posts(), [e.readRequest, e.request]); assert.equal(ui.rows.size, 0);
+    assert.equal(ui.button(recoverButton), undefined); assert.equal(ui.markers.size, 1);
+    assert.equal(ui.text().includes('本次补存未受理'), error === 'REPORT_RETRY_NOT_ADMITTED_BUSY');
+  }
+});
+test('retry preflight rejects mixed batches, altered requests, nesting, invalid receipt hashes and foreign actions', async () => {
+  const e = failedArchive(new Map()), inner = JSON.parse(e.request);
+  const nested = JSON.stringify({ ...JSON.parse(inner.originalRequestJson), action: 'publish' });
+  for (const entries of [[entry('2026-10-15'), e], [e, entry('2026-10-15')],
+    [revise(e, { failedReceiptSha256: 'A'.repeat(64) })], [revise(e, { originalRequestSha256: '0'.repeat(64) })],
+    [revise(e, { originalRequestJson: inner.originalRequestJson.trim() })],
+    [revise(e, { originalRequestJson: e.request, originalRequestSha256: hash(e.request) })],
+    [revise(e, { action: 'publication-retry' })], [revise(e, { submitted: true })],
+    [revise(e, { originalRequestJson: nested, originalRequestSha256: hash(nested) })]]) {
+    const ui = mount();
+    await ui.preview(JSON.stringify({ entries }));
+    assert.equal(ui.calls.length, 0); assert.equal(ui.button(recoverButton), undefined);
+    assert.equal(ui.button('仅独立读回报告'), undefined);
+  }
+});
+
+test('recovery remains read-only without permission, for ambiguous reads, or after changed consent', async () => {
+  const trusted = new Map(), e = failedArchive(trusted), data = JSON.stringify({ entries: [e] });
+  const viewer = mount({ trusted, role: 'user' });
+  await viewer.preview(data); viewer.confirm(); await viewer.recover(); assert.equal(viewer.posts().length, 0);
+  const ui = mount({ trusted, respond: (_, value, n) => n === 2 ? { ...value, explicitRetry: true } : value });
+  await ui.preview(data); ui.confirm(); await ui.recover();
+  assert.deepEqual(ui.posts(), [e.readRequest]); assert.equal(ui.rows.size, 0);
+  const readOnly = mount({ trusted });
+  await readOnly.preview(data); readOnly.confirm(); await readOnly.read();
+  assert.deepEqual(readOnly.posts(), [e.readRequest]); assert.equal(readOnly.button(recoverButton).props.disabled, true);
+});
+
+test('only broker-verified original failure hashes and a completed 55P03 may reach the write service', async () => {
+  for (const failure of ['wrong-hash', 'REPORT_COMMIT_UNKNOWN_READ_BEFORE_RETRY', 'REPORT_COMMITTED_READBACK_UNVERIFIED', '42P01']) {
+    const trusted = new Map(), seed = failedArchive(trusted, '2026-10-14', failure === 'wrong-hash' ? '55P03' : failure);
+    const e = failure === 'wrong-hash' ? revise(seed, { failedReceiptSha256: 'f'.repeat(64) }) : seed;
+    const ui = mount({ trusted });
+    await ui.preview(JSON.stringify({ entries: [e] })); ui.confirm(); await ui.recover();
+    assert.deepEqual(ui.posts(), [e.readRequest, e.request]); assert.equal(ui.rows.size, 0);
+    assert.equal(ui.button(recoverButton), undefined); assert.match(ui.text(), /本批已停止/);
+  }
+});
+
+test('server-observed existing row and exact historical receipt both require a fresh independent read', async () => {
+  for (const mode of ['concurrent', 'receipt']) {
+    const trusted = new Map(), e = failedArchive(trusted);
+    const ui = mount({ trusted, respond(_, value, n) {
+      if (n !== 4) return value;
+      if (mode === 'receipt') return { ...value, replayedReceipt: true, originalFinishedAt: value.receivedAt };
+      const reply = { ...value, submitted: false, inserted: false };
+      delete reply.commitAcknowledged;
+      return reply;
+    } });
+    await ui.preview(JSON.stringify({ entries: [e] })); ui.confirm(); await ui.recover();
+    assert.deepEqual(ui.posts(), [e.readRequest, e.request, e.readRequest]); assert.match(ui.text(), /恢复后已独立核对原件/);
+  }
+});
+
+test('lost, altered or ambiguous recovery responses stop and only allow independent reads', async () => {
+  for (const change of [null, { explicitRetry: false }, { originalRequestSha256: 'e'.repeat(64) }, { submitted: false },
+    { submitted: false, inserted: false }, { inserted: null }, { commitAcknowledged: false },
+    { published: true }, { extra: true }, { replayedReceipt: true }, { originalFinishedAt: '2039-01-01T00:00:00.000Z' }]) {
+    const trusted = new Map(), e = failedArchive(trusted), entries = [e];
+    const ui = mount({ trusted, respond(_, value, n) {
+      if (n !== 4) return value;
+      if (change === null) throw Error('lost response');
+      return { ...value, ...change };
+    } });
+    await ui.preview(JSON.stringify({ entries })); ui.confirm(); await ui.recover();
+    assert.deepEqual(ui.posts(), [e.readRequest, e.request]); assert.equal(ui.rows.size, 1);
+    assert.match(ui.text(), /本批已停止/);
+    const next = mount({ rows: ui.rows, markers: ui.markers, trusted });
+    await next.preview(JSON.stringify({ entries: [e] }));
+    assert.equal(next.button(recoverButton), undefined);
+    await next.read(); assert.deepEqual(next.posts(), [e.readRequest]); assert.match(next.text(), /原件已核对/);
+    await next.preview(JSON.stringify({ entries: [entry()] }));
+    assert.equal(next.button('核对后仅归档报告'), undefined);
+  }
+});
+
 function refusal(init, fields = {}, options = {}) {
   const { json, sha256 } = JSON.parse(init.body);
   const key = store.prepare(Buffer.from(json), sha256).key;

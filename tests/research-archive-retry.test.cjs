@@ -48,9 +48,33 @@ test('outer whitespace or changed receipt cannot allocate a second archive retry
 });
 test('report retry uses the normal authenticated mutation handler and exact body',async()=>{
  const {Readable}=require('node:stream'),request=Buffer.from(JSON.stringify(fixture().make()));let auth=0,submissions=0;
- const handler=require('../server/researchWriteHttp.cjs').createResearchWriteHandler({accounts:{async authorizeMutation(){auth++;return{user:{id:'synthetic',role:'operator'}};}},submit:async raw=>{submissions++;a.deepEqual(raw,request);return{retryWriteAutomatically:false};}});
+ const handler=require('../server/researchWriteHttp.cjs').createResearchWriteHandler({archivePool:{query:async()=>({rows:[{ready:true}]})},accounts:{async authorizeMutation(){auth++;return{user:{id:'synthetic',role:'operator'}};}},submit:async raw=>{submissions++;a.deepEqual(raw,request);return{retryWriteAutomatically:false};}});
  const req=Readable.from([request]);Object.assign(req,{method:'POST',headers:{'content-type':'application/json'}});const res={writeHead(s){this.status=s;},end(b){this.body=JSON.parse(b);}};
  await handler(req,res,new URL('https://example.com/api/operator/research/report-retry'));a.equal(res.status,200);a.equal(auth,2);a.equal(submissions,1);
+});
+test('a busy or uncertain retry never consumes the single retry journal or returns an original admission nonce',async()=>{
+ const {Readable}=require('node:stream');
+ const raw=Buffer.from(JSON.stringify(fixture().make()));
+ for(const reply of [{rows:[{ready:false}]},{rows:[]},null]){
+  let submitted=0,checked=0;
+  const handler=require('../server/researchWriteHttp.cjs').createResearchWriteHandler({
+   accounts:{async authorizeMutation(){return {user:{id:'synthetic',role:'operator'}};}},
+   archivePool:{async query(sql){checked++;a.match(sql,/pg_try_advisory_xact_lock_shared/);return reply;}},
+   submit:async()=>{submitted++;throw Error('unexpected submit');}
+  });
+  const req=Object.assign(Readable.from([raw]),{method:'POST',headers:{'content-type':'application/json','x-archive-attempt':'a'.repeat(32)}});
+  const res={writeHead(s){this.status=s;},end(b){this.body=JSON.parse(b);}};
+  await handler(req,res,new URL('https://example.com/api/operator/research/report-retry'));
+  a.equal(checked,1);a.equal(submitted,0);a.equal(res.body.retryWriteAutomatically,false);
+  if(reply?.rows?.[0]?.ready===false){
+   a.equal(res.status,409);a.equal(res.body.error,'REPORT_RETRY_NOT_ADMITTED_BUSY');
+   a.equal(res.body.key,'research-report-2026-10-17-weekend-2200-full');
+   a.equal(res.body.attempt,'a'.repeat(32));a.equal(res.body.requestSha256,sha(raw));
+   a.equal(res.body.admitted,false);a.equal(res.body.submitted,false);
+  }else{
+   a.equal(res.status,503);a.equal(res.body.attempt,undefined);a.equal(res.body.admitted,undefined);
+  }
+ }
 });
 test('archive retry response validates original identity, full report bytes and commit or existing-read distinction',()=>{
  const f=fixture(),input=f.make(),raw=Buffer.from(JSON.stringify(input)),releaseSha='b'.repeat(64),now='2026-10-17T14:07:00.000Z';

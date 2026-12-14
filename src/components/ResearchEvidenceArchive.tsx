@@ -105,15 +105,16 @@ function utf8(value: unknown, limit: number) {
   check(bytes.length >= 2 && bytes.length <= limit && new TextDecoder().decode(bytes) === value, '原件编码或字节数不符。');
   return bytes;
 }
-function original(value: string, fields: string) {
+function original(value: string, fields?: string) {
   utf8(value, 1024 * 1024);
   const result: unknown = JSON.parse(value);
   record(result, fields);
   return result;
 }
+type Recovery = Readonly<{ originalRequestSha256: string; failedReceiptSha256: string }>;
 type Report = Readonly<{
   key: string; businessDate: string; reportKind: string; generatedAt: string; sha256: string;
-  bytes: number; json: string; request: string; readRequest: string;
+  bytes: number; json: string; request: string; readRequest: string; recovery?: Recovery;
 }>;
 async function prepareReportBatch(text: string) {
   check(text.length <= 8 * 1024 * 1024, '请拆分清单。');
@@ -125,7 +126,23 @@ async function prepareReportBatch(text: string) {
     record(entry, 'readRequest,request');
     const { request, readRequest } = entry;
     check(typeof request === 'string' && typeof readRequest === 'string', '请使用两个原始请求字符串。');
-    const write = original(request, 'action,json,sha256,version');
+    let write = original(request);
+    let recovery: Recovery | undefined;
+    if (write.action === 'archive-retry') {
+      record(write, 'action,failedReceiptSha256,originalRequestJson,originalRequestSha256,version');
+      const { originalRequestJson, originalRequestSha256, failedReceiptSha256 } = write;
+      check(write.version === requestVersion && typeof originalRequestJson === 'string'
+        && typeof originalRequestSha256 === 'string' && /^[a-f0-9]{64}$/.test(originalRequestSha256)
+        && typeof failedReceiptSha256 === 'string' && /^[a-f0-9]{64}$/.test(failedReceiptSha256)
+        && await sha256Hex(utf8(originalRequestJson, 1024 * 1024)) === originalRequestSha256,
+      '恢复请求或原请求摘要不符。');
+      // Only the broker can compare this digest with the trusted failed receipt and intent.
+      recovery = Object.freeze({ originalRequestSha256, failedReceiptSha256 });
+      write = original(originalRequestJson, 'action,json,sha256,version');
+    } else {
+      record(write, 'action,json,sha256,version');
+    }
+    check(!recovery || input.entries.length === 1, '失败补存必须逐份确认，每次仅限一份。');
     const read = original(readRequest, 'action,businessDate,reportKind,sha256,version');
     check(write.version === requestVersion && read.version === requestVersion && write.action === 'archive'
       && read.action === 'archive-read' && typeof write.json === 'string', '只接受研究报告归档和读回请求。');
@@ -146,13 +163,16 @@ async function prepareReportBatch(text: string) {
     const key = `research-report-${businessDate}-${reportKind}`;
     check(!reports.some(r => r.key === key), '同一日期与类型不能重复。');
     reports.push(Object.freeze({ key, businessDate, reportKind, generatedAt, sha256, bytes: bytes.length,
-      json: write.json, request, readRequest }));
+      json: write.json, request, readRequest, recovery }));
   }
   return Object.freeze(reports);
 }
 
 function canSubmitReport(report: Report) {
-  try { return !!navigator.locks && localStorage.getItem('archive-attempt:' + report.key) === null; }
+  try {
+    return !!navigator.locks && localStorage.getItem('archive-retry-attempt:' + report.key) === null
+      && (!!report.recovery || localStorage.getItem('archive-attempt:' + report.key) === null);
+  }
   catch { return false; }
 }
 function verifyReport(result: JsonObject, report: Report, write: boolean) {
@@ -161,17 +181,41 @@ function verifyReport(result: JsonObject, report: Report, write: boolean) {
     record(result, 'key,ok,retryWriteAutomatically,state');
     return null;
   }
-  const fields = 'bytes,generatedAt,key,ok,originalJson,published,readbackVerified,receivedAt,recommendationEligibilityVerified,retryWriteAutomatically,sha256,state,verificationScope';
-  record(result, write ? fields.replace('bytes,generatedAt,', 'bytes,commitAcknowledged,generatedAt,inserted,') : fields);
+  const fields = ['bytes', 'generatedAt', 'key', 'ok', 'originalJson', 'published', 'readbackVerified', 'receivedAt',
+    'recommendationEligibilityVerified', 'retryWriteAutomatically', 'sha256', 'state', 'verificationScope'];
+  if (write) {
+    fields.push('inserted');
+    check(typeof result.inserted === 'boolean', '归档结果字段不符。');
+    if (report.recovery) {
+      fields.push('explicitRetry', 'originalRequestSha256', 'submitted');
+      check(result.explicitRetry === true && result.originalRequestSha256 === report.recovery.originalRequestSha256
+        && typeof result.submitted === 'boolean' && (result.submitted || !result.inserted), '恢复回执与原请求不符。');
+      if (result.replayedReceipt === true) {
+        fields.push('replayedReceipt', 'originalFinishedAt');
+        check(timestamp(result.originalFinishedAt) >= timestamp(result.receivedAt)
+          && timestamp(result.originalFinishedAt) <= Date.now(), '历史回执时间不符。');
+      }
+    }
+    if (!report.recovery || result.submitted === true) {
+      fields.push('commitAcknowledged');
+      check(result.commitAcknowledged === true, '归档提交未确认。');
+    }
+  }
+  record(result, fields.sort().join(','));
   check(result.state === 'report-archived' && result.sha256 === report.sha256 && result.originalJson === report.json
     && result.bytes === report.bytes && result.generatedAt === report.generatedAt
     && typeof result.receivedAt === 'string' && timestamp(result.receivedAt) >= timestamp(report.generatedAt) && timestamp(result.receivedAt) <= Date.now()
     && result.readbackVerified === true && result.verificationScope === 'archive-byte-integrity-only'
-    && result.published === false && result.recommendationEligibilityVerified === false
-    && (!write || (result.commitAcknowledged === true && typeof result.inserted === 'boolean')), '原文或归档回执不符。');
+    && result.published === false && result.recommendationEligibilityVerified === false, '原文或归档回执不符。');
   return result.receivedAt;
 }
 
+function writePath(report: Report) {
+  return report.recovery ? archivePath + '-retry' : archivePath;
+}
+function markerKey(report: Report) {
+  return (report.recovery ? 'archive-retry-attempt:' : 'archive-attempt:') + report.key;
+}
 async function runReportBatch(reports: readonly Report[], userId: string, archive: boolean,
   signal: AbortSignal, progress: (key: string, status: string) => void) {
   let csrf = '';
@@ -183,24 +227,28 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
       headers: { Accept: 'application/json', ...(body && { 'Content-Type': 'application/json', 'x-csrf-token': csrf }),
         ...(attempt && { 'x-archive-attempt': attempt.id }) }, body });
     check(response.status !== 429, '已达到研究接口共享限额，稍后请单独读回核对。');
-    if (response.status === 409 && attempt && path === archivePath && body === attempt.report.request) {
+    if (response.status === 409 && attempt && path === writePath(attempt.report) && body === attempt.report.request) {
       // Only this exact pre-broker refusal may release this operation's own marker.
       const refused = '无法确认本次请求是否受理。';
-      check(response.redirected === false && response.url === location.origin + archivePath
+      check(response.redirected === false && response.url === location.origin + path
         && /^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(response.headers.get('Content-Type') ?? ''), refused);
       const raw = await response.arrayBuffer();
       check(raw.byteLength <= 4096, refused);
       const text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
       const result: unknown = JSON.parse(text);
       record(result, 'admitted,attempt,error,key,ok,requestSha256,retryWriteAutomatically,submitted');
-      check(text === JSON.stringify(result) && result.ok === false && result.error === 'REPORT_ARCHIVE_NOT_ADMITTED_BUSY'
+      check(text === JSON.stringify(result) && result.ok === false && result.error === (attempt.report.recovery ? 'REPORT_RETRY_NOT_ADMITTED_BUSY' : 'REPORT_ARCHIVE_NOT_ADMITTED_BUSY')
         && result.admitted === false && result.submitted === false && result.retryWriteAutomatically === false
         && result.attempt === attempt.id && result.key === attempt.report.key
         && result.requestSha256 === await sha256Hex(new TextEncoder().encode(body)), refused);
       active.throwIfAborted();
       const key = 'archive-attempt:' + attempt.report.key;
       check(attempt.lock?.name === key && attempt.lock.mode === 'exclusive'
-        && localStorage.getItem(key) === 'read-only:' + attempt.id, refused);
+        && localStorage.getItem(markerKey(attempt.report)) === 'read-only:' + attempt.id, refused);
+      if (attempt.report.recovery) {
+        // The refusal covers this attempt only. Keep both markers and never resubmit.
+        throw new ReportNotAdmitted('数据库繁忙，本次补存未受理。原提交记录保留，仅可读回。');
+      }
       localStorage.removeItem(key);
       check(localStorage.getItem(key) === null, refused);
       throw new ReportNotAdmitted('数据库繁忙，本次归档未受理。请稍后单独核对该报告并重新手动确认。');
@@ -227,10 +275,10 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
       check(attempt.lock?.name === key && attempt.lock.mode === 'exclusive' && canSubmitReport(report),
         '已有提交尝试或无法锁定原件。');
       const marker = 'read-only:' + attempt.id;
-      localStorage.setItem(key, marker);
-      check(localStorage.getItem(key) === marker, '未能保存防重复标记。');
+      localStorage.setItem(markerKey(report), marker);
+      check(localStorage.getItem(markerKey(report)) === marker, '未能保存防重复标记。');
     }
-    const result = attempt ? await request(archivePath, report.request, attempt)
+    const result = attempt ? await request(writePath(report), report.request, attempt)
       : await request('/api/operator/research/report-read', report.readRequest);
     return verifyReport(result, report, !!attempt);
   }
@@ -251,7 +299,7 @@ async function runReportBatch(reports: readonly Report[], userId: string, archiv
         return post(report, attempt);
       }).finally(() => { attempt.lock = null; });
       check(received && await post(report) === received, '独立读回与归档回执不符。');
-      progress(report.key, '归档及读回已核对，归档时间 ' + received);
+      progress(report.key, (report.recovery ? '恢复后已独立核对原件，归档时间 ' : '归档及读回已核对，归档时间 ') + received);
     }
   }
 }
@@ -263,6 +311,7 @@ export function ResearchReportArchive({ userId }: { userId: string }) {
   const [error, setError] = useState(''), [status, setStatus] = useState<Record<string, string>>({});
   const operation = useRef<AbortController | null>(null);
   useEffect(() => () => operation.current?.abort(), []);
+  const recovery = reports[0]?.recovery;
   const writable = reports.length > 0 && reports.every(canSubmitReport);
   function reset() {
     setReports([]); setConfirmed(false); setStatus({}); setError('');
@@ -309,6 +358,12 @@ export function ResearchReportArchive({ userId }: { userId: string }) {
           onChange={event => { reset(); setText(event.target.value); }} /></>}
       <button type="button" className="account-secondary" disabled={busy || (!file && !text)} onClick={() => void run('preview')}>本地核对并预览报告</button>
     </div>
+    {recovery && <div style={{ overflowWrap: 'anywhere' }}>
+      <strong>单份人工补存 · 仅限已确认的 55P03 锁超时</strong>
+      <p>原请求 SHA-256 {recovery.originalRequestSha256}</p>
+      <p>失败回执 SHA-256 {recovery.failedReceiptSha256}</p>
+      <p>服务器将核验原回执及一次性记录。浏览器超时、结果不明的报告仅可读回。</p>
+    </div>}
     {reports.length > 0 && <>
       {reports.map(r => <div key={r.key} style={{ overflowWrap: 'anywhere' }}>
         <p><strong>{r.businessDate} · {reportKinds.get(r.reportKind)}</strong>（{r.reportKind}） · {r.bytes} 字节</p>
@@ -318,8 +373,9 @@ export function ResearchReportArchive({ userId }: { userId: string }) {
       <button type="button" className="account-secondary" disabled={busy} onClick={() => void run('read')}>仅独立读回报告</button>
       {writable ? <>
         <label className="account-check"><input type="checkbox" disabled={busy} checked={confirmed} onChange={event => setConfirmed(event.target.checked)} />
-          我已核对原件和摘要，确认此前未尝试提交。仅对当前未查到的报告首次归档，结果不明时只读回。</label>
-        <button type="button" className="account-primary" disabled={busy || !confirmed} onClick={() => void run('archive')}>核对后仅归档报告</button>
+          {recovery ? '我已核对原件、55P03 回执及本次单独授权，确认未补存过。仅在未查到原件时补存一次。'
+            : '我已核对原件和摘要，确认此前未尝试提交。仅对当前未查到的报告首次归档，结果不明时只读回。'}</label>
+        <button type="button" className="account-primary" disabled={busy || !confirmed} onClick={() => void run('archive')}>{recovery ? '仅恢复已核对的 55P03 失败报告' : '核对后仅归档报告'}</button>
       </> : <p className="account-note">本批已有尝试记录或无法保存防重复标记，仅可读回。其他未尝试的报告请单独核对。</p>}
     </>}
     {busy && <p role="status">正在核对，请勿重复操作。</p>}
