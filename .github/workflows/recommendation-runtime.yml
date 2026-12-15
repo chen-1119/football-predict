@@ -157,6 +157,9 @@ on:
       - 'tests/model-settlement-publication.test.cjs'
       - 'scripts/walkForwardValidation.cjs'
       - 'scripts/runModelBacktest.cjs'
+      - 'scripts/residualMarketModel.cjs'
+      - 'scripts/residualMarketWalkForward.cjs'
+      - 'scripts/verifyResidualMarketWalkForward.cjs'
       - 'scripts/candidateProspectiveLedger.cjs'
       - 'scripts/captureCandidateProspectiveDeadline.cjs'
       - 'tests/candidate-retired-settlement.test.cjs'
@@ -470,7 +473,7 @@ jobs:
       - run: node --test tests/candidate-retired-settlement.test.cjs
       - run: node scripts/verifyCandidateProspectiveLedger.cjs
       - run: node scripts/verifyCandidateReleaseContinuity.cjs
-      - run: node scripts/verifyWalkForwardValidation.cjs && node --test tests/matchday-walk-forward.test.cjs
+      - run: node scripts/verifyWalkForwardValidation.cjs && node scripts/verifyResidualMarketWalkForward.cjs && node --test tests/matchday-walk-forward.test.cjs
       - run: node --test tests/recommendation-live-official-handicap.test.cjs tests/recommendation-coherent-primary.test.cjs tests/recommendation-unified.test.cjs tests/recommendation-center-view.test.cjs tests/recommendation-combo-availability.test.cjs tests/recommendation-warehouse-sp.test.cjs tests/recommendation-warehouse-sp-view.test.cjs tests/recommendation-live-market.test.cjs tests/recommendation-handicap-margin.test.cjs tests/recommendation-mixed-combo.test.cjs tests/recommendation-quality-report.test.cjs tests/recommendation-had-direction.test.cjs
       - run: node --test tests/data-coverage.test.cjs tests/market-comparison.test.cjs tests/recommendation-review-page.test.cjs tests/recommendation-review-frontend.test.cjs tests/recommendation-dual-research.test.cjs tests/recommendation-schema-bridge.test.cjs
       - run: node --test tests/market-collector-policy.test.cjs tests/market-store.test.cjs tests/market-signal-bridge.test.cjs tests/market-http.test.cjs tests/market-features.test.cjs tests/market-quote-refresh.test.cjs
