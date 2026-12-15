@@ -1,0 +1,27 @@
+name: League baseline research checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/league-baseline-research.yml'
+      - 'scripts/runOpenFootballBaselineResearch.cjs'
+      - 'scripts/runLeagueBaselineExperiment.cjs'
+      - 'scripts/expandedLeagueHistoryParser.cjs'
+      - 'scripts/collectLeagueTextHistory.cjs'
+      - 'src/services/leagueBaselineScope.cjs'
+      - 'tests/openfootball-baseline-research.test.cjs'
+      - 'tests/league-history-training.test.cjs'
+
+permissions:
+  contents: read
+
+jobs:
+  research:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - run: node --test tests/league-history-training.test.cjs tests/openfootball-baseline-research.test.cjs
