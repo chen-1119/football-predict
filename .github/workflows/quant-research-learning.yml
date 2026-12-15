@@ -1,0 +1,149 @@
+name: Quant research learning loop
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/quant-research-learning.yml'
+      - 'scripts/openLigaResearchSource.cjs'
+      - 'scripts/collectOpenLigaResearch.cjs'
+      - 'scripts/researchLearningCycle.cjs'
+      - 'scripts/runResearchLearningCycle.cjs'
+      - 'scripts/researchStateBranch.cjs'
+      - 'scripts/runLeagueBaselineExperiment.cjs'
+      - 'scripts/collectLeagueTextHistory.cjs'
+      - 'src/services/leagueBaselineScope.cjs'
+      - 'src/services/strictInstant.cjs'
+      - 'src/services/prematchV3Clock.cjs'
+      - 'tests/openliga-research-source.test.cjs'
+      - 'tests/research-learning-cycle.test.cjs'
+      - 'tests/research-state-branch.test.cjs'
+      - 'docs/quant-research-state-readme.md'
+      - 'docs/openligadb-data-license.md'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/quant-research-learning.yml'
+      - 'scripts/openLigaResearchSource.cjs'
+      - 'scripts/collectOpenLigaResearch.cjs'
+      - 'scripts/researchLearningCycle.cjs'
+      - 'scripts/runResearchLearningCycle.cjs'
+      - 'scripts/researchStateBranch.cjs'
+      - 'scripts/runLeagueBaselineExperiment.cjs'
+      - 'scripts/collectLeagueTextHistory.cjs'
+      - 'src/services/leagueBaselineScope.cjs'
+      - 'src/services/strictInstant.cjs'
+      - 'src/services/prematchV3Clock.cjs'
+  schedule:
+    # UTC; Beijing 03:17, 09:17, 15:17, 21:17. GitHub may queue cron runs.
+    - cron: '17 1,7,13,19 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: quant-research-learning-${{ github.event_name == 'pull_request' && github.ref || 'state' }}
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Source, real learning loop and durable Git state regressions
+        run: node --test tests/league-history-training.test.cjs tests/openliga-research-source.test.cjs tests/research-learning-cycle.test.cjs tests/research-state-branch.test.cjs
+
+  iterate:
+    needs: checks
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Offset scheduled API calls
+        if: github.event_name == 'schedule'
+        run: node -e "setTimeout(() => {}, require('node:crypto').randomInt(0, 15000))"
+      - name: Restore durable research state
+        id: restore
+        run: node scripts/researchStateBranch.cjs restore --directory "$RUNNER_TEMP/quant-research-state" --checkpoint "$RUNNER_TEMP/quant-research-checkpoint.json"
+      - name: Observe recent source data with change detection and backoff
+        id: collect
+        continue-on-error: true
+        run: node scripts/collectOpenLigaResearch.cjs --state-dir "$RUNNER_TEMP/quant-research-state/source" --raw-dir "$RUNNER_TEMP/openliga-raw" --season 2026 > "$RUNNER_TEMP/quant-source-result.json"
+      - name: Settle frozen forecasts, evaluate candidates and train on new labels
+        id: learn
+        if: steps.collect.outcome == 'success'
+        continue-on-error: true
+        run: node scripts/runResearchLearningCycle.cjs --snapshot "$RUNNER_TEMP/quant-research-state/source/snapshot.json" --state-dir "$RUNNER_TEMP/quant-research-state/learning" > "$RUNNER_TEMP/quant-learning-result.json"
+      - name: Record distinct collection and learning outcomes
+        if: always() && steps.restore.outcome == 'success'
+        env:
+          QUANT_COLLECTION_OUTCOME: ${{ steps.collect.outcome }}
+          QUANT_LEARNING_OUTCOME: ${{ steps.learn.outcome }}
+        run: |
+          node <<'JS'
+          const fs = require('node:fs'), path = require('node:path');
+          const root = path.join(process.env.RUNNER_TEMP, 'quant-research-state');
+          function read(name) {
+            try { return JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP, name), 'utf8')); }
+            catch { return null; }
+          }
+          const source = read('quant-source-result.json'), learning = read('quant-learning-result.json');
+          const report = {
+            version: 'quant-research-run-status-v1', recordedAt: new Date().toISOString(),
+            sourceCodeCommit: process.env.GITHUB_SHA,
+            workflowRunUrl: process.env.GITHUB_SERVER_URL + '/' + process.env.GITHUB_REPOSITORY + '/actions/runs/' + process.env.GITHUB_RUN_ID,
+            collectionOutcome: process.env.QUANT_COLLECTION_OUTCOME,
+            learningOutcome: process.env.QUANT_LEARNING_OUTCOME,
+            source, learning, persistence: 'prepared-for-branch-commit',
+            researchOnly: true, productionEligible: false
+          };
+          fs.writeFileSync(path.join(root, 'run-status.json'), JSON.stringify(report, null, 2) + '\n');
+          const lines = ['## Research learning cycle', '',
+            '| Field | Actual result |', '| --- | --- |',
+            '| Collection step | ' + report.collectionOutcome + ' |',
+            '| Learning step | ' + report.learningOutcome + ' |',
+            '| Learning status | ' + (learning?.status ?? 'not completed') + ' |',
+            '| Training reason | ' + (learning?.reason ?? 'see failed step') + ' |',
+            '| Valid labels | ' + (learning?.validLabels ?? 'unknown') + ' |',
+            '| New labels | ' + (learning?.newLabels ?? 'unknown') + ' |',
+            '| Model versions | ' + (learning?.modelVersions ?? 'unknown') + ' |',
+            '| Frozen forecasts | ' + (learning?.forecasts ?? 'unknown') + ' |',
+            '| Settlements | ' + (learning?.settlements ?? 'unknown') + ' |', '',
+            'Research only. Prepared state is not a successful persistence receipt.', ''];
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join('\n'));
+          JS
+      - name: Persist validated research state with expected-head lease
+        id: persist
+        if: always() && steps.restore.outcome == 'success'
+        continue-on-error: true
+        run: node scripts/researchStateBranch.cjs publish --directory "$RUNNER_TEMP/quant-research-state" --checkpoint "$RUNNER_TEMP/quant-research-checkpoint.json" > "$RUNNER_TEMP/quant-publish-result.json"
+      - name: Verify actual persistence and overall outcome
+        if: always() && steps.restore.outcome == 'success'
+        env:
+          QUANT_COLLECTION_OUTCOME: ${{ steps.collect.outcome }}
+          QUANT_LEARNING_OUTCOME: ${{ steps.learn.outcome }}
+          QUANT_PERSIST_OUTCOME: ${{ steps.persist.outcome }}
+        run: |
+          node <<'JS'
+          const fs = require('node:fs'), path = require('node:path');
+          let persisted = null;
+          try { persisted = JSON.parse(fs.readFileSync(path.join(process.env.RUNNER_TEMP, 'quant-publish-result.json'), 'utf8')); } catch {}
+          const success = ['QUANT_COLLECTION_OUTCOME', 'QUANT_LEARNING_OUTCOME', 'QUANT_PERSIST_OUTCOME']
+            .every(key => process.env[key] === 'success') && persisted?.durable === true;
+          fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, '\n## Durable persistence\n\n'
+            + (persisted?.durable ? 'Confirmed state branch commit: ' + persisted.commit : 'Not confirmed; inspect failed steps.')
+            + '\n\nOverall execution: ' + (success ? 'completed' : 'failed or blocked') + '\n');
+          if (!success) process.exitCode = 1;
+          JS
