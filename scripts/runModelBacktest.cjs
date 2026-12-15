@@ -4080,6 +4080,10 @@ const residualMarketWalkForward = evaluateResidualMarketWalkForward(
     .filter((row) => row.strictMarketProbabilities)
     .map((row) => ({
       ...row,
+      // Strict probabilities and historical features share the frozen decision
+      // boundary; the outer forecast clock belongs to legacy diagnostics.
+      forecastTime: row.strictDecisionAt,
+      historicalModelObservedAt: row.strictHistoricalFeatureSnapshot?.latestResultObservedAt,
       marketProbabilities: row.strictMarketProbabilities,
       currentModelProbabilities: row.strictModelProbabilities,
       historicalModelProbabilities: row.strictHistoricalBlendProbabilities,

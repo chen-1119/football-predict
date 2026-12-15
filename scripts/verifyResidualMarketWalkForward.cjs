@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const {
   RESIDUAL_MARKET_WALK_FORWARD_VERSION,
   evaluateResidualMarketWalkForward,
@@ -66,6 +67,100 @@ const syntheticRows = (count = 205) => {
 const options = { iterations: 90 };
 const rows = syntheticRows();
 const baseline = evaluateResidualMarketWalkForward(rows, options);
+
+// Execute the backtest's actual input projection without running its datastore
+// reads or artifact writes. Module-only tests cannot catch a wrong caller clock.
+const residualCallStart = backtestSource.indexOf(
+  "const residualMarketWalkForward = evaluateResidualMarketWalkForward(",
+);
+const residualCallEnd = backtestSource.indexOf("const historicalModelRows =", residualCallStart);
+assert.ok(residualCallStart >= 0 && residualCallEnd > residualCallStart);
+const projectBacktestResidualRows = (promotionProbabilityRows) => {
+  let projected = null;
+  vm.runInNewContext(backtestSource.slice(residualCallStart, residualCallEnd), {
+    promotionProbabilityRows,
+    evaluateResidualMarketWalkForward: (input) => { projected = input; },
+  });
+  assert.ok(Array.isArray(projected), "the backtest must pass its strict cohort to the evaluator");
+  return projected;
+};
+const HOUR_MS = 60 * 60 * 1000;
+const clockStart = Date.parse("2024-01-01T08:00:00.000Z");
+const strictClockRows = rows.map((row, index) => {
+  const decisionMs = clockStart + index * HOUR_MS;
+  return {
+    ...row,
+    forecastTime: new Date(decisionMs).toISOString(),
+    strictDecisionAt: new Date(decisionMs).toISOString(),
+    featureObservedAt: new Date(decisionMs - HOUR_MS).toISOString(),
+    kickoffTime: new Date(decisionMs + 2 * HOUR_MS).toISOString(),
+    resultObservedAt: new Date(decisionMs + 4 * HOUR_MS + 20 * 60 * 1000).toISOString(),
+    strictMarketProbabilities: row.marketProbabilities,
+    strictModelProbabilities: row.currentModelProbabilities,
+    strictHistoricalBlendProbabilities: row.historicalModelProbabilities,
+    strictHistoricalFeatureSnapshot: {
+      latestResultObservedAt: new Date(decisionMs - 30 * 60 * 1000).toISOString(),
+    },
+  };
+});
+const withOuterForecastOffset = (input, minutes) => input.map((row) => ({
+  ...row,
+  forecastTime: new Date(Date.parse(row.strictDecisionAt) + minutes * 60 * 1000).toISOString(),
+}));
+let strictClockBaseline = null;
+for (const offsetMinutes of [0, 59, -59]) {
+  const input = withOuterForecastOffset(strictClockRows, offsetMinutes);
+  const inputBefore = JSON.stringify(input);
+  const projected = projectBacktestResidualRows(input);
+  assert.equal(JSON.stringify(input), inputBefore, "strict projection must not rewrite diagnostic rows");
+  for (const row of projected) {
+    assert.equal(row.forecastTime, row.strictDecisionAt,
+      `outer forecast offset ${offsetMinutes}m must not move the frozen decision boundary`);
+    assert.equal(row.historicalModelObservedAt, row.strictHistoricalFeatureSnapshot.latestResultObservedAt,
+      "the existing strict historical watermark must reach the evaluator");
+  }
+  const report = evaluateResidualMarketWalkForward(projected, options);
+  assert.equal(report.status, "evaluated-shadow");
+  if (strictClockBaseline === null) {
+    strictClockBaseline = report;
+    const unchanged = evaluateResidualMarketWalkForward(strictClockRows, options);
+    assert.deepEqual(report.aggregate, unchanged.aggregate,
+      "an already aligned forecast must retain its probability metrics");
+  } else {
+    assert.deepEqual(report, strictClockBaseline,
+      "earlier or later outer clocks must not change strict folds, fits or metrics");
+  }
+  for (const fold of report.folds) {
+    const frozenDecision = strictClockRows[fold.window.startIndex].strictDecisionAt;
+    assert.equal(fold.window.startForecastTime, frozenDecision);
+    assert.ok(Date.parse(fold.training.trainedThrough) < Date.parse(frozenDecision),
+      "training results must be known before the actual frozen decision");
+  }
+}
+const firstStrictFold = strictClockBaseline.folds[0];
+const pendingResultIndex = firstStrictFold.window.startIndex - 4;
+const pendingResultMs = Date.parse(strictClockRows[pendingResultIndex].resultObservedAt);
+const firstDecisionMs = Date.parse(firstStrictFold.window.startForecastTime);
+assert.ok(pendingResultMs > firstDecisionMs && pendingResultMs < firstDecisionMs + 59 * 60 * 1000,
+  "the regression fixture must contain a result between the frozen and outer clocks");
+const changedPendingResult = strictClockRows.map((row, index) => index === pendingResultIndex
+  ? { ...row, actual: row.actual === "1" ? "2" : "1" }
+  : row);
+const pendingResultReport = evaluateResidualMarketWalkForward(
+  projectBacktestResidualRows(withOuterForecastOffset(changedPendingResult, 59)), options,
+);
+assert.deepEqual(pendingResultReport.folds[0], firstStrictFold,
+  "a result received after the frozen decision cannot affect that fold's fit or scores");
+const futureHistory = strictClockRows.map((row, index) => index === 150 ? {
+  ...row,
+  strictHistoricalFeatureSnapshot: {
+    latestResultObservedAt: new Date(Date.parse(row.strictDecisionAt) + 1).toISOString(),
+  },
+} : row);
+const futureHistoryReport = evaluateResidualMarketWalkForward(projectBacktestResidualRows(futureHistory), options);
+assert.equal(futureHistoryReport.status, "blocked-shadow");
+assert.equal(futureHistoryReport.input.rejectedByReason["feature-observed-after-forecast"], 1,
+  "the existing evaluator must reject a future strict historical watermark");
 
 assert.equal(baseline.version, RESIDUAL_MARKET_WALK_FORWARD_VERSION);
 assert.equal(baseline.status, "evaluated-shadow");
@@ -276,6 +371,10 @@ console.log(JSON.stringify({
     finalModelParametersBound: true,
     candidateReadinessFailClosed: true,
     zeroSampleShadow: true,
+    strictCallerClockBinding: true,
+    strictCallerFutureResultIsolation: true,
+    strictCallerHistoricalWatermark: true,
+    alignedCallerMetricsUnchanged: true,
     shadowOnly: true,
   },
 }, null, 2));
