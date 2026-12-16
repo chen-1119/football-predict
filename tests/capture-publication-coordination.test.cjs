@@ -140,7 +140,7 @@ test('actual official-generation caller drains captures and preserves its origin
   const work = caller({ isInterrupted: () => false, task: async () => { writes++; assert.equal(h.state.inFlight, false); return { original: 'generation' }; } });
   await turn(); assert.equal(writes, 0); closed.resolve(); assert.deepEqual(await work, { original: 'generation' }); assert.equal(releases, 1);
 });
-test('capture budgets, child termination, heap allocation and cadence retain exact audited source', () => {
+test('capture budgets, child termination, heap allocation and cadence retain exact audited source', async () => {
   const ts = require('typescript'), crypto = require('node:crypto'), source = fs.readFileSync(path.join(__dirname, '../scripts/runSyncWorker.cjs'), 'utf8').replace(/\r\n/g, '\n'), sf = ts.createSourceFile('worker.cjs', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   // Exact implementations from the merged 804646cc parent; scheduling wrappers
   // cannot silently extend an existing child budget or change a success gate.
@@ -153,7 +153,85 @@ test('capture budgets, child termination, heap allocation and cadence retain exa
   const declarations = sf.statements.flatMap(n => ts.isVariableStatement(n) ? [...n.declarationList.declarations] : ts.isFunctionDeclaration(n) ? [n] : []);
   for (const [name, hash] of Object.entries(expected)) { const node = declarations.find(n => n.name?.getText(sf) === name); assert(node, name);
     assert.equal(crypto.createHash('sha256').update((node.initializer || node).getText(sf)).digest('hex'), hash, name); }
-  assert(source.includes("captureInputPublicationCoordinator.attach(candidateDeadlineHeartbeat, 'candidate')"));
   assert(source.includes("captureInputPublicationCoordinator.attach(benchmarkDeadlineHeartbeat, 'benchmark')"));
   assert.equal((source.match(/captureInputPublicationCoordinator\.run\('datastore:generation'/g) || []).length, 2);
+  // Execute the actual main binding, so the second child must remain a dynamic
+  // lookup after startup. Calling the composite helper alone cannot prove that
+  // the production coordinator owns either child through this binding.
+  const main = declarations.find(n => n.name?.getText(sf) === 'main').initializer;
+  const combined = main.body.statements.filter(n => ts.isVariableStatement(n)
+    && n.declarationList.declarations.some(d => d.name.getText(sf) === 'combinedCandidateCaptureLane'));
+  const attachments = main.body.statements.filter(n => ts.isExpressionStatement(n)
+    && ts.isCallExpression(n.expression)
+    && n.expression.expression.getText(sf) === 'captureInputPublicationCoordinator.attach'
+    && n.expression.arguments[1]?.text === 'candidate');
+  assert.equal(combined.length, 1); assert.equal(attachments.length, 1);
+  assert.equal(attachments[0].expression.arguments.length, 2);
+  assert.equal(attachments[0].expression.arguments[0].getText(sf), 'combinedCandidateCaptureLane');
+  const expression = combined[0].declarationList.declarations[0].initializer;
+  assert(ts.isConditionalExpression(expression));
+  assert.equal(expression.condition.getText(sf), 'candidateDeadlineHeartbeat');
+  assert.equal(expression.whenFalse.kind, ts.SyntaxKind.NullKeyword);
+  assert(ts.isCallExpression(expression.whenTrue));
+  assert.equal(expression.whenTrue.expression.getText(sf), 'composeCandidateCaptureLanes');
+  assert.equal(expression.whenTrue.arguments.length, 2);
+  assert.equal(expression.whenTrue.arguments[0].getText(sf), 'candidateDeadlineHeartbeat');
+  const secondary = expression.whenTrue.arguments[1];
+  assert(ts.isArrowFunction(secondary)); assert.equal(secondary.parameters.length, 0);
+  assert.equal(secondary.body.getText(sf), 'modelLearningDeadlineHeartbeat');
+  const inheritedPauses = [];
+  const findInheritedPause = node => {
+    if (ts.isIfStatement(node) && node.expression.getText(sf) === 'candidateDeadlineHeartbeat.paused') inheritedPauses.push(node);
+    ts.forEachChild(node, findInheritedPause);
+  };
+  findInheritedPause(main.body); assert.equal(inheritedPauses.length, 1);
+  assert.equal(inheritedPauses[0].thenStatement.getText(sf), 'combinedCandidateCaptureLane?.pause();');
+  const bind = context => vm.runInNewContext(combined[0].getText(sf) + '\n'
+    + attachments[0].getText(sf)
+    + '\n({ handle: combinedCandidateCaptureLane, setResidual: handle => { modelLearningDeadlineHeartbeat = handle; },'
+    + ' inheritPause: () => { ' + inheritedPauses[0].getText(sf) + ' } });', context);
+  const formalClosed = deferred(), residualClosed = deferred();
+  const formal = heartbeat({ pending: formalClosed }), residual = heartbeat({ pending: residualClosed }), benchmark = heartbeat();
+  const coordinator = create(), calls = [], original = Object.freeze({ original: 'generation' });
+  const compose = require('../scripts/runSyncWorker.cjs').composeCandidateCaptureLanes;
+  const binding = bind({ candidateDeadlineHeartbeat: formal.handle, modelLearningDeadlineHeartbeat: null,
+    captureInputPublicationCoordinator: coordinator,
+    composeCandidateCaptureLanes: (...args) => { calls.push(args); return compose(...args); } });
+  assert.equal(calls.length, 1); assert.equal(calls[0][0], formal.handle); assert.equal(calls[0][1](), null);
+  binding.setResidual(residual.handle); assert.equal(calls[0][1](), residual.handle);
+  coordinator.attach(benchmark.handle, 'benchmark');
+  let writes = 0;
+  const publication = coordinator.run('datastore:generation', async () => {
+    writes++; assert.equal(formal.state.inFlight, false); assert.equal(residual.state.inFlight, false);
+    assert(formal.state.paused && residual.state.paused && benchmark.state.paused); return original;
+  });
+  await turn(); assert.equal(writes, 0); assert(formal.state.paused && residual.state.paused && benchmark.state.paused);
+  formalClosed.resolve(); await turn(); assert.equal(formal.state.inFlight, false);
+  assert.equal(residual.state.inFlight, true); assert.equal(writes, 0, 'formal close cannot hide the residual child');
+  residualClosed.resolve(); assert.equal(await publication, original); assert.equal(writes, 1);
+  assert.deepEqual(formal.state.resumes, [{ recoveryIfStale: true }]);
+  assert.deepEqual(residual.state.resumes, [{ recoveryIfStale: true }]);
+  assert.deepEqual(benchmark.state.resumes, [undefined]);
+  assert.equal(formal.handle.lastResult.ok, false); assert.equal(residual.handle.lastResult.ok, false);
+  const disabled = bind({ candidateDeadlineHeartbeat: null, modelLearningDeadlineHeartbeat: residual.handle,
+    captureInputPublicationCoordinator: create(), composeCandidateCaptureLanes: assert.fail });
+  assert.equal(disabled.handle, null, 'disabled formal capture cannot manufacture a residual lane');
+  // The secondary is created only after an earlier publication. Its pause is
+  // inherited through the same actual main statement while writer one drains;
+  // writer two must not turn that inherited pause into an external pause.
+  const firstClosed = deferred(), secondClosed = deferred();
+  const first = heartbeat({ pending: firstClosed }), second = heartbeat({ pending: secondClosed }), later = create();
+  const dynamic = bind({ candidateDeadlineHeartbeat: first.handle, modelLearningDeadlineHeartbeat: null,
+    captureInputPublicationCoordinator: later, composeCandidateCaptureLanes: compose });
+  let laterWrites = 0;
+  const publish = () => later.run('datastore:generation', () => {
+    assert.equal(first.state.inFlight || second.state.inFlight, false); laterWrites++; return original;
+  });
+  const one = publish(); await turn(); assert.equal(first.state.paused, true);
+  dynamic.setResidual(second.handle); dynamic.inheritPause(); assert.equal(second.state.paused, true);
+  const two = publish(); firstClosed.resolve(); await turn(); assert.equal(laterWrites, 0);
+  secondClosed.resolve(); assert.deepEqual(await Promise.all([one, two]), [original, original]);
+  assert.equal(laterWrites, 2); assert.equal(first.state.paused, false); assert.equal(second.state.paused, false);
+  assert.deepEqual(first.state.resumes, [{ recoveryIfStale: true }]);
+  assert.deepEqual(second.state.resumes, [{ recoveryIfStale: true }]);
 });

@@ -1013,7 +1013,7 @@ const composeCandidateCaptureLanes = (primary, secondaryFor) => {
     get inFlight() { return handles().some(handle => handle.inFlight === true); },
     pause() {
       for (const handle of handles()) {
-        if (!ownedPause.has(handle)) ownedPause.set(handle, handle.paused === true);
+        if (!ownedPause.has(handle) || handle.paused !== true) ownedPause.set(handle, handle.paused === true);
         handle.pause();
       }
     },
@@ -4442,7 +4442,7 @@ const main = async () => {
           : { dueAt: new Date(nowMs + 60_000).toISOString(), delayMs: 60_000,
               reason: "waiting-for-residual-prospective-nomination" },
       });
-      if (candidateDeadlineHeartbeat.paused) modelLearningDeadlineHeartbeat?.pause();
+      if (candidateDeadlineHeartbeat.paused) combinedCandidateCaptureLane?.pause();
     });
   }
   if (loop && candidateDeadlineHeartbeat && benchmarkDeadlineCaptureEnabled) {
