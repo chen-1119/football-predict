@@ -705,6 +705,10 @@ const buildCandidateDecisionSnapshot = (match, capturedAt, options = {}) => {
           }
         : null,
     },
+    // Persist the exact learned-input and output commitment in the immutable
+    // decision, so later training cannot feed the learned output back as base.
+    ...(model.modelLearning ? { modelLearning: JSON.parse(JSON.stringify(model.modelLearning)) } : {}),
+    ...(model.residualLearningInput ? { residualLearningInput: JSON.parse(JSON.stringify(model.residualLearningInput)) } : {}),
     probabilities: {
       HAD: hadProbabilities,
       HHAD: hhadProbabilities && hhadLine !== null ? { line: hhadLine, outcomes: hhadProbabilities } : null,

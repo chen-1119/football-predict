@@ -149,6 +149,56 @@ export interface HhadCompanionPublicEvaluation {
   hiddenFields?: string[];
 }
 
+export type ModelLearningDecision = {
+  at: string;
+  status: 'promoted' | 'shadow-blocked' | 'rollback';
+  artifactHash: string | null;
+  blockers: string[];
+};
+
+export type ModelLearningStatusView = {
+  version: 'public-model-learning-status-v1';
+  checkedAt: string;
+  availability: 'available' | 'unavailable' | 'invalid';
+  lastRun: {
+    startedAt: string;
+    finishedAt: string | null;
+    status: string;
+    trainingAttempted: boolean | null;
+    trained: boolean | null;
+    trainingRows: number | null;
+    newLabels: number | null;
+    reasonCodes: string[];
+  } | null;
+  prospective: {
+    status: 'waiting-for-retrospective-evidence' | 'collecting' | 'prospective-confirmed';
+    frozenAt: string | null;
+    artifactHash: string | null;
+    formalPromotionEligible: boolean | null;
+    cohort: { settled: number | null; finalized: number | null; pending: number | null } | null;
+    windows: { registered: number | null; eligible: number | null; winning: number | null } | null;
+    thresholds: { minimumFormalSettled: number | null; windows: number | null; windowDays: number | null;
+      minimumRowsPerWindow: number | null; requiredWinningWindows: number | null } | null;
+    blockers: string[];
+  } | null;
+  registry: {
+    status: 'valid' | 'unavailable' | 'invalid';
+    championArtifactHash: string | null;
+    artifactCount: number | null;
+    lastDecision: ModelLearningDecision | null;
+    recentDecisions: ModelLearningDecision[];
+  };
+  inference: {
+    status: 'applied' | 'awaiting-use' | 'blocked' | 'unavailable' | 'invalid';
+    artifactHash: string | null;
+    observedAt: string | null;
+    appliedMatches: number | null;
+    matchesRegisteredChampion: boolean | null;
+    blockers: string[];
+  };
+  blockers: string[];
+};
+
 export interface DataSyncState {
   currentLoading?: boolean;
   currentLoaded: boolean;
@@ -295,6 +345,7 @@ export interface DataSyncState {
     ok?: boolean;
     apiVersion?: string;
     generatedAt?: string | null;
+    learning?: ModelLearningStatusView | null;
     publicScorecard?: {
       version?: string | null;
       generatedAt?: string | null;

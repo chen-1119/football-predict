@@ -677,9 +677,12 @@ const CANDIDATE_EVALUATOR_IMPLEMENTATION_HASH = sha256({
   candidateProbabilities: canonicalFunctionSource(candidateProbabilities),
 });
 
-const candidateEvaluatorSemanticHashes = () => ({
+const candidateEvaluatorSemanticHashes = (candidate = null) => ({
   "candidate-probability-evaluator": CANDIDATE_EVALUATOR_IMPLEMENTATION_HASH,
   "result-input-timeline": resultTimelineSemanticHash(),
+  ...(candidate?.residualProspective ? {
+    "frozen-residual-prospective": require("./modelLearningProspective.cjs").residualProspectiveSemanticHash(),
+  } : {}),
 });
 
 const candidateDefinition = (candidate) => ({
@@ -689,6 +692,7 @@ const candidateDefinition = (candidate) => ({
     ? candidate.featureSet.map((value) => String(value))
     : [],
   weights: candidate?.weights || {},
+  ...(candidate?.residualProspective ? { residualProspective: candidate.residualProspective } : {}),
 });
 
 const normalizeCandidateImplementation = (implementationCommitment = {}) => ({
@@ -796,7 +800,7 @@ const verifyLedgerInternal = (ledger, { verifyReviewCheckpoints = true } = {}) =
     ledger?.header?.gateSpec?.decisionRecordVersion === DECISION_RECORD_VERSION;
   const atomicDecisionValidation = [];
   for (const event of ledger.events.filter((row) => row?.type === "decision")) {
-    const rowBlockers = atomicDecisionRecordBlockers(event);
+    const rowBlockers = atomicDecisionRecordBlockers(event, ledger.header.candidateDefinition);
     atomicDecisionValidation.push({ event, blockers: rowBlockers });
     if (enforceDecisionRecordVersion) {
       const prefix = `event-${event.sequence}`;
@@ -1813,6 +1817,7 @@ const atomicDecisionHashFor = (record) => sha256({
   strategyVersionsHash: record?.strategyVersionsHash,
   sourceClockHash: record?.sourceClockHash,
   dualMarketDecisionHash: record?.dualMarketDecisionHash,
+  ...(record?.residualForecast ? { residualForecastHash: record.residualForecast.contentHash } : {}),
 });
 
 const isPlainObject = (value) => Boolean(
@@ -2037,7 +2042,7 @@ const collectorQuorumRecordBlockers = (event) => {
   return [...new Set(blockers)].sort();
 };
 
-const atomicDecisionRecordBlockers = (event) => {
+const atomicDecisionRecordBlockers = (event, candidateDefinition = null) => {
   const blockers = [];
   if (!isPlainObject(event) || event.type !== "decision") {
     return ["decision-event-shape-invalid"];
@@ -2250,6 +2255,9 @@ const atomicDecisionRecordBlockers = (event) => {
   if (atomicValidationVersion === ATOMIC_DECISION_VALIDATION_VERSION) {
     blockers.push(...dualMarketDecisionRecordBlockers(event));
   }
+  if (event.residualForecast || candidateDefinition?.residualProspective) {
+    blockers.push(...require("./modelLearningProspective.cjs").residualForecastEventBlockers(event, candidateDefinition));
+  }
   return [...new Set(blockers)].sort();
 };
 
@@ -2276,7 +2284,7 @@ const buildDecisionEvent = ({
   const marketProbabilities = normalizeTriplet(had?.marketProbabilities)
     || marketProbabilitiesFromOdds(had?.odds);
   const featureSnapshot = featureSnapshotFor(snapshot, decision);
-  const baseModelProbabilities = normalizeTriplet(
+  let baseModelProbabilities = normalizeTriplet(
     decision?.probabilities?.HAD
     || {
       "1": featureSnapshot?.modelInputs?.oneXTwoFinal?.home,
@@ -2284,10 +2292,21 @@ const buildDecisionEvent = ({
       "2": featureSnapshot?.modelInputs?.oneXTwoFinal?.away,
     },
   );
-  const probabilities = candidateProbabilities(
-    ledger.header.candidateDefinition,
-    marketProbabilities,
-    baseModelProbabilities,
+  // Residual trials consume only inputs frozen in the original future
+  // prediction. The ordinary evaluator and its existing semantic hash remain
+  // unchanged for all older temperature/blend trials.
+  const residualForecast = ledger.header.candidateDefinition?.residualProspective
+    ? require("./modelLearningProspective.cjs").buildResidualProspectiveForecast({
+        candidate: ledger.header.candidateDefinition, decision,
+        firstSeenAt: times.firstSeenAt, frozenAt: ledger.header.frozenAt,
+        evaluatedAt, deadlineAt,
+      })
+    : null;
+  if (residualForecast?.receipt) {
+    baseModelProbabilities = normalizeTriplet(residualForecast.receipt.decision.residualLearningInput.input.currentModelProbabilities);
+  }
+  const probabilities = residualForecast ? residualForecast.probabilities : candidateProbabilities(
+    ledger.header.candidateDefinition, marketProbabilities, baseModelProbabilities,
   );
   const receivedAt = isoTime(had?.receivedAt || had?.provenance?.timing?.receivedAt);
   const observedAt = isoTime(
@@ -2315,6 +2334,7 @@ const buildDecisionEvent = ({
   const dualMarketDecision = dualMarketDecisionRecordFor({ snapshot, decision });
   const dualMarketDecisionHash = sha256(dualMarketDecision);
   const blockers = [];
+  if (residualForecast) blockers.push(...residualForecast.blockers);
   if (decision?.clockAudit?.eligible !== true) blockers.push("decision-clock-audit-ineligible");
   if (!marketProbabilities) blockers.push("same-decision-devigged-market-missing");
   if (!baseModelProbabilities) blockers.push("base-model-probabilities-missing");
@@ -2409,6 +2429,7 @@ const buildDecisionEvent = ({
       marketProbabilities,
       baseModelProbabilities,
       candidateProbabilities: probabilities,
+      ...(residualForecast?.receipt ? { residualForecast: residualForecast.receipt } : {}),
     }),
     sourceClass,
     collectorId: String(strict?.collectorAttestationKeyId || ""),
@@ -2441,6 +2462,7 @@ const buildDecisionEvent = ({
     sourceClockHash,
     dualMarketDecision,
     dualMarketDecisionHash,
+    ...(residualForecast?.receipt ? { residualForecast: residualForecast.receipt } : {}),
   };
   if (blockers.length) {
     const evidenceClassification = classifyCandidateDecisionEvidence({
@@ -2476,6 +2498,7 @@ const buildDecisionEvent = ({
       strategyVersionsHash,
       sourceClockHash,
       dualMarketDecisionHash,
+      ...(residualForecast?.receipt ? { residualForecast: residualForecast.receipt } : {}),
     }),
     admissionEligible: true,
     onlineEffect: false,

@@ -615,7 +615,14 @@ const evaluateResidualMarketWalkForward = (inputRows, options = {}) => {
               || sumError > config.probabilityTolerance) {
             invalidProbabilityRows += 1;
           }
-          modelEvaluationRows.push({ actual: row.actual, probabilities });
+          modelEvaluationRows.push({
+            sourceMatchId: row.sourceMatchId, forecastTime: row.forecastTime,
+            kickoffTime: row.kickoffTime || null, resultObservedAt: row.resultObservedAt,
+            resultObservedAtFallback: false, actual: row.actual,
+            marketProbabilities: row.marketProbabilities, probabilities,
+            fold: foldOffset + 1, fittedModelHash: model.modelHash,
+            trainedThrough: model.trainedThrough, fitEvaluationTime: model.evaluationTime,
+          });
           marketEvaluationRows.push({
             actual: row.actual,
             marketProbabilities: row.marketProbabilities,
@@ -736,7 +743,15 @@ const evaluateResidualMarketWalkForward = (inputRows, options = {}) => {
     manifest.blockers = [...new Set(manifest.blockers)].sort(lexicalCompare);
   }
 
-  return sealEvaluationManifest(manifest);
+  const sealed = sealEvaluationManifest(manifest);
+  // Only actual predictions produced above by strictly earlier fold models
+  // can feed retrospective nomination robustness. Keep these private working
+  // rows out of public JSON and out of the established manifest projection.
+  Object.defineProperty(sealed, "_oosRows", {
+    value: manifest.blockers.length ? [] : allModelEvaluationRows,
+    enumerable: false, writable: false,
+  });
+  return sealed;
 };
 
 module.exports = {

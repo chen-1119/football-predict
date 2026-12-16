@@ -18,6 +18,7 @@ const { publicationRefreshBlocked, nativePublicationReadError, publicationTransi
 const { sendStaticFileResponse } = require("./staticFileResponse.cjs");
 const { readRequestJson } = require("./readRequestJson.cjs");
 const { readFrontendReleaseIdentity } = require("./frontendReleaseIdentity.cjs");
+const { readModelLearningStatus } = require("./modelLearningStatus.cjs");
 const { compactApiFootballDiagnostics } = require("../src/services/apiFootballDiagnostics.cjs");
 const {
   TABLES,
@@ -10546,6 +10547,7 @@ const getModelEvaluation = async ({ admin = false } = {}) => {
     candidateCaptureAttempt,
     candidateProspectiveRegistry,
     postMatchReviews,
+    learning,
   ] = await Promise.all([
     readJsonFile(path.join(dataDir, "model-evaluation.json"), null),
     readJsonFile(path.join(dataDir, "model-calibration.json"), null),
@@ -10563,6 +10565,7 @@ const getModelEvaluation = async ({ admin = false } = {}) => {
     basePublication?.context
       ? Promise.resolve(readPublicationJson(basePublication, "post-match-reviews.json", null))
       : readJsonFile(path.join(dataDir, "post-match-reviews.json"), null),
+    readModelLearningStatus({ storeDir }),
   ]);
   const globalRiskTier = await readGlobalRecommendationRiskTier(
     basePublication,
@@ -10879,6 +10882,7 @@ const getModelEvaluation = async ({ admin = false } = {}) => {
       recommendations: strategy.recommendations || []
     } : null) : compactStrategyForPublic(strategy),
     training: meta?.historicalTraining || null,
+    learning,
     probabilityArchitecture: buildPublicProbabilityArchitecture({ evaluation, calibration, strategy }),
     sourcePolicy: buildPublicSourcePolicy(),
     policy: {
