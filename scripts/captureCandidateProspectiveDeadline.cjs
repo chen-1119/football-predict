@@ -284,7 +284,7 @@ const implementationDrift = (ledger) => {
     ) {
       blockers.push("semantic-commitment-version-mismatch");
     }
-    const actualSemanticHashes = candidateEvaluatorSemanticHashes();
+    const actualSemanticHashes = candidateEvaluatorSemanticHashes(ledger?.header?.candidateDefinition);
     for (const key of new Set([...Object.keys(actualSemanticHashes), ...Object.keys(semanticHashes)])) {
       if (!actualSemanticHashes[key] || semanticHashes[key] !== actualSemanticHashes[key]) {
         blockers.push(`semantic-hash-mismatch:${key}`);

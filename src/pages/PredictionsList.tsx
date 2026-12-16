@@ -44,6 +44,8 @@ import { PublishedMatchPick } from '../components/recommendations/PublishedMatch
 import type { SavedMatchCapture } from '../components/predictions/CapturedMatchData';
 import { buildCapturedReferenceAnalysis } from '../services/capturedReferenceAnalysis';
 import { PredictionsPageHeader } from '../components/predictions/PredictionsPageHeader';
+import { ModelLearningStatus } from '../components/predictions/ModelLearningStatus';
+import { CandidatePromotionGaps } from '../components/predictions/CandidatePromotionGaps';
 import '../styles/predictions.css';
 import '../styles/predictions-refresh.css';
 
@@ -502,6 +504,7 @@ export const PredictionsList: React.FC<PredictionsListProps> = ({ onSelectMatch,
   const { language, matches, dataSync } = useApp();
   const navigate = useNavigate();
   const isAnalysisView = viewMode === 'analysis';
+  const candidateProspective = dataSync.modelEvaluation?.publicScorecard?.shadowTracks?.CANDIDATE_PROSPECTIVE;
   const [clockNow, setClockNow] = useState(() => Date.now());
   React.useEffect(() => {
     const timer = window.setInterval(() => setClockNow(Date.now()), 30_000);
@@ -966,6 +969,14 @@ export const PredictionsList: React.FC<PredictionsListProps> = ({ onSelectMatch,
           matchSummary={matchSummary} />
         {historical && dataSync.historyError && visibleCount > 0 && <p role="status">{unavailableText}</p>}
       </section>
+      {isAnalysisView && <section aria-label={language === 'zh' ? '模型学习与候选记录' : 'Model learning and candidate records'}>
+        <ModelLearningStatus learning={dataSync.modelEvaluation?.learning} language={language} />
+        <details className="model-learning-status">
+          <summary><strong>{language === 'zh' ? '原固定候选前瞻验证' : 'Original fixed candidate prospective validation'}</strong></summary>
+          <p>{language === 'zh' ? '此处展示原固定候选试验；当前残差候选另有独立前瞻记录，场次与窗口分别统计。逐项门槛与窗口证据缺口见下方。' : 'This is the original fixed candidate trial. The current residual candidate has its own prospective record, match counts and windows. Individual gates and window evidence gaps appear below.'}</p>
+          <CandidatePromotionGaps candidate={candidateProspective} language={language} />
+        </details>
+      </section>}
       <section
         className="date-toolbar"
         data-date-scope="sporttery-business-date"

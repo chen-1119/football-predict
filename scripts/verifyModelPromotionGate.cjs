@@ -794,7 +794,7 @@ const syntheticPromotionReadyEvaluation = () => {
 
 const cloneJson = (value) => JSON.parse(JSON.stringify(value));
 
-const run = async () => {
+const run = async ({ selfTest = false } = {}) => {
   const checks = [];
   const previousStableStrategy = {
     version: "strategy-idempotency-test-v1",
@@ -1432,6 +1432,19 @@ const run = async () => {
       lockedChanged: lockedFixture.changed,
       lockedStrategyVersion: lockedFixture.match?.predictionMeta?.strategyVersion || null
     });
+  if (selfTest) {
+    const ok = checks.every((check) => check.ok);
+    const report = {
+      ok,
+      checkedAt: new Date().toISOString(),
+      mode: "synthetic-self-test",
+      scope: "Existing synthetic promotion-gate checks only; no production evaluation, database or performance claims.",
+      checks,
+    };
+    console.log(JSON.stringify(report, null, 2));
+    if (!ok) process.exitCode = 1;
+    return report;
+  }
   const evaluation = readJson(path.join(publicDataDir, "model-evaluation.json"), null);
   const publicStrategy = readJson(path.join(publicDataDir, "model-strategy.json"), null);
   const serverStrategy = readJson(path.join(serverDataDir, "model-strategy.json"), null);
@@ -1730,4 +1743,21 @@ const run = async () => {
   if (!ok) process.exitCode = 1;
 };
 
-run().catch(error => { console.error(error.message); process.exitCode = 1; });
+// Reuse the existing fixtures in other integrity tests. Importing this module
+// never starts the verifier or reads production evaluation/database state.
+module.exports = {
+  collectorContext,
+  syntheticPromotionReadyEvaluation,
+  syntheticModelLearningAuthority,
+  bindBestModelCandidateToChampion,
+  syntheticPromotionEvidenceAudit,
+  syntheticWalkForwardValidation,
+  syntheticWalkForwardRows,
+  syntheticResidualFinalCandidate,
+  run,
+};
+
+if (require.main === module) {
+  run({ selfTest: process.argv.includes("--self-test") })
+    .catch(error => { console.error(error.message); process.exitCode = 1; });
+}

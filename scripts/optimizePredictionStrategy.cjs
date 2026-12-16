@@ -18,17 +18,22 @@ const {
   buildLearningEvidenceFromEvaluation,
   sha256,
   stableStringify,
-  validateLearningRegistry,
 } = require("./modelLearningRegistry.cjs");
+const {
+  RUNTIME_VERSION: MODEL_LEARNING_RUNTIME_VERSION,
+  installedRuntimeContract,
+  privateArtifactPath,
+  verifyLearningSummary,
+  verifyRuntimeRegistry,
+} = require("./modelLearningRuntime.cjs");
 const {
   validatePromotionEvidenceManifest,
 } = require("../src/services/promotionEvidenceManifest.cjs");
 const {
-  FEATURE_SCHEMA_VERSION: RESIDUAL_MARKET_FEATURE_SCHEMA_VERSION,
-} = require("./residualMarketModel.cjs");
-const {
   verifyManifestHash: verifyResidualMarketManifestHash,
 } = require("./residualMarketWalkForward.cjs");
+
+const { strictInstant } = require("../src/services/strictInstant.cjs");
 
 const VERSION = "self-optimization-v9-formal-ledger";
 const ENABLED_MARKETS = new Set(["1X2", "HHAD", "GOALS", "BEST"]);
@@ -112,8 +117,7 @@ const PRODUCTION_MIN_ROWS_PER_MARKET = 100;
 const PRODUCTION_MARKET_VALIDATION_STATUS = "validated";
 const MODEL_RISK_TIER_RANK = { stable: 0, watch: 1, degraded: 2 };
 const MODEL_LEARNING_CANDIDATE_TYPES = Object.freeze(["market-residual-shadow"]);
-const MODEL_LEARNING_FEATURE_SCHEMA_VERSION = RESIDUAL_MARKET_FEATURE_SCHEMA_VERSION;
-const MODEL_LEARNING_POLICY_VERSION = "multi-factor-market-evidence-v2";
+const { MULTI_FACTOR_POLICY_VERSION: MODEL_LEARNING_POLICY_VERSION } = require("../src/services/multiFactorRecommendation.cjs");
 
 const rootDir = path.resolve(__dirname, "..");
 const publicDataDir = path.join(rootDir, "public", "data");
@@ -126,20 +130,48 @@ const outputFiles = [...new Set([
   path.join(publicDataDir, "model-strategy.json"),
   path.join(serverDataDir, "model-strategy.json"),
 ])];
-const evaluationFile = path.join(publicDataDir, "model-evaluation.json");
+const evaluationFile = path.resolve(
+  process.env.MODEL_LEARNING_EVALUATION_FILE
+    || path.join(serverDataDir, "model-artifacts", "evaluation.json")
+);
 
-function modelLearningCandidateContract(options = {}) {
-  const inferenceFile = path.resolve(options.inferenceFile || path.join(__dirname, "residualMarketModel.cjs"));
-  let inferenceImplementationHash = null;
-  try {
-    inferenceImplementationHash = sha256(fs.readFileSync(inferenceFile));
-  } catch {
-    inferenceImplementationHash = null;
+function modelLearningCandidateContract() {
+  return installedRuntimeContract();
+}
+
+function verifyModelLearningActivationContract(evaluation, runtimeStatus, options = {}) {
+  const blockers = [];
+  let contract = null;
+  try { contract = options.installedContract || installedRuntimeContract(); }
+  catch { blockers.push("model-learning-installed-contract-unavailable"); }
+  if (!evaluation?.modelLearningContract) blockers.push("model-learning-evaluation-contract-missing");
+  if (contract && stableStringify(evaluation?.modelLearningContract || null) !== stableStringify(contract)) {
+    blockers.push("model-learning-evaluation-contract-mismatch");
+  }
+  const receiptValid = verifyLearningSummary(runtimeStatus, MODEL_LEARNING_RUNTIME_VERSION);
+  if (!receiptValid) blockers.push("model-learning-runtime-receipt-invalid");
+  if (contract && (stableStringify(runtimeStatus?.contract || null) !== stableStringify(contract)
+    || runtimeStatus?.contractHash !== contract.contractHash)) {
+    blockers.push("model-learning-runtime-contract-mismatch");
+  }
+  if (!["blocked", "ready-unused", "applied"].includes(runtimeStatus?.status)) {
+    blockers.push("model-learning-runtime-status-invalid");
+  }
+  const now = Date.parse(strictInstant(options.now || new Date().toISOString()) || "");
+  const generatedAt = Date.parse(strictInstant(runtimeStatus?.generatedAt) || "");
+  const loadedAt = Date.parse(strictInstant(runtimeStatus?.loadedAt) || "");
+  const evaluationAt = Date.parse(strictInstant(evaluation?.generatedAt) || "");
+  if (![now, generatedAt, loadedAt, evaluationAt].every(Number.isFinite)
+    || loadedAt > generatedAt || generatedAt > now || evaluationAt > now) {
+    blockers.push("model-learning-runtime-or-evaluation-clock-invalid");
   }
   return {
-    inferenceImplementationHash,
-    featureSchemaVersion: options.featureSchemaVersion || MODEL_LEARNING_FEATURE_SCHEMA_VERSION,
-    policyVersion: options.policyVersion || MODEL_LEARNING_POLICY_VERSION,
+    eligible: blockers.length === 0,
+    receiptValid,
+    contractHash: contract?.contractHash || null,
+    runtimeLoadedAt: receiptValid ? runtimeStatus.loadedAt : null,
+    runtimeGeneratedAt: receiptValid ? runtimeStatus.generatedAt : null,
+    blockers,
   };
 }
 
@@ -192,8 +224,11 @@ function promotionEvidenceStateFromEvaluation(evaluation, minimumRows = DEFAULT_
 
 function modelLearningActivationAuthorityFromRegistry(evaluation, registry, options = {}) {
   const blockers = [];
-  const registryValidation = validateLearningRegistry(registry);
-  const candidateContract = options.candidateContract || modelLearningCandidateContract(options);
+  const registryValidation = verifyRuntimeRegistry(registry);
+  const candidateContract = options.candidateContract || evaluation?.modelLearningContract || {};
+  if (!evaluation?.modelLearningContract && !options.candidateContract) {
+    blockers.push("model-learning-evaluation-contract-missing");
+  }
   const supportedCandidateTypes = Array.isArray(options.supportedCandidateTypes)
     ? options.supportedCandidateTypes
     : MODEL_LEARNING_CANDIDATE_TYPES;
@@ -244,16 +279,33 @@ function modelLearningActivationAuthorityFromRegistry(evaluation, registry, opti
   const relevantEntries = Array.isArray(registry?.entries) && candidate?.artifactHash
     ? registry.entries.filter((entry) => entry?.candidateArtifactHash === candidate.artifactHash)
     : [];
-  const lastRelevantEvent = relevantEntries[relevantEntries.length - 1] || null;
-  const lastRelevantEventValid = lastRelevantEvent?.type === "candidate-evaluation"
-    && lastRelevantEvent?.status === "promoted"
-    && lastRelevantEvent?.nextChampionArtifactHash === candidate?.artifactHash
-    && Array.isArray(lastRelevantEvent?.blockers)
-    && lastRelevantEvent.blockers.length === 0;
+  // A failed evaluation does not revoke the current Champion. Replaying the
+  // registry already proves its active pointer; use the last actual activation
+  // and its original exact evidence. A later different evaluation still fails
+  // the evidence-hash check below.
+  const lastRelevantEvent = [...relevantEntries].reverse().find(entry =>
+    (entry.type === "candidate-evaluation" && entry.status === "promoted")
+      || (entry.type === "rollback" && entry.status === "rollback"))
+    || relevantEntries[relevantEntries.length - 1] || null;
+  const isPromotionEvent = event => event?.type === "candidate-evaluation"
+    && event.status === "promoted"
+    && event.nextChampionArtifactHash === candidate?.artifactHash
+    && Array.isArray(event.blockers) && event.blockers.length === 0;
+  const isCurrentRollback = lastRelevantEvent?.type === "rollback"
+    && lastRelevantEvent.status === "rollback"
+    && lastRelevantEvent.nextChampionArtifactHash === candidate?.artifactHash
+    && Array.isArray(lastRelevantEvent.blockers) && lastRelevantEvent.blockers.length === 0;
+  const lastRelevantEventValid = isPromotionEvent(lastRelevantEvent)
+    || (registryValidation.valid && isCurrentRollback);
+  // Rollback changes the active pointer, not the evidence which authorized the
+  // original fitted candidate. Keep that exact historical evidence binding.
+  const promotionEvidenceEvent = isCurrentRollback
+    ? [...relevantEntries].reverse().find(isPromotionEvent) || null
+    : lastRelevantEvent;
   if (!lastRelevantEvent) blockers.push("model-learning-promotion-event-missing");
   else if (!lastRelevantEventValid) blockers.push("model-learning-last-event-not-promoted");
   const evidenceHashMatches = Boolean(evidenceHash)
-    && lastRelevantEvent?.evidenceHash === evidenceHash;
+    && promotionEvidenceEvent?.evidenceHash === evidenceHash;
   if (lastRelevantEvent && !evidenceHashMatches) blockers.push("model-learning-promotion-evidence-mismatch");
 
   const uniqueBlockers = Array.from(new Set(blockers));
@@ -292,6 +344,10 @@ function modelLearningActivationAuthorityFromRegistry(evaluation, registry, opti
       entryHash: lastRelevantEvent.entryHash,
       evidenceHash: lastRelevantEvent.evidenceHash,
     } : null,
+    promotionEvidenceEvent: promotionEvidenceEvent ? {
+      sequence: promotionEvidenceEvent.sequence, entryHash: promotionEvidenceEvent.entryHash,
+      evidenceHash: promotionEvidenceEvent.evidenceHash,
+    } : null,
     supportedCandidateTypes,
     blockers: uniqueBlockers,
   };
@@ -326,9 +382,33 @@ function loadModelLearningActivationAuthority(evaluation, registryFile, options 
       blockers: ["model-learning-registry-invalid"],
     };
   }
+  const storeDir = path.resolve(options.storeDir || serverDataDir);
+  const runtimeStatusFile = path.resolve(options.runtimeStatusFile
+    || process.env.MODEL_LEARNING_RUNTIME_STATUS_FILE
+    || path.join(storeDir, "model-artifacts", "model-learning-runtime.json"));
+  let runtimeStatus = null;
+  const privatePathBlockers = [];
+  try {
+    privateArtifactPath(resolvedFile, storeDir);
+    privateArtifactPath(options.evaluationFile || evaluationFile, storeDir);
+    privateArtifactPath(runtimeStatusFile, storeDir);
+    runtimeStatus = readJson(runtimeStatusFile, null);
+  } catch { privatePathBlockers.push("model-learning-private-artifacts-required"); }
+  const runtimeContract = verifyModelLearningActivationContract(evaluation, runtimeStatus, { now: options.now });
+  const authority = modelLearningActivationAuthorityFromRegistry(evaluation, registry, {
+    ...options, candidateContract: evaluation?.modelLearningContract || {},
+  });
+  const now = Date.parse(options.now || new Date().toISOString());
+  const clockBlockers = (registry.entries || []).some(entry => !Number.isFinite(Date.parse(entry.at || ""))
+    || Date.parse(entry.at) > now) ? ["model-learning-registry-future-event"] : [];
+  const blockers = [...new Set([...authority.blockers, ...runtimeContract.blockers,
+    ...privatePathBlockers, ...clockBlockers])];
   return {
-    ...modelLearningActivationAuthorityFromRegistry(evaluation, registry, options),
+    ...authority,
+    eligible: blockers.length === 0,
+    runtimeContract,
     registryFile: resolvedFile,
+    blockers,
   };
 }
 
@@ -2082,7 +2162,8 @@ function main() {
   );
   const modelLearningAuthority = loadModelLearningActivationAuthority(
     modelEvaluation,
-    modelLearningRegistryFile
+    modelLearningRegistryFile,
+    { evaluationFile }
   );
   const publicationLedgerLoad = loadPublicationLedger(publicationLedgerFile);
   const publicationIndex = buildPublicationLedgerIndex(publicationLedgerLoad);
@@ -2154,6 +2235,7 @@ if (require.main === module) {
     loadModelLearningActivationAuthority,
     modelLearningActivationAuthorityFromRegistry,
     modelLearningCandidateContract,
+    verifyModelLearningActivationContract,
     promotionEvidenceStateFromEvaluation,
     reconcileShadowStrategyArtifacts,
     stabilizeStrategyPublication,

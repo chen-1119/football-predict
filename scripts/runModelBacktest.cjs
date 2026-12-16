@@ -2,6 +2,14 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const crypto = require("node:crypto");
+const {
+  BACKTEST_RUN_VERSION, installedRuntimeContract, sealLearningSummary, writePrivateJson, publicLearningEvaluation,
+} = require("./modelLearningRuntime.cjs");
+const {
+  prepareModelLearningProspective, publicModelLearningProspectiveEvaluation,
+} = require("./modelLearningProspective.cjs");
+const backtestStartedAt = new Date().toISOString();
+const backtestExecutionId = process.env.MODEL_BACKTEST_EXECUTION_ID || crypto.randomUUID();
 const { observePredictionEvidence, summarizePredictionEvidence } = require("./predictionEvidenceAudit.cjs");
 const { exactDecisionEventMatch } = require("../src/services/decisionEventIdentity.cjs");
 const {
@@ -1245,255 +1253,9 @@ const oddsTrendTiltProbabilityTriplet = (probabilities, trend, strength) => {
   });
 };
 
-const teamKeyFor = (...values) => {
-  const value = values.find((item) => String(item || "").trim());
-  return String(value || "").normalize("NFKC").trim().toLowerCase();
-};
-
-const clampNumber = (value, min, max) => {
-  const number = Number(value);
-  if (!Number.isFinite(number)) return min;
-  return Math.max(min, Math.min(max, number));
-};
-
-const scorePairFor = (match) => {
-  return strictScorePairFor(match);
-};
-
-const emptyTeamStats = () => ({
-  matches: 0,
-  homeMatches: 0,
-  awayMatches: 0,
-  goalsFor: 0,
-  goalsAgainst: 0,
-  homeFor: 0,
-  homeAgainst: 0,
-  awayFor: 0,
-  awayAgainst: 0
-});
-
-const createHistoricalModelState = () => ({
-  matches: 0,
-  homeGoals: 0,
-  awayGoals: 0,
-  teams: new Map(),
-  ratings: new Map(),
-  latestResultObservedMs: null,
-  explicitResultTimeMatches: 0,
-  fallbackResultTimeMatches: 0
-});
-
-const ensureHistoricalTeam = (state, key) => {
-  if (!state.teams.has(key)) state.teams.set(key, emptyTeamStats());
-  return state.teams.get(key);
-};
-
-const historicalRatingFor = (state, key) => {
-  const rating = Number(state.ratings.get(key));
-  return Number.isFinite(rating) ? rating : 1500;
-};
-
-const eloWinExpectation = (homeRating, awayRating, homeAdvantage = 65) => {
-  return 1 / (1 + (10 ** ((awayRating - homeRating - homeAdvantage) / 400)));
-};
-
-const eloProbabilityTriplet = (homeRating, awayRating, homeAdvantage = 65) => {
-  const expectedHome = eloWinExpectation(homeRating, awayRating, homeAdvantage);
-  const diff = Math.abs((homeRating + homeAdvantage) - awayRating) / 400;
-  const draw = clampNumber(0.28 - Math.min(0.12, diff * 0.08), 0.16, 0.3);
-  return normalizeProbabilityTriplet({
-    "1": expectedHome * (1 - draw),
-    X: draw,
-    "2": (1 - expectedHome) * (1 - draw)
-  });
-};
-
-const poissonPmf = (lambda, maxGoals) => {
-  const safeLambda = clampNumber(lambda, 0.05, 6);
-  const values = [];
-  let probability = Math.exp(-safeLambda);
-  values.push(probability);
-  for (let goals = 1; goals <= maxGoals; goals += 1) {
-    probability = (probability * safeLambda) / goals;
-    values.push(probability);
-  }
-  return values;
-};
-
-const poissonOutcomeProbabilityTriplet = (homeLambda, awayLambda, maxGoals = 8) => {
-  const home = poissonPmf(homeLambda, maxGoals);
-  const away = poissonPmf(awayLambda, maxGoals);
-  const outcomes = { "1": 0, X: 0, "2": 0 };
-  for (let homeGoals = 0; homeGoals <= maxGoals; homeGoals += 1) {
-    for (let awayGoals = 0; awayGoals <= maxGoals; awayGoals += 1) {
-      const probability = home[homeGoals] * away[awayGoals];
-      if (homeGoals > awayGoals) outcomes["1"] += probability;
-      else if (homeGoals < awayGoals) outcomes["2"] += probability;
-      else outcomes.X += probability;
-    }
-  }
-  return normalizeProbabilityTriplet(outcomes);
-};
-
-const smoothedRate = (sum, count, prior, pseudoCount = 6) => {
-  const safePrior = Number.isFinite(Number(prior)) && Number(prior) > 0 ? Number(prior) : 1.25;
-  return (Number(sum || 0) + safePrior * pseudoCount) / (Number(count || 0) + pseudoCount);
-};
-
-const HISTORICAL_RESULT_CUTOFF_POLICY = "Only attributed, non-fallback results with trusted resultObservedAt no later than forecastTime are used; missing observation clocks are excluded.";
-
-const predictHistoricalModels = (state, row) => {
-  const homeKey = teamKeyFor(row?.homeTeamName, row?.homeTeamNameEn, row?.homeTeam);
-  const awayKey = teamKeyFor(row?.awayTeamName, row?.awayTeamNameEn, row?.awayTeam);
-  if (!homeKey || !awayKey || homeKey === awayKey || state.matches < 20) return null;
-
-  const homeStats = state.teams.get(homeKey) || emptyTeamStats();
-  const awayStats = state.teams.get(awayKey) || emptyTeamStats();
-  const globalHomeGoals = state.matches ? state.homeGoals / state.matches : 1.35;
-  const globalAwayGoals = state.matches ? state.awayGoals / state.matches : 1.1;
-  const homeAttack = smoothedRate(homeStats.homeFor, homeStats.homeMatches, globalHomeGoals) / globalHomeGoals;
-  const awayDefense = smoothedRate(awayStats.awayAgainst, awayStats.awayMatches, globalHomeGoals) / globalHomeGoals;
-  const awayAttack = smoothedRate(awayStats.awayFor, awayStats.awayMatches, globalAwayGoals) / globalAwayGoals;
-  const homeDefense = smoothedRate(homeStats.homeAgainst, homeStats.homeMatches, globalAwayGoals) / globalAwayGoals;
-  const homeLambda = clampNumber(globalHomeGoals * homeAttack * awayDefense, 0.2, 3.8);
-  const awayLambda = clampNumber(globalAwayGoals * awayAttack * homeDefense, 0.15, 3.4);
-  const homeRating = historicalRatingFor(state, homeKey);
-  const awayRating = historicalRatingFor(state, awayKey);
-  const eloProbabilities = eloProbabilityTriplet(homeRating, awayRating);
-  const poissonProbabilities = poissonOutcomeProbabilityTriplet(homeLambda, awayLambda);
-  const historicalBlendProbabilities = blendProbabilityTriplets(eloProbabilities, poissonProbabilities, 0.5);
-
-  return {
-    eloProbabilities,
-    poissonProbabilities,
-    historicalBlendProbabilities,
-    featureSnapshot: {
-      version: "historical-elo-poisson-v2",
-      trainingMatches: state.matches,
-      cutoffPolicy: HISTORICAL_RESULT_CUTOFF_POLICY,
-      latestResultObservedAt: Number.isFinite(state.latestResultObservedMs)
-        ? new Date(state.latestResultObservedMs).toISOString()
-        : null,
-      resultTimeSources: {
-        explicit: state.explicitResultTimeMatches,
-        kickoffPlusThreeHours: state.fallbackResultTimeMatches
-      },
-      home: {
-        key: homeKey,
-        matches: homeStats.matches,
-        homeMatches: homeStats.homeMatches,
-        rating: round(homeRating, 1)
-      },
-      away: {
-        key: awayKey,
-        matches: awayStats.matches,
-        awayMatches: awayStats.awayMatches,
-        rating: round(awayRating, 1)
-      },
-      global: {
-        homeGoalsPerMatch: round(globalHomeGoals),
-        awayGoalsPerMatch: round(globalAwayGoals)
-      },
-      poisson: {
-        homeLambda: round(homeLambda),
-        awayLambda: round(awayLambda)
-      }
-    }
-  };
-};
-
-const applyMatchToHistoricalState = (state, match) => {
-  const score = scorePairFor(match);
-  const homeKey = teamKeyFor(match?.homeTeamName, match?.homeTeamNameEn, match?.homeTeam);
-  const awayKey = teamKeyFor(match?.awayTeamName, match?.awayTeamNameEn, match?.awayTeam);
-  if (!score || !homeKey || !awayKey || homeKey === awayKey) return;
-
-  const homeStats = ensureHistoricalTeam(state, homeKey);
-  const awayStats = ensureHistoricalTeam(state, awayKey);
-  const homeRating = historicalRatingFor(state, homeKey);
-  const awayRating = historicalRatingFor(state, awayKey);
-  const expectedHome = eloWinExpectation(homeRating, awayRating);
-  const actualHome = score.home > score.away ? 1 : score.home < score.away ? 0 : 0.5;
-  const margin = Math.max(1, Math.abs(score.home - score.away));
-  const kFactor = 20 * (margin > 1 ? Math.log(margin + 1) : 1);
-  const delta = kFactor * (actualHome - expectedHome);
-  state.ratings.set(homeKey, homeRating + delta);
-  state.ratings.set(awayKey, awayRating - delta);
-
-  state.matches += 1;
-  state.homeGoals += score.home;
-  state.awayGoals += score.away;
-
-  homeStats.matches += 1;
-  homeStats.homeMatches += 1;
-  homeStats.goalsFor += score.home;
-  homeStats.goalsAgainst += score.away;
-  homeStats.homeFor += score.home;
-  homeStats.homeAgainst += score.away;
-
-  awayStats.matches += 1;
-  awayStats.awayMatches += 1;
-  awayStats.goalsFor += score.away;
-  awayStats.goalsAgainst += score.home;
-  awayStats.awayFor += score.away;
-  awayStats.awayAgainst += score.home;
-};
-
-const resultObservedEntryFor = (match) => {
-  const observation = strictResultObservationForMatch(match);
-  return Number.isFinite(observation?.observedMs) && observation?.fallback !== true
-    ? observation
-    : null;
-};
-
-const attachHistoricalModelFeatures = (rows, allMatches) => {
-  const trainingMatches = allMatches
-    .filter((match) => match?.status === "FINISHED" && scorePairFor(match))
-    .map((match) => ({ match, resultObserved: resultObservedEntryFor(match) }))
-    .filter((entry) => Number.isFinite(entry.resultObserved?.observedMs))
-    .sort((a, b) => a.resultObserved.observedMs - b.resultObserved.observedMs);
-
-  const predictionAt = (row, forecastMs) => {
-    if (!Number.isFinite(forecastMs)) return null;
-    const state = createHistoricalModelState();
-    for (const entry of trainingMatches) {
-      if (entry.resultObserved.observedMs > forecastMs) break;
-      if (entry.match?.id && row?.matchId && entry.match.id === row.matchId) continue;
-      if (entry.match?.sourceMatchId && row?.sourceMatchId
-          && String(entry.match.sourceMatchId) === String(row.sourceMatchId)) continue;
-      applyMatchToHistoricalState(state, entry.match);
-      state.latestResultObservedMs = Math.max(
-        Number(state.latestResultObservedMs || 0),
-        entry.resultObserved.observedMs
-      );
-      if (entry.resultObserved.fallback) state.fallbackResultTimeMatches += 1;
-      else state.explicitResultTimeMatches += 1;
-    }
-    return predictHistoricalModels(state, row);
-  };
-
-  for (const row of rows) {
-    const forecastMs = Date.parse(row?.forecastTime || row?.kickoffTime || "");
-    const prediction = predictionAt(row, forecastMs);
-    if (prediction) {
-      row.eloProbabilities = prediction.eloProbabilities;
-      row.poissonProbabilities = prediction.poissonProbabilities;
-      row.historicalBlendProbabilities = prediction.historicalBlendProbabilities;
-      row.historicalFeatureSnapshot = prediction.featureSnapshot;
-    }
-
-    // Promotion has its own immutable boundary. Never reuse a historical
-    // snapshot constructed at a mutable outer/legacy forecast timestamp.
-    const strictForecastMs = Date.parse(row?.strictDecisionAt || "");
-    const strictPrediction = strictForecastMs === forecastMs
-      ? prediction
-      : predictionAt(row, strictForecastMs);
-    if (strictPrediction) {
-      row.strictHistoricalBlendProbabilities = strictPrediction.historicalBlendProbabilities;
-      row.strictHistoricalFeatureSnapshot = strictPrediction.featureSnapshot;
-    }
-  }
-};
+const {
+  attachHistoricalModelFeatures, createHistoricalModelState, applyMatchToHistoricalState, predictHistoricalModels, resultObservedEntryFor, scorePairFor, HISTORICAL_RESULT_CUTOFF_POLICY, residualInputFromDecision, frozenResidualInputFromDecision,
+} = require("./modelLearningFeatures.cjs");
 
 const ROLLING_REQUIRED_WINDOWS = 6;
 const ROLLING_MIN_ROWS_PER_WINDOW = 40;
@@ -2618,10 +2380,17 @@ const strictDecisionMarketPair = (selectedSnapshot, match) => {
   };
   const marketProbabilities = marketProbabilityTripletFor(row);
   if (!marketProbabilities) return null;
+  const residualInput = decision.residualLearningInput
+    ? frozenResidualInputFromDecision(decision)
+    : decision.modelLearning ? residualInputFromDecision(decision) : null;
+  // An invalid inner learned receipt must not silently fall back to treating
+  // the learned output as the base current-model feature.
+  if ((decision.modelLearning || decision.residualLearningInput) && !residualInput) return null;
   return {
     decision,
     modelProbabilities,
     marketProbabilities,
+    residualInput,
     marketEntry: { row, capturedMs: decisionMs, source: "immutable-decision-snapshot" },
   };
 };
@@ -3839,6 +3608,7 @@ for (const match of matches) {
       strictDecisionClockEligible: Boolean(strictDecisionPair),
       strictDecisionAt: strictDecisionPair?.decision?.decisionAt || null,
       strictModelProbabilities: strictDecisionPair?.modelProbabilities || null,
+      strictResidualInput: strictDecisionPair?.residualInput || null,
       strictMarketProbabilities: strictDecisionPair?.marketProbabilities || null,
       strictMarket: strictDecisionPair ? {
         capturedAt: strictDecisionPair.marketEntry.row.capturedAt,
@@ -4045,6 +3815,10 @@ for (const match of matches) {
 
 attachHistoricalModelFeatures(probabilityRows, matches);
 for (const row of probabilityRows) {
+  if (row.strictResidualInput) {
+    row.strictHistoricalBlendProbabilities = row.strictResidualInput.historicalModelProbabilities;
+    row.strictHistoricalFeatureSnapshot = row.strictResidualInput.historicalFeatureSnapshot;
+  }
   row.promotionAudit = promotionProbabilityEligibility(
     row,
     strictDecisionPairByProbabilityRow.get(row) || null,
@@ -4085,7 +3859,8 @@ const residualMarketWalkForward = evaluateResidualMarketWalkForward(
       forecastTime: row.strictDecisionAt,
       historicalModelObservedAt: row.strictHistoricalFeatureSnapshot?.latestResultObservedAt,
       marketProbabilities: row.strictMarketProbabilities,
-      currentModelProbabilities: row.strictModelProbabilities,
+      currentModelProbabilities: row.strictResidualInput?.currentModelProbabilities || row.strictModelProbabilities,
+      currentModelObservedAt: row.strictResidualInput?.baseModelGeneratedAt || row.strictDecisionAt,
       historicalModelProbabilities: row.strictHistoricalBlendProbabilities,
     })),
 );
@@ -4293,10 +4068,29 @@ shadowCandidates.robustness = {
     && candidateProspectiveUpdate.audit?.formalPromotionEligible === true,
 };
 
-const payload = {
+const modelLearningContract = installedRuntimeContract();
+const completedFits = residualMarketWalkForward.folds.filter(fold => /^[a-f0-9]{64}$/.test(fold.modelHash || "")).length
+  + (residualMarketWalkForward.finalCandidate?.status === "trained-shadow"
+    && residualMarketWalkForward.finalCandidate?.eligible === true ? 1 : 0);
+const modelLearningExecution = {
+  executionId: backtestExecutionId, startedAt: backtestStartedAt, finishedAt: new Date().toISOString(),
+  trainingAttempted: true, fitCount: completedFits, trained: completedFits > 0,
+  finalFitPerformed: residualMarketWalkForward.finalCandidate?.status === "trained-shadow"
+    && residualMarketWalkForward.finalCandidate?.eligible === true,
+  trainingRows: residualMarketWalkForward.finalCandidate?.sample?.acceptedRows ?? 0,
+  eligibleInputRows: promotionProbabilityRows.length,
+  newLabels: null,
+  labelDataHash: residualMarketWalkForward.finalCandidate?.dataHash || residualMarketWalkForward.input?.dataHash || null,
+  modelHash: residualMarketWalkForward.finalCandidate?.modelHash || null,
+  reasonCodes: residualMarketWalkForward.blockers || [],
+  contractHash: modelLearningContract.contractHash,
+};
+let payload = {
   ok: true,
   version: VERSION,
   generatedAt,
+  modelLearningContract,
+  modelLearningExecution,
   source: "settled-pre-match-predictions",
   sample: {
     matches: matches.length,
@@ -4384,10 +4178,25 @@ const payload = {
     promotionGate: "shadow models must beat the same-match market baseline across at least six non-overlapping windows before affecting online recommendations",
     walkForwardPromotion: "promotion additionally requires a versioned walk-forward fold/refit protocol and a verified training-data watermark strictly before the evaluation window; the current artifact remains shadow until both are recorded",
     promotionEvidence: "promotion requires an immutable hash-bound feature/decision/odds/probability/official-result record with explicit observed and received clocks; missing clocks, review rows, post-cutoff rows and duplicate conflicts fail closed",
-    residualLearning: "the regularized market-residual learner is refit inside each expanding walk-forward fold and remains shadow-only; it cannot activate production probabilities",
+    residualLearning: "the fitted residual remains shadow during the frozen untouched prospective trial; only complete original promotion gates, a verified registry transition, and the installed runtime contract permit future unlocked predictions to use it",
     llmRole: "risk review and explanation only"
   }
 };
+
+// Freeze one genuinely nominated fitted model. A later fit is still reported
+// as this execution's training, while an in-progress trial keeps its original
+// parameters and untouched future cohort until the existing gates resolve it.
+const learningProspective = prepareModelLearningProspective({
+  storeDir: isolatedOutput ? path.dirname(serverOutputFile) : serverDataDir,
+  evaluation: payload,
+  contract: modelLearningContract,
+  evaluatedAt: new Date().toISOString(),
+  oosRows: residualMarketWalkForward._oosRows || [],
+  matches,
+  snapshots: snapshotRows,
+  trustedCollectorCount: Math.max(1, Number(process.env.TRUSTED_SPORTTERY_COLLECTOR_COUNT || 1)),
+});
+payload = { ...learningProspective.evaluation, modelLearningProspective: learningProspective.summary };
 
 const privateHhadCompanionAudit = {
   ...hhadCompanionAudit,
@@ -4406,13 +4215,47 @@ const privateAuditWrite = await writePrivateModelArtifact({
 });
 const legacyPrivateAuditRemoved = removeLegacyPrivateAuditFile(legacyHhadCompanionAuditFile);
 
-writeJson(serverOutputFile, payload);
-writeJson(publicOutputFile, payload);
+// The complete fitted artifact belongs only to private storage. Public
+// evaluation retains metrics and identities, never fitted parameters.
+writePrivateJson(serverOutputFile, payload, isolatedOutput ? path.dirname(serverOutputFile) : serverDataDir);
+const { finalCandidate: privateFinalCandidate, ...publicResidual } = payload.residualMarketWalkForward;
+const publicPayload = {
+  ...payload,
+  residualMarketWalkForward: {
+    ...publicResidual,
+    finalCandidate: privateFinalCandidate ? {
+      version: privateFinalCandidate.version,
+      candidateId: privateFinalCandidate.candidateId,
+      status: privateFinalCandidate.status,
+      candidateReady: privateFinalCandidate.candidateReady,
+      candidateStatus: privateFinalCandidate.candidateStatus,
+      shadowOnly: true, productionEligible: false,
+      modelHash: privateFinalCandidate.modelHash,
+      dataHash: privateFinalCandidate.dataHash,
+      parametersHash: privateFinalCandidate.parametersHash,
+      featureSchemaHash: privateFinalCandidate.featureSchemaHash,
+      trainedThrough: privateFinalCandidate.trainedThrough,
+      sample: privateFinalCandidate.sample,
+      internalCandidateBlockers: privateFinalCandidate.internalCandidateBlockers,
+      privateArtifact: true,
+    } : null,
+  },
+};
+writeJson(publicOutputFile, publicLearningEvaluation(publicModelLearningProspectiveEvaluation(publicPayload)));
+const backtestReceipt = sealLearningSummary({
+  version: BACKTEST_RUN_VERSION, ...modelLearningExecution,
+  evaluationHash: require("./residualMarketModel.cjs").stableHash(payload),
+});
+writePrivateJson(
+  process.env.MODEL_BACKTEST_RUN_STATUS_FILE || path.join(isolatedOutput ? path.dirname(serverOutputFile) : outputDir, "model-backtest-run.json"),
+  backtestReceipt, isolatedOutput ? path.dirname(serverOutputFile) : serverDataDir,
+);
 writeJson(shadowCandidatesOutputFile, shadowCandidates);
 
 console.log(JSON.stringify({
   ok: true,
   outputFiles: [serverOutputFile, publicOutputFile, shadowCandidatesOutputFile],
+  modelLearningExecution,
   privateArtifact: {
     storage: privateArtifactStorageMode,
     dbPath: privateAuditWrite.dbPath || null,

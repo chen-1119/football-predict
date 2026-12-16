@@ -970,6 +970,72 @@ const startCandidateProspectiveDeadlineHeartbeat = ({
   };
 };
 
+const modelLearningProspectiveRegistryFile = path.join(storeDir, "model-artifacts", "model-learning-prospective-registry.json");
+const modelLearningProspectiveCaptureStatusFile = path.join(storeDir, "model-learning-prospective-capture-status.json");
+const modelLearningProspectiveCaptureAttemptFile = path.join(storeDir, "model-learning-prospective-capture-attempt.json");
+
+const runModelLearningProspectiveDeadlineCapture = async ({
+  timeoutMs = 20_000, run = runCommand,
+  readStatus = () => readJson(modelLearningProspectiveCaptureStatusFile, null),
+  writeAttempt = payload => writeJsonAtomic(modelLearningProspectiveCaptureAttemptFile, {
+    version: "model-learning-prospective-capture-attempt-v1", ...payload,
+  }),
+} = {}) => {
+  if (process.env.ENABLE_MODEL_LEARNING_PROSPECTIVE_CAPTURE === "0") {
+    return { ok: false, skipped: true, waiting: true, reason: "model-learning-prospective-capture-disabled" };
+  }
+  if (!fs.existsSync(modelLearningProspectiveRegistryFile)) {
+    return { ok: false, skipped: true, waiting: true, reason: "model-learning-prospective-registry-missing" };
+  }
+  // Share the existing bounded child slot. A formal attempt already running
+  // has priority; the shadow lane retries without fabricating an exact status.
+  const result = await runCandidateProspectiveDeadlineCapture({
+    timeoutMs: Math.min(20_000, Math.max(1_000, Number(timeoutMs) || 20_000)),
+    attemptKind: "model-learning-prospective", readStatus, writeAttempt,
+    run: (command, args, env, options) => run(command, args, {
+      ...env,
+      CANDIDATE_PROSPECTIVE_REGISTRY_FILE: modelLearningProspectiveRegistryFile,
+      CANDIDATE_PROSPECTIVE_CAPTURE_STATUS_FILE: modelLearningProspectiveCaptureStatusFile,
+      CANDIDATE_PROSPECTIVE_MODEL_EVALUATION_FILE: path.join(storeDir, "model-artifacts", "evaluation.json"),
+    }, options),
+  });
+  return result.skipped === true ? { ...result, ok: false, waiting: true } : result;
+};
+
+// The publication coordinator still owns its two established lanes. This
+// composite makes its candidate pause/drain cover both actual children while
+// formal startup/admission continues to consult the original heartbeat only.
+const composeCandidateCaptureLanes = (primary, secondaryFor) => {
+  const ownedPause = new Map();
+  const handles = () => [...new Set([primary, secondaryFor?.()].filter(Boolean))];
+  return {
+    get paused() { return handles().every(handle => handle.paused === true); },
+    get inFlight() { return handles().some(handle => handle.inFlight === true); },
+    pause() {
+      for (const handle of handles()) {
+        if (!ownedPause.has(handle) || handle.paused !== true) ownedPause.set(handle, handle.paused === true);
+        handle.pause();
+      }
+    },
+    resume(options) {
+      for (const handle of handles()) if (ownedPause.get(handle) !== true) handle.resume(options);
+      ownedPause.clear();
+    },
+    stop() { for (const handle of handles()) handle.stop?.(); },
+    async waitForIdle() {
+      const drained = new Set();
+      for (let pass = 0; pass < 2; pass += 1) {
+        const pending = handles().filter(handle => !drained.has(handle));
+        await Promise.all(pending.map(handle => handle.waitForIdle()));
+        pending.forEach(handle => drained.add(handle));
+      }
+      if (handles().some(handle => !drained.has(handle) || handle.inFlight === true)) {
+        throw new Error("model-learning-capture-child-not-idle");
+      }
+    },
+  };
+};
+
 let benchmarkDeadlineCaptureInFlight = false;
 
 const benchmarkDeadlineCaptureStatusAdvanced = (result, status) => {
@@ -2539,7 +2605,9 @@ const maybeRunModelBacktest = async ({
   // Keep the prospective deadline heartbeat alive during the potentially
   // long-running backtest. Candidate registry mutations already use the
   // ledger lock, so pausing the heartbeat here only creates a stale window.
+  const backtestExecutionId = crypto.randomUUID();
   const result = await runCommand(npmCommand, ["run", "model:backtest"], {
+    MODEL_BACKTEST_EXECUTION_ID: backtestExecutionId,
     SERVER_STORE_DIR: process.env.SERVER_STORE_DIR || storeDir,
     DATASTORE_SQLITE_PATH: process.env.DATASTORE_SQLITE_PATH || path.join(storeDir, "football.db"),
     MODEL_BACKTEST_SQLITE_ODDS_LIMIT: process.env.MODEL_BACKTEST_SQLITE_ODDS_LIMIT || "120000",
@@ -2556,7 +2624,7 @@ const maybeRunModelBacktest = async ({
     result
   };
   writeJsonAtomic(modelBacktestStatusFile, status);
-  return { ...result, script: "model:backtest", decision };
+  return { ...result, script: "model:backtest", decision, backtestExecutionId };
 };
 
 const assertCandidateImplementationRefreezeBacktest = (step) => {
@@ -3698,6 +3766,7 @@ const runCycle = async (cadence = describeSyncCadence(), hooks = {}) => {
       {
         SERVER_STORE_DIR: process.env.SERVER_STORE_DIR || storeDir,
         MODEL_LEARNING_ACTOR_ID: process.env.MODEL_LEARNING_ACTOR_ID || "football-sync-worker",
+        MODEL_LEARNING_BACKTEST_EXECUTION_ID: modelBacktestStep?.backtestExecutionId || "",
         MODEL_LEARNING_PRODUCTION_INFERENCE_HASH: process.env.MODEL_LEARNING_PRODUCTION_INFERENCE_HASH || "",
         MODEL_LEARNING_PRODUCTION_FEATURE_SCHEMA_VERSION: process.env.MODEL_LEARNING_PRODUCTION_FEATURE_SCHEMA_VERSION || "",
         MODEL_LEARNING_PRODUCTION_POLICY_VERSION: process.env.MODEL_LEARNING_PRODUCTION_POLICY_VERSION || ""
@@ -4313,6 +4382,7 @@ const main = async () => {
   }
 
   let candidateDeadlineHeartbeat = null;
+  let modelLearningDeadlineHeartbeat = null;
   let benchmarkDeadlineHeartbeat = null;
   let backgroundSlowPhasePromise = null;
   let releaseDrainBlocker = null;
@@ -4345,6 +4415,7 @@ const main = async () => {
   const handleShutdownSignal = (signal) => {
     runtimeShutdownController.requestShutdown(signal);
     candidateDeadlineHeartbeat?.pause();
+    modelLearningDeadlineHeartbeat?.pause();
     benchmarkDeadlineHeartbeat?.pause();
     markShutdownInterrupted("requested");
   };
@@ -4356,7 +4427,24 @@ const main = async () => {
   candidateDeadlineHeartbeat = loop
     ? startCandidateProspectiveDeadlineHeartbeat()
     : null;
-  captureInputPublicationCoordinator.attach(candidateDeadlineHeartbeat, 'candidate');
+  const combinedCandidateCaptureLane = candidateDeadlineHeartbeat
+    ? composeCandidateCaptureLanes(candidateDeadlineHeartbeat, () => modelLearningDeadlineHeartbeat) : null;
+  captureInputPublicationCoordinator.attach(combinedCandidateCaptureLane, 'candidate');
+  if (loop && candidateDeadlineHeartbeat && process.env.ENABLE_MODEL_LEARNING_PROSPECTIVE_CAPTURE !== "0") {
+    void candidateDeadlineHeartbeat.waitForPublished().then(() => {
+      if (runtimeShutdownController.requested || modelLearningDeadlineHeartbeat) return;
+      modelLearningDeadlineHeartbeat = startCandidateProspectiveDeadlineHeartbeat({
+        run: runModelLearningProspectiveDeadlineCapture,
+        readStatus: () => readJson(modelLearningProspectiveCaptureStatusFile, null),
+        retryMs: 60_000, immediate: false,
+        scheduleFor: (evaluatedAt, nowMs) => fs.existsSync(modelLearningProspectiveRegistryFile)
+          ? candidateDeadlinePreemptiveSchedule(evaluatedAt, nowMs)
+          : { dueAt: new Date(nowMs + 60_000).toISOString(), delayMs: 60_000,
+              reason: "waiting-for-residual-prospective-nomination" },
+      });
+      if (candidateDeadlineHeartbeat.paused) combinedCandidateCaptureLane?.pause();
+    });
+  }
   if (loop && candidateDeadlineHeartbeat && benchmarkDeadlineCaptureEnabled) {
     // Formal cutoff publication owns startup priority. Arm the independent
     // benchmark lane only after the first exact heartbeat, and schedule its
@@ -4387,6 +4475,7 @@ const main = async () => {
   do {
     if (runtimeShutdownController.requested) break;
     candidateDeadlineHeartbeat?.resume();
+    modelLearningDeadlineHeartbeat?.resume();
     benchmarkDeadlineHeartbeat?.resume();
     const preCycleReleaseRequest = inspectReleaseWorkerPriorityRequest({
       rootDir,
@@ -4613,8 +4702,10 @@ const main = async () => {
         // writers can contend on the prospective registry lock and force a
         // healthy signed release to roll back.
         candidateDeadlineHeartbeat?.pause();
+        modelLearningDeadlineHeartbeat?.pause();
         benchmarkDeadlineHeartbeat?.pause();
         await candidateDeadlineHeartbeat?.waitForIdle();
+        await modelLearningDeadlineHeartbeat?.waitForIdle();
         await benchmarkDeadlineHeartbeat?.waitForIdle();
       }
       if (activeEventCycle && completedCycle.degraded === true) {
@@ -4811,6 +4902,9 @@ const main = async () => {
   } while (loop && !runtimeShutdownController.requested);
   candidateDeadlineHeartbeat?.pause();
   candidateDeadlineHeartbeat?.stop?.();
+  modelLearningDeadlineHeartbeat?.pause();
+  modelLearningDeadlineHeartbeat?.stop?.();
+  await modelLearningDeadlineHeartbeat?.waitForIdle();
   benchmarkDeadlineHeartbeat?.pause();
   benchmarkDeadlineHeartbeat?.stop?.();
   await benchmarkDeadlineHeartbeat?.waitForIdle();
@@ -4895,6 +4989,8 @@ module.exports = {
   readRuntimeSourceCycleObservation,
   runCommand,
   runCandidateProspectiveDeadlineCapture,
+  runModelLearningProspectiveDeadlineCapture,
+  composeCandidateCaptureLanes,
   runBenchmarkProspectiveDeadlineCapture,
   runWithSharedSlowArtifactLock,
   runOfficialArtifactGeneration,

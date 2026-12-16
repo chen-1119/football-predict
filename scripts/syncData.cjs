@@ -137,6 +137,13 @@ const {
 } = require("./archivedPreMatchRecovery.cjs");
 const { loadRestorations, restoreMissingArchive, retainedRestorationReceipt } = require("./frozenArchiveRestoration.cjs");
 const ROOT_DIR = path.resolve(__dirname, "..");
+const { createModelLearningRuntime } = require("./modelLearningRuntime.cjs");
+let modelLearningRuntime = null;
+function initializeModelLearningRuntime(options) {
+  modelLearningRuntime = createModelLearningRuntime(options);
+  return modelLearningRuntime;
+}
+
 const ARCHIVED_PREMATCH_RECOVERY_INDEX = loadArchivedPreMatchRecoveries();
 const FROZEN_ARCHIVE_RESTORATION_INDEX = loadRestorations();
 const COLLECTOR_TRUST_REGISTRY_PATH = path.resolve(
@@ -8698,7 +8705,23 @@ function buildUnifiedPosteriorCandidates(match, context) {
   const hadPosteriorDecision = hadOdds
     ? buildUnifiedOneXTwoPosteriorDecision(probabilityModel, probabilities, contextSignals, scoreShape, inputCoverage)
     : null;
-  const hadPosterior = hadPosteriorDecision?.probabilities || null;
+  // The fitted feature is the original independent final, exactly as in the
+  // strict training extractor. Apply only after the ordinary posterior is built
+  // so no later posterior blend can overwrite the learned probabilities.
+  const learningDecisionAt = modelLearningRuntime ? predictionNowIso() : null;
+  const learnedHad = modelLearningRuntime && hadOdds
+    ? modelLearningRuntime.apply({
+        match,
+        baseProbabilities: probabilityModel?.oneXTwo?.final,
+        baseModelGeneratedAt: probabilityModel?.generatedAt,
+        predictionAt: learningDecisionAt,
+        locked: predictionContentLocked(match, learningDecisionAt),
+        inputSufficient: inputCoverage?.sufficient === true,
+      })
+    : null;
+  const hadPosterior = learnedHad?.applied
+    ? learnedHad.probabilities
+    : hadPosteriorDecision?.probabilities || null;
   const hhadPosterior = hhadOdds
     ? buildUnifiedHandicapPosterior(probabilityModel, hhadProbabilities, scoreShape)
     : null;
@@ -8998,6 +9021,7 @@ function buildUnifiedPosteriorCandidates(match, context) {
     marketBaseline,
     inputFallback,
     hadPosteriorDiagnostics: hadPosteriorDecision?.diagnostics || null,
+    learnedHad,
   };
 }
 
@@ -9418,9 +9442,29 @@ function enforceUnifiedPosteriorRecommendation(match, context) {
     ...probabilityModel,
     version: "unified-poisson-bayes-v76",
     baseModelVersion: probabilityModel.version,
+    ...(unified.learnedHad?.frozenInput ? { residualLearningInput: unified.learnedHad.frozenInput } : {}),
+    ...(unified.learnedHad?.applied ? {
+      modelLearning: unified.learnedHad.receipt,
+      calculationTrace: {
+        ...(probabilityModel.calculationTrace || {}),
+        modelLearning: {
+          receiptHash: unified.learnedHad.receipt.contentHash,
+          artifactHash: unified.learnedHad.receipt.artifactHash,
+          modelHash: unified.learnedHad.receipt.modelHash,
+          contractHash: unified.learnedHad.receipt.contractHash,
+          featureInputHash: unified.learnedHad.receipt.featureInputHash,
+          originalFinal: probabilityModel.oneXTwo?.final,
+          adoptedFinal: unified.learnedHad.percentProbabilities,
+          policy: "residual-predict-after-base-final-before-unified-candidate-scoring",
+        },
+      },
+    } : unified.learnedHad ? { modelLearningRuntime: unified.learnedHad } : {}),
     oneXTwo: {
       ...(probabilityModel.oneXTwo || {}),
-      unifiedPosterior: asPercentTriplet(unified.hadPosterior),
+      ...(unified.learnedHad?.applied ? { final: unified.learnedHad.percentProbabilities } : {}),
+      unifiedPosterior: unified.learnedHad?.applied
+        ? unified.learnedHad.percentProbabilities
+        : asPercentTriplet(unified.hadPosterior),
     },
     handicap: probabilityModel.handicap ? {
       ...probabilityModel.handicap,
@@ -13061,6 +13105,10 @@ function buildPredictionFeatureSnapshot(match, explicitCapturedAt = null) {
       dataGaps: model.modelHealth?.dataGaps || match?.stats?.dataGaps || null,
     },
     modelOutputs: {
+      // This hash and receipt are included in the feature-snapshot hash and the
+      // inner decision binding. Never infer the base from a mutable wrapper.
+      ...(model.modelLearning ? { modelLearning: model.modelLearning } : {}),
+      ...(model.residualLearningInput ? { residualLearningInput: model.residualLearningInput } : {}),
       had: compactFeatureTriplet(model.oneXTwo?.final),
       hhad: parsedHandicapLine !== null && model.handicap ? {
         handicapLine: formatHandicapLineForCopy(parsedHandicapLine),
@@ -18120,6 +18168,14 @@ async function sync() {
   // before lifecycle reconciliation rejected the non-official FINISHED state.
   // Scrub that legacy contamination before any health/calibration input reads.
   const existingMatches = existingStore.matches.map((match) => sanitizeNonOfficialResultForShadow(match));
+  initializeModelLearningRuntime({
+    storeDir: DEFAULT_STORE_DIR,
+    historyMatches: existingMatches,
+    collectorTrustRegistry: COLLECTOR_TRUST_REGISTRY,
+  });
+  // A real entry-point receipt proves which installed adapter is running. It
+  // does not claim that a champion was loaded or that any prediction used it.
+  modelLearningRuntime.persist();
   // loadExistingMatchStore already parsed and de-duplicated the history file.
   // Keep only the baseline count instead of retaining a second 60MB+ object
   // graph for the entire sync cycle.
@@ -18396,6 +18452,7 @@ async function sync() {
   // Existing locked decisions still flow through applyPredictionPersistence's
   // preservation branch and retain their original revision/source cycle.
   output = finalizePublishedPredictionDecisions(output, existingBySourceId, capturedAt);
+  const modelLearningRuntimeStatus = modelLearningRuntime.summary();
   const prospectiveAsOf = new Date().toISOString();
   const prematchV3Registry = await require('../src/services/prematchV3ModelRegistry.cjs').loadPrematchV3ModelRegistry({
     asOf: prospectiveAsOf,
@@ -18916,6 +18973,7 @@ async function sync() {
     },
     recommendationBiasAudit,
     predictionExecutionCapture: predictionExecutionCaptureStatus,
+    modelLearningRuntime: modelLearningRuntimeStatus,
     liveRecommendations: liveRecommendationAudit,
     aiArena: aiArenaPublication ? {
       version: aiArenaPublication.payload.version,
@@ -19148,7 +19206,12 @@ async function sync() {
     resultAgeSeconds: freshnessAgeSeconds(finalResultFreshnessTime),
     historyAgeSeconds: freshnessAgeSeconds(finalHistoryFreshnessTime),
   };
+  // Every final match/snapshot payload above is now durable. Count the
+  // actual persisted outputs, never the earlier prospective computation.
+  modelLearningRuntime.observePublished([...split.current, ...split.history]);
+  syncMeta.modelLearningRuntime = modelLearningRuntime.summary();
   writeJson(syncMetaCommitPath, syncMeta);
+  modelLearningRuntime.persist();
   } finally {
     syncMetaCommitLock.release();
   }
@@ -19209,6 +19272,7 @@ if (require.main === module) {
   });
 } else {
   module.exports = {
+    initializeModelLearningRuntime,
     loadPredictionSnapshots,
     replayPredictionWithClock: (input, clock) => executeWithPredictionClock(
       () => input.odds || input.handicapOdds ? predictionSet(input) : predictionSetWithoutOfficialOdds(input), clock ?? null),

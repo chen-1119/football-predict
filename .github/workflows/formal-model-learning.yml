@@ -1,0 +1,60 @@
+name: Formal model learning checks
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/formal-model-learning.yml'
+      - '.github/workflows/sync.yml'
+      - 'scripts/modelLearning*.cjs'
+      - 'scripts/runModelLearningCycle.cjs'
+      - 'scripts/runModelBacktest.cjs'
+      - 'scripts/optimizePredictionStrategy.cjs'
+      - 'scripts/residualMarket*.cjs'
+      - 'scripts/syncData.cjs'
+      - 'scripts/runSyncWorker.cjs'
+      - 'scripts/dispatchDueResearchLearning.cjs'
+      - 'scripts/candidateProspectiveLedger.cjs'
+      - 'scripts/captureCandidateProspectiveDeadline.cjs'
+      - 'scripts/verifyModelPromotionGate.cjs'
+      - 'server/modelLearningStatus.cjs'
+      - 'server/index.cjs'
+      - 'src/services/decisionSnapshot.cjs'
+      - 'src/context/AppContextCore.ts'
+      - 'src/components/predictions/ModelLearningStatus.tsx'
+      - 'src/components/predictions/model-learning-status.css'
+      - 'src/pages/PredictionsList.tsx'
+      - 'tests/model-learning-*.test.cjs'
+      - 'tests/fixtures/model-learning-status.cjs'
+      - 'tests/research-learning-dispatch.test.cjs'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  learning:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.22.1'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - name: Verify formal runtime, observable status, and due dispatch
+        run: >-
+          node --test tests/model-learning-runtime.test.cjs
+          tests/model-learning-activation-contract.test.cjs
+          tests/model-learning-prospective.test.cjs
+          tests/model-learning-capture-scheduling.test.cjs
+          tests/model-learning-status.test.cjs
+          tests/model-learning-status-ui.test.cjs
+          tests/research-learning-dispatch.test.cjs
+      - name: Preserve existing promotion and frozen-decision gates
+        run: |
+          node scripts/verifyModelLearningRegistry.cjs
+          node scripts/verifyModelPromotionGate.cjs --self-test
+          node scripts/verifyResidualMarketModel.cjs
+          node scripts/verifyCandidatePromotionGaps.cjs
+          node --test tests/model-settlement-publication.test.cjs
