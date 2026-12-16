@@ -7,6 +7,8 @@ on:
       - 'scripts/deploySyncWorker.cjs'
       - 'tests/sync-worker-deploy-target.test.cjs'
       - 'scripts/syncDataBranch.cjs'
+      - 'scripts/dispatchDueResearchLearning.cjs'
+      - 'tests/research-learning-dispatch.test.cjs'
       - 'scripts/snapshotTransport.cjs'
       - 'server/streamedJsonObjectArrays.cjs'
       - 'tests/snapshot-transport.test.cjs'
@@ -348,6 +350,7 @@ jobs:
           node-version: '22'
       - run: node --test tests/snapshot-transport.test.cjs tests/sync-data-branch.test.cjs tests/sync-worker-branches.test.cjs
       - run: node --test tests/sync-worker-deploy-target.test.cjs
+      - run: node --test tests/research-learning-dispatch.test.cjs
 
   verify:
     # The peer-auth fixture starts its own PostgreSQL 16 cluster on the host.
