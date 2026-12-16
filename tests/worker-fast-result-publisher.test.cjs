@@ -235,8 +235,129 @@ function restoreContentionPolicy(input) {
   return source;
 }
 
+// Exact reviewed snapshots are inline so the existing release verifier and
+// contention VM consume the same fixed contract without new file dependencies.
+const reviewedModelLearningWorkerChanges = {
+  "version": "reviewed-model-learning-worker-changes-v1",
+  "baselineCommit": "db971a5b68db0533df61aae219b2a9ab7f0f9598",
+  "baselineWorkerBlob": "93c41fd606954804c69329c220adfa4575d58e9b",
+  "reviewedCommit": "b0be63756c45bb63dc5aef534f9a0e53ac688f30",
+  "normalization": "CRLF to LF only",
+  "baselineSourceSha256": "0e8d4598b065ca01d4d7415f418df3d26e006d56fe935f3d0d41dbb16e1fb5d1",
+  "changes": [
+    {
+      "id": "private-capture-and-composite-lane-helpers",
+      "sectionStart": "const startCandidateProspectiveDeadlineHeartbeat = ({",
+      "sectionEnd": "const runBenchmarkProspectiveDeadlineCapture = async ({",
+      "before": "      paused = true;\n      clearNormal();\n      clearRetry();\n    },\n  };\n};\n",
+      "after": "      paused = true;\n      clearNormal();\n      clearRetry();\n    },\n  };\n};\n\nconst modelLearningProspectiveRegistryFile = path.join(storeDir, \"model-artifacts\", \"model-learning-prospective-registry.json\");\nconst modelLearningProspectiveCaptureStatusFile = path.join(storeDir, \"model-learning-prospective-capture-status.json\");\nconst modelLearningProspectiveCaptureAttemptFile = path.join(storeDir, \"model-learning-prospective-capture-attempt.json\");\n\nconst runModelLearningProspectiveDeadlineCapture = async ({\n  timeoutMs = 20_000, run = runCommand,\n  readStatus = () => readJson(modelLearningProspectiveCaptureStatusFile, null),\n  writeAttempt = payload => writeJsonAtomic(modelLearningProspectiveCaptureAttemptFile, {\n    version: \"model-learning-prospective-capture-attempt-v1\", ...payload,\n  }),\n} = {}) => {\n  if (process.env.ENABLE_MODEL_LEARNING_PROSPECTIVE_CAPTURE === \"0\") {\n    return { ok: false, skipped: true, waiting: true, reason: \"model-learning-prospective-capture-disabled\" };\n  }\n  if (!fs.existsSync(modelLearningProspectiveRegistryFile)) {\n    return { ok: false, skipped: true, waiting: true, reason: \"model-learning-prospective-registry-missing\" };\n  }\n  // Share the existing bounded child slot. A formal attempt already running\n  // has priority; the shadow lane retries without fabricating an exact status.\n  const result = await runCandidateProspectiveDeadlineCapture({\n    timeoutMs: Math.min(20_000, Math.max(1_000, Number(timeoutMs) || 20_000)),\n    attemptKind: \"model-learning-prospective\", readStatus, writeAttempt,\n    run: (command, args, env, options) => run(command, args, {\n      ...env,\n      CANDIDATE_PROSPECTIVE_REGISTRY_FILE: modelLearningProspectiveRegistryFile,\n      CANDIDATE_PROSPECTIVE_CAPTURE_STATUS_FILE: modelLearningProspectiveCaptureStatusFile,\n      CANDIDATE_PROSPECTIVE_MODEL_EVALUATION_FILE: path.join(storeDir, \"model-artifacts\", \"evaluation.json\"),\n    }, options),\n  });\n  return result.skipped === true ? { ...result, ok: false, waiting: true } : result;\n};\n\n// The publication coordinator still owns its two established lanes. This\n// composite makes its candidate pause/drain cover both actual children while\n// formal startup/admission continues to consult the original heartbeat only.\nconst composeCandidateCaptureLanes = (primary, secondaryFor) => {\n  const ownedPause = new Map();\n  const handles = () => [...new Set([primary, secondaryFor?.()].filter(Boolean))];\n  return {\n    get paused() { return handles().every(handle => handle.paused === true); },\n    get inFlight() { return handles().some(handle => handle.inFlight === true); },\n    pause() {\n      for (const handle of handles()) {\n        if (!ownedPause.has(handle)) ownedPause.set(handle, handle.paused === true);\n        handle.pause();\n      }\n    },\n    resume(options) {\n      for (const handle of handles()) if (ownedPause.get(handle) !== true) handle.resume(options);\n      ownedPause.clear();\n    },\n    stop() { for (const handle of handles()) handle.stop?.(); },\n    async waitForIdle() {\n      const drained = new Set();\n      for (let pass = 0; pass < 2; pass += 1) {\n        const pending = handles().filter(handle => !drained.has(handle));\n        await Promise.all(pending.map(handle => handle.waitForIdle()));\n        pending.forEach(handle => drained.add(handle));\n      }\n      if (handles().some(handle => !drained.has(handle) || handle.inFlight === true)) {\n        throw new Error(\"model-learning-capture-child-not-idle\");\n      }\n    },\n  };\n};\n"
+    },
+    {
+      "id": "backtest-execution-id-input",
+      "sectionStart": "const maybeRunModelBacktest = async ({",
+      "sectionEnd": "const describeCycleStages = () => ([",
+      "before": "  // Keep the prospective deadline heartbeat alive during the potentially\n  // long-running backtest. Candidate registry mutations already use the\n  // ledger lock, so pausing the heartbeat here only creates a stale window.\n  const result = await runCommand(npmCommand, [\"run\", \"model:backtest\"], {\n    SERVER_STORE_DIR: process.env.SERVER_STORE_DIR || storeDir,\n    DATASTORE_SQLITE_PATH: process.env.DATASTORE_SQLITE_PATH || path.join(storeDir, \"football.db\"),\n    MODEL_BACKTEST_SQLITE_ODDS_LIMIT: process.env.MODEL_BACKTEST_SQLITE_ODDS_LIMIT || \"120000\",\n",
+      "after": "  // Keep the prospective deadline heartbeat alive during the potentially\n  // long-running backtest. Candidate registry mutations already use the\n  // ledger lock, so pausing the heartbeat here only creates a stale window.\n  const backtestExecutionId = crypto.randomUUID();\n  const result = await runCommand(npmCommand, [\"run\", \"model:backtest\"], {\n    MODEL_BACKTEST_EXECUTION_ID: backtestExecutionId,\n    SERVER_STORE_DIR: process.env.SERVER_STORE_DIR || storeDir,\n    DATASTORE_SQLITE_PATH: process.env.DATASTORE_SQLITE_PATH || path.join(storeDir, \"football.db\"),\n    MODEL_BACKTEST_SQLITE_ODDS_LIMIT: process.env.MODEL_BACKTEST_SQLITE_ODDS_LIMIT || \"120000\",\n"
+    },
+    {
+      "id": "backtest-execution-id-output",
+      "sectionStart": "const maybeRunModelBacktest = async ({",
+      "sectionEnd": "const describeCycleStages = () => ([",
+      "before": "    result\n  };\n  writeJsonAtomic(modelBacktestStatusFile, status);\n  return { ...result, script: \"model:backtest\", decision };\n};\n\nconst assertCandidateImplementationRefreezeBacktest = (step) => {\n",
+      "after": "    result\n  };\n  writeJsonAtomic(modelBacktestStatusFile, status);\n  return { ...result, script: \"model:backtest\", decision, backtestExecutionId };\n};\n\nconst assertCandidateImplementationRefreezeBacktest = (step) => {\n"
+    },
+    {
+      "id": "learner-execution-id-input",
+      "sectionStart": "const runCycle = async (cadence = describeSyncCadence(), hooks = {}) => {",
+      "sectionEnd": "const main = async () => {",
+      "before": "      {\n        SERVER_STORE_DIR: process.env.SERVER_STORE_DIR || storeDir,\n        MODEL_LEARNING_ACTOR_ID: process.env.MODEL_LEARNING_ACTOR_ID || \"football-sync-worker\",\n        MODEL_LEARNING_PRODUCTION_INFERENCE_HASH: process.env.MODEL_LEARNING_PRODUCTION_INFERENCE_HASH || \"\",\n        MODEL_LEARNING_PRODUCTION_FEATURE_SCHEMA_VERSION: process.env.MODEL_LEARNING_PRODUCTION_FEATURE_SCHEMA_VERSION || \"\",\n        MODEL_LEARNING_PRODUCTION_POLICY_VERSION: process.env.MODEL_LEARNING_PRODUCTION_POLICY_VERSION || \"\"\n",
+      "after": "      {\n        SERVER_STORE_DIR: process.env.SERVER_STORE_DIR || storeDir,\n        MODEL_LEARNING_ACTOR_ID: process.env.MODEL_LEARNING_ACTOR_ID || \"football-sync-worker\",\n        MODEL_LEARNING_BACKTEST_EXECUTION_ID: modelBacktestStep?.backtestExecutionId || \"\",\n        MODEL_LEARNING_PRODUCTION_INFERENCE_HASH: process.env.MODEL_LEARNING_PRODUCTION_INFERENCE_HASH || \"\",\n        MODEL_LEARNING_PRODUCTION_FEATURE_SCHEMA_VERSION: process.env.MODEL_LEARNING_PRODUCTION_FEATURE_SCHEMA_VERSION || \"\",\n        MODEL_LEARNING_PRODUCTION_POLICY_VERSION: process.env.MODEL_LEARNING_PRODUCTION_POLICY_VERSION || \"\"\n"
+    },
+    {
+      "id": "residual-heartbeat-state",
+      "sectionStart": "const main = async () => {",
+      "sectionEnd": "module.exports = {",
+      "before": "  }\n\n  let candidateDeadlineHeartbeat = null;\n  let benchmarkDeadlineHeartbeat = null;\n  let backgroundSlowPhasePromise = null;\n  let releaseDrainBlocker = null;\n",
+      "after": "  }\n\n  let candidateDeadlineHeartbeat = null;\n  let modelLearningDeadlineHeartbeat = null;\n  let benchmarkDeadlineHeartbeat = null;\n  let backgroundSlowPhasePromise = null;\n  let releaseDrainBlocker = null;\n"
+    },
+    {
+      "id": "residual-shutdown-signal-pause",
+      "sectionStart": "const main = async () => {",
+      "sectionEnd": "module.exports = {",
+      "before": "  const handleShutdownSignal = (signal) => {\n    runtimeShutdownController.requestShutdown(signal);\n    candidateDeadlineHeartbeat?.pause();\n    benchmarkDeadlineHeartbeat?.pause();\n    markShutdownInterrupted(\"requested\");\n  };\n",
+      "after": "  const handleShutdownSignal = (signal) => {\n    runtimeShutdownController.requestShutdown(signal);\n    candidateDeadlineHeartbeat?.pause();\n    modelLearningDeadlineHeartbeat?.pause();\n    benchmarkDeadlineHeartbeat?.pause();\n    markShutdownInterrupted(\"requested\");\n  };\n"
+    },
+    {
+      "id": "residual-startup-and-publication-lane",
+      "sectionStart": "const main = async () => {",
+      "sectionEnd": "module.exports = {",
+      "before": "  candidateDeadlineHeartbeat = loop\n    ? startCandidateProspectiveDeadlineHeartbeat()\n    : null;\n  captureInputPublicationCoordinator.attach(candidateDeadlineHeartbeat, 'candidate');\n  if (loop && candidateDeadlineHeartbeat && benchmarkDeadlineCaptureEnabled) {\n    // Formal cutoff publication owns startup priority. Arm the independent\n    // benchmark lane only after the first exact heartbeat, and schedule its\n",
+      "after": "  candidateDeadlineHeartbeat = loop\n    ? startCandidateProspectiveDeadlineHeartbeat()\n    : null;\n  const combinedCandidateCaptureLane = candidateDeadlineHeartbeat\n    ? composeCandidateCaptureLanes(candidateDeadlineHeartbeat, () => modelLearningDeadlineHeartbeat) : null;\n  captureInputPublicationCoordinator.attach(combinedCandidateCaptureLane, 'candidate');\n  if (loop && candidateDeadlineHeartbeat && process.env.ENABLE_MODEL_LEARNING_PROSPECTIVE_CAPTURE !== \"0\") {\n    void candidateDeadlineHeartbeat.waitForPublished().then(() => {\n      if (runtimeShutdownController.requested || modelLearningDeadlineHeartbeat) return;\n      modelLearningDeadlineHeartbeat = startCandidateProspectiveDeadlineHeartbeat({\n        run: runModelLearningProspectiveDeadlineCapture,\n        readStatus: () => readJson(modelLearningProspectiveCaptureStatusFile, null),\n        retryMs: 60_000, immediate: false,\n        scheduleFor: (evaluatedAt, nowMs) => fs.existsSync(modelLearningProspectiveRegistryFile)\n          ? candidateDeadlinePreemptiveSchedule(evaluatedAt, nowMs)\n          : { dueAt: new Date(nowMs + 60_000).toISOString(), delayMs: 60_000,\n              reason: \"waiting-for-residual-prospective-nomination\" },\n      });\n      if (candidateDeadlineHeartbeat.paused) modelLearningDeadlineHeartbeat?.pause();\n    });\n  }\n  if (loop && candidateDeadlineHeartbeat && benchmarkDeadlineCaptureEnabled) {\n    // Formal cutoff publication owns startup priority. Arm the independent\n    // benchmark lane only after the first exact heartbeat, and schedule its\n"
+    },
+    {
+      "id": "residual-cycle-resume",
+      "sectionStart": "const main = async () => {",
+      "sectionEnd": "module.exports = {",
+      "before": "  do {\n    if (runtimeShutdownController.requested) break;\n    candidateDeadlineHeartbeat?.resume();\n    benchmarkDeadlineHeartbeat?.resume();\n    const preCycleReleaseRequest = inspectReleaseWorkerPriorityRequest({\n      rootDir,\n",
+      "after": "  do {\n    if (runtimeShutdownController.requested) break;\n    candidateDeadlineHeartbeat?.resume();\n    modelLearningDeadlineHeartbeat?.resume();\n    benchmarkDeadlineHeartbeat?.resume();\n    const preCycleReleaseRequest = inspectReleaseWorkerPriorityRequest({\n      rootDir,\n"
+    },
+    {
+      "id": "residual-release-pause-and-drain",
+      "sectionStart": "const main = async () => {",
+      "sectionEnd": "module.exports = {",
+      "before": "        // writers can contend on the prospective registry lock and force a\n        // healthy signed release to roll back.\n        candidateDeadlineHeartbeat?.pause();\n        benchmarkDeadlineHeartbeat?.pause();\n        await candidateDeadlineHeartbeat?.waitForIdle();\n        await benchmarkDeadlineHeartbeat?.waitForIdle();\n      }\n      if (activeEventCycle && completedCycle.degraded === true) {\n",
+      "after": "        // writers can contend on the prospective registry lock and force a\n        // healthy signed release to roll back.\n        candidateDeadlineHeartbeat?.pause();\n        modelLearningDeadlineHeartbeat?.pause();\n        benchmarkDeadlineHeartbeat?.pause();\n        await candidateDeadlineHeartbeat?.waitForIdle();\n        await modelLearningDeadlineHeartbeat?.waitForIdle();\n        await benchmarkDeadlineHeartbeat?.waitForIdle();\n      }\n      if (activeEventCycle && completedCycle.degraded === true) {\n"
+    },
+    {
+      "id": "residual-shutdown-stop-and-drain",
+      "sectionStart": "const main = async () => {",
+      "sectionEnd": "module.exports = {",
+      "before": "  } while (loop && !runtimeShutdownController.requested);\n  candidateDeadlineHeartbeat?.pause();\n  candidateDeadlineHeartbeat?.stop?.();\n  benchmarkDeadlineHeartbeat?.pause();\n  benchmarkDeadlineHeartbeat?.stop?.();\n  await benchmarkDeadlineHeartbeat?.waitForIdle();\n",
+      "after": "  } while (loop && !runtimeShutdownController.requested);\n  candidateDeadlineHeartbeat?.pause();\n  candidateDeadlineHeartbeat?.stop?.();\n  modelLearningDeadlineHeartbeat?.pause();\n  modelLearningDeadlineHeartbeat?.stop?.();\n  await modelLearningDeadlineHeartbeat?.waitForIdle();\n  benchmarkDeadlineHeartbeat?.pause();\n  benchmarkDeadlineHeartbeat?.stop?.();\n  await benchmarkDeadlineHeartbeat?.waitForIdle();\n"
+    },
+    {
+      "id": "residual-worker-exports",
+      "sectionStart": "module.exports = {",
+      "sectionEnd": null,
+      "before": "  readRuntimeSourceCycleObservation,\n  runCommand,\n  runCandidateProspectiveDeadlineCapture,\n  runBenchmarkProspectiveDeadlineCapture,\n  runWithSharedSlowArtifactLock,\n  runOfficialArtifactGeneration,\n",
+      "after": "  readRuntimeSourceCycleObservation,\n  runCommand,\n  runCandidateProspectiveDeadlineCapture,\n  runModelLearningProspectiveDeadlineCapture,\n  composeCandidateCaptureLanes,\n  runBenchmarkProspectiveDeadlineCapture,\n  runWithSharedSlowArtifactLock,\n  runOfficialArtifactGeneration,\n"
+    }
+  ]
+};
+
+// These static records contain the reviewed PR246 -> PR247 additions, including
+// unchanged context. It is never generated from the installed worker at test
+// time. Every hunk must occur once, in its original section and order, before
+// any replacement; a missing or partially reverted integration fails closed.
+function restoreReviewedModelLearningIntegration(input) {
+  assert.equal(reviewedModelLearningWorkerChanges.version, 'reviewed-model-learning-worker-changes-v1');
+  assert.equal(reviewedModelLearningWorkerChanges.changes.length, 11);
+  let previousEnd = -1;
+  const locations = reviewedModelLearningWorkerChanges.changes.map(change => {
+    assert(change.after && change.before && change.after !== change.before, 'invalid reviewed learning hunk');
+    assert.equal(input.split(change.after).length, 2, 'missing or duplicate learning hunk: ' + change.id);
+    assert.equal(input.split(change.sectionStart).length, 2, 'missing or duplicate learning section: ' + change.id);
+    const begin = input.indexOf(change.after), end = begin + change.after.length;
+    const sectionBegin = input.indexOf(change.sectionStart);
+    let sectionEnd = input.length;
+    if (change.sectionEnd !== null) {
+      assert.equal(input.split(change.sectionEnd).length, 2, 'missing or duplicate learning section end: ' + change.id);
+      sectionEnd = input.indexOf(change.sectionEnd);
+    }
+    assert(begin >= sectionBegin && end <= sectionEnd, 'misplaced learning hunk: ' + change.id);
+    assert(begin >= previousEnd, 'reordered or overlapping learning hunk: ' + change.id);
+    previousEnd = end;
+    return { begin, end, previous: change.before };
+  });
+  let source = input;
+  for (const { begin, end, previous } of locations.reverse()) {
+    source = source.slice(0, begin) + previous + source.slice(end);
+  }
+  return source;
+}
+
 function assertPublisherBoundary(input) {
-  const source = restorePreviousGenerationOrder(restoreProjectionWrapper(restoreContentionPolicy(input)));
+  const source = restorePreviousGenerationOrder(restoreProjectionWrapper(restoreContentionPolicy(restoreReviewedModelLearningIntegration(input))));
   const begin = source.indexOf('        const result = await require("./workerFastResultPublisher.cjs")'), end = source.indexOf('\n      }\n    );', begin);
   assert(begin > 0 && end > begin);
   // Keep the original cca7e238 digest and its single publisher-body exclusion.
@@ -245,7 +366,30 @@ function assertPublisherBoundary(input) {
   assert.match(source.slice(begin, end), /timeoutMs: commandTimeoutMs, terminateGraceMs: commandTerminateGraceMs/);
 }
 
-test('the installed worker preserves the original inline publisher boundary', () => assertPublisherBoundary(workerSource));
+test('the installed worker preserves the original inline publisher boundary', () => {
+  assertPublisherBoundary(workerSource);
+  const restored = restoreReviewedModelLearningIntegration(workerSource);
+  assert.notEqual(restored, workerSource);
+  assert.equal(reviewedModelLearningWorkerChanges.baselineCommit, 'db971a5b68db0533df61aae219b2a9ab7f0f9598');
+  assert.equal(reviewedModelLearningWorkerChanges.baselineWorkerBlob, '93c41fd606954804c69329c220adfa4575d58e9b');
+  assert.equal(crypto.createHash('sha256').update(restored).digest('hex'),
+    reviewedModelLearningWorkerChanges.baselineSourceSha256);
+  for (const change of reviewedModelLearningWorkerChanges.changes) {
+    let difference = 0;
+    while (change.after[difference] === change.before[difference]) difference++;
+    const partial = change.after.slice(0, difference) + '#'
+      + change.after.slice(difference + 1);
+    for (const [kind, changed] of [
+      ['partial mutation', workerSource.replace(change.after, () => partial)],
+      ['missing reviewed hunk', workerSource.replace(change.after, () => change.before)],
+      ['duplicate hunk', workerSource + '\n' + change.after],
+      ['hunk relocated with its original context', workerSource.replace(change.after, '') + '\n' + change.after],
+    ]) {
+      assert.notEqual(changed, workerSource, change.id + ': ' + kind);
+      assert.throws(() => assertPublisherBoundary(changed), assert.AssertionError, change.id + ': ' + kind);
+    }
+  }
+});
 
 const previousWorker = restorePreviousGenerationOrder(workerSource);
 const reviewedWorker = previousWorker.replace(previousGenerationOrder, () => reviewedGenerationOrder);
@@ -259,6 +403,41 @@ test('the legacy ordering and the reviewed ordering both reconstruct the pinned 
   assert.notEqual(changed, reviewedWorker);
   assert.throws(() => assertPublisherBoundary(changed), assert.AssertionError);
   assert.throws(() => assertPublisherBoundary(reviewedWorker + originalProjectionWrapper), assert.AssertionError);
+  const connectivityMutations = [
+    ['missing execution identity creation', 'backtest-execution-id-input',
+      '  const backtestExecutionId = crypto.randomUUID();\n', ''],
+    ['wrong execution identity sent to backtest', 'backtest-execution-id-input',
+      '    MODEL_BACKTEST_EXECUTION_ID: backtestExecutionId,', '    MODEL_BACKTEST_EXECUTION_ID: "unrelated-execution",'],
+    ['missing execution identity sent to backtest', 'backtest-execution-id-input',
+      '    MODEL_BACKTEST_EXECUTION_ID: backtestExecutionId,\n', ''],
+    ['execution identity omitted from the completed step', 'backtest-execution-id-output',
+      'decision, backtestExecutionId };', 'decision };'],
+    ['wrong execution identity sent to learner', 'learner-execution-id-input',
+      'MODEL_LEARNING_BACKTEST_EXECUTION_ID: modelBacktestStep?.backtestExecutionId || "",',
+      'MODEL_LEARNING_BACKTEST_EXECUTION_ID: "unrelated-execution",'],
+    ['missing execution identity sent to learner', 'learner-execution-id-input',
+      '        MODEL_LEARNING_BACKTEST_EXECUTION_ID: modelBacktestStep?.backtestExecutionId || "",\n', ''],
+    ['composite waits only for the primary child', 'private-capture-and-composite-lane-helpers',
+      'await Promise.all(pending.map(handle => handle.waitForIdle()));', 'await primary.waitForIdle();'],
+    ['release handoff omits residual drain', 'residual-release-pause-and-drain',
+      '        await modelLearningDeadlineHeartbeat?.waitForIdle();\n', ''],
+    ['shutdown omits residual drain', 'residual-shutdown-stop-and-drain',
+      '  await modelLearningDeadlineHeartbeat?.waitForIdle();\n', ''],
+    ['shutdown signal omits residual pause', 'residual-shutdown-signal-pause',
+      '    modelLearningDeadlineHeartbeat?.pause();\n', ''],
+    ['residual capture starts without the first publication', 'residual-startup-and-publication-lane',
+      'candidateDeadlineHeartbeat.waitForPublished()', 'candidateDeadlineHeartbeat.waitForIdle()'],
+    ['residual capture timeout is widened', 'private-capture-and-composite-lane-helpers',
+      'timeoutMs = 20_000, run = runCommand,', 'timeoutMs = 200_000, run = runCommand,'],
+  ];
+  for (const [name, id, from, to] of connectivityMutations) {
+    const change = reviewedModelLearningWorkerChanges.changes.find(item => item.id === id);
+    assert(change, name);
+    assert.equal(change.after.split(from).length, 2, name);
+    const changed = reviewedWorker.replace(change.after, () => change.after.replace(from, () => to));
+    assert.notEqual(changed, reviewedWorker, name);
+    assert.throws(() => assertPublisherBoundary(changed), assert.AssertionError, name);
+  }
 });
 
 for (const [name, modify] of [
