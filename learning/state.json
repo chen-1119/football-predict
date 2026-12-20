@@ -22,8 +22,8 @@
     "logLossProbabilityFloor": 1e-12
   },
   "policyHash": "13404a6a3f073d054c1608980f18d6429d3ec475430f00d7a5df7c7db1ee0c2b",
-  "generation": 33,
-  "cycleNumber": 5,
+  "generation": 34,
+  "cycleNumber": 6,
   "sourceNamespace": "openligadb:pl:2026",
   "league": "en.1",
   "leagueId": 5996,
@@ -31,14 +31,14 @@
   "sourceVerification": "community-source-unverified",
   "originalRawRetainedInState": false,
   "createdAt": "2026-12-15T19:52:30.435Z",
-  "lastAttemptAt": "2026-12-20T17:52:34.686Z",
-  "lastSuccessAt": "2026-12-20T17:52:34.731Z",
+  "lastAttemptAt": "2026-12-20T19:23:25.663Z",
+  "lastSuccessAt": "2026-12-20T19:23:25.693Z",
   "lastTrainedAt": "2026-12-15T19:52:30.503Z",
   "lastInputHash": "ffd394379f115664cda8b9460b4c84507722cc90daa0b6a80edd2af11d406def",
   "lastSemanticHash": "58aafcf7780875860ba1b7b8fd5f1ba62784f296104d59794c870c2554b54629",
   "lastSourceReceivedAt": "2026-12-20T17:52:34.540Z",
-  "lastCycleHash": "59ebcbe7839fe14940bf2c51872b7a8686e2a0e84720c90b952cf378981dcffa",
-  "previousStateHash": "9ca0cf1e392dde1c624e2ff5953c1244e7950f9b97d57ed86d0ec2377cb9332c",
+  "lastCycleHash": "ba25763df5904306ee1c8cd5693b646c718d248cdbb84e9a6e7169d36533ec1d",
+  "previousStateHash": "f4af426a8ab73c415440c5b33f10761c950bd95c819823905ad60f3a690515a6",
   "championHash": "d489ae6b8b23d20f423efb21749ff05ee375c63a2346178de1e96060a766ed0b",
   "previousChampionHash": null,
   "challenger": null,
@@ -8187,6 +8187,43 @@
       "marketComparisonAvailable": false,
       "calibrationMeasured": false,
       "contentHash": "c04770dc853942a162b48eb85c227afa5c10d8fefa4b4bca9fb59cfebb055b94"
+    },
+    {
+      "version": "research-learning-forecast-v1",
+      "key": "881c75f41d285af0a4436d7c8b19e23b28e72c81ce9328abfcf14b27c143be09",
+      "eventKey": "openligadb:pl:2026:86691",
+      "sourceEventId": "86691",
+      "eventVersion": "4263b9055ba53ee6b22398e793afb5c560c0ec2dac8de973ea2d65c4e70b0942",
+      "homeEntityId": "2489",
+      "awayEntityId": "2617",
+      "homeName": "Crystal Palace FC",
+      "awayName": "FC Arsenal",
+      "kickoffAt": "2026-12-27T19:00:00Z",
+      "frozenAt": "2026-12-20T19:23:25.687Z",
+      "fixtureFirstReceivedAt": "2026-12-15T19:52:30.317Z",
+      "sourceReceiptHash": "545b1a85deac60de3ccac35f5972132f5b51be1469f1cabf590e90400a2b3882",
+      "sourceInputHash": "ffd394379f115664cda8b9460b4c84507722cc90daa0b6a80edd2af11d406def",
+      "policyHash": "13404a6a3f073d054c1608980f18d6429d3ec475430f00d7a5df7c7db1ee0c2b",
+      "contestId": null,
+      "champion": {
+        "modelHash": "d489ae6b8b23d20f423efb21749ff05ee375c63a2346178de1e96060a766ed0b",
+        "availableAt": "2026-12-15T19:52:30.503Z",
+        "trainingLabelSetHash": "fae9a175d2f390fa7b73503990bc471c28d0da156b9f26995264900f2805121f",
+        "probabilities": {
+          "1": 0.08247145403720055,
+          "2": 0.7835297299276165,
+          "X": 0.13399881603518324
+        },
+        "homeLambda": 0.8224431603097317,
+        "awayLambda": 2.8021470513749844,
+        "coldStart": false
+      },
+      "challenger": null,
+      "researchOnly": true,
+      "productionEligible": false,
+      "marketComparisonAvailable": false,
+      "calibrationMeasured": false,
+      "contentHash": "059c55bbd977d732430f9b8387262daf5cb396111c3f832cedfbc7df7470f3d8"
     }
   ],
   "settlements": [
@@ -8387,8 +8424,8 @@
     "status": "unchanged",
     "reason": "new-label-threshold-not-reached",
     "trained": false,
-    "startedAt": "2026-12-20T17:52:34.686Z",
-    "completedAt": "2026-12-20T17:52:34.731Z",
+    "startedAt": "2026-12-20T19:23:25.663Z",
+    "completedAt": "2026-12-20T19:23:25.693Z",
     "inputHash": "ffd394379f115664cda8b9460b4c84507722cc90daa0b6a80edd2af11d406def",
     "semanticHash": "58aafcf7780875860ba1b7b8fd5f1ba62784f296104d59794c870c2554b54629",
     "labelSetHash": "0572af9f2c598c53ab445904214d87434e6b0ca880c520287f28f2ec7eb785db",
@@ -8402,12 +8439,12 @@
     "challenger": null,
     "championEvidence": "cold-bootstrap-unvalidated",
     "modelVersions": 1,
-    "forecasts": 19,
+    "forecasts": 20,
     "settlements": 1,
-    "newForecasts": 2,
+    "newForecasts": 1,
     "newPairedForecasts": 0,
     "freezeExclusions": {
-      "outside-seven-day-horizon": 211
+      "outside-seven-day-horizon": 210
     },
     "newSettlements": 0,
     "comparison": null,
@@ -8419,5 +8456,5 @@
     "sourceVerification": "community-source-unverified",
     "originalRawRetainedInState": false
   },
-  "contentHash": "f4af426a8ab73c415440c5b33f10761c950bd95c819823905ad60f3a690515a6"
+  "contentHash": "30bed7cd04c00c915a65eaefd146a5351ad6565a9f903279c294878fec124bae"
 }
