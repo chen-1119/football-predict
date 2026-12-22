@@ -138,6 +138,25 @@ const R945_REPAIR_UNCHANGED=[
   'deploy/light-server/football-release',
   'deploy/light-server/release-native.sh',
 ];
+// A forward alias refresh is distinct from the same-observation clock drift
+// covered by v14. Restrict this preparation route to the reviewed R946 event.
+const R946_BASE_RUNTIME_SHA256='cb932dab0e887e40dbc228d050cbf1bea6b9c1f9d02755d9bbcfa4df1b86ea28';
+const R946_BINDING_POLICY='fresh-r946-official-alias-refresh-before-lease-v1';
+const R946_REPAIR_TARGETS=[
+  'scripts/postgresProjectionSync.cjs',
+  'scripts/releaseWorkerCodeRepair.cjs',
+  'scripts/nativeCodeReleaseDataPlane.cjs',
+  'scripts/runReleaseWorkerPreflight.cjs',
+  'scripts/deployReleaseBundle.cjs',
+  'scripts/createReleaseBundle.cjs',
+  'scripts/verifyReleaseBundleSafety.cjs',
+  'scripts/verifyReleaseVerifierContracts.cjs',
+];
+const R946_REPAIR_ADDED=[
+  'scripts/buildR946WorkerCodeRepairAuthorization.cjs',
+  'tests/r946-worker-code-repair-v15.test.cjs',
+];
+const R946_REPAIR_UNCHANGED=[...R945_REPAIR_UNCHANGED];
 function validateR941StabilityIncident(incident) {
   const assert=require('node:assert/strict');
   assert(incident && typeof incident==='object' && !Array.isArray(incident));
@@ -236,6 +255,7 @@ function validateWorkerCodeRepairAuthorization(auth, now) {
   const sha = value => assert.match(value || '', /^[a-f0-9]{64}$/);
   const writer = auth.version === 'worker-code-repair-v3';
   const snapshot = auth.version === 'worker-code-repair-v4';
+  const r946Repair = auth.version === 'worker-code-repair-v15';
   const r945Repair = auth.version === 'worker-code-repair-v14';
   const r943Repair = auth.version === 'worker-code-repair-v13';
   const r942ResultIdentity = auth.version === 'worker-code-repair-v12';
@@ -244,14 +264,22 @@ function validateWorkerCodeRepairAuthorization(auth, now) {
   const syncMeta = auth.version === 'worker-code-repair-v9';
   const canonicalReference = auth.version === 'worker-code-repair-v8';
   const referenceIndex = auth.version === 'worker-code-repair-v7';
-  const freshCapture = auth.version === 'worker-code-repair-v6' || referenceIndex || canonicalReference || syncMeta || timeoutRepair || r941Stability || r942ResultIdentity || r943Repair || r945Repair;
+  const freshCapture = auth.version === 'worker-code-repair-v6' || referenceIndex || canonicalReference || syncMeta || timeoutRepair || r941Stability || r942ResultIdentity || r943Repair || r945Repair || r946Repair;
   const resultIdentity = auth.version === 'worker-code-repair-v5' || auth.version === 'worker-code-repair-v6' || canonicalReference || r942ResultIdentity || r943Repair;
-  const pair = auth.version === 'worker-code-repair-v2' || writer || snapshot || resultIdentity || referenceIndex || syncMeta || timeoutRepair || r941Stability || r945Repair;
-  assert.deepEqual(Object.keys(auth).sort(), ['version','reason','createdAt','expiresAt','baseRuntimeSha256','files','dataContract',...(pair?['publication']:[]),...(resultIdentity||referenceIndex||syncMeta||timeoutRepair||r941Stability||r945Repair?['incident']:[]),...(freshCapture?['bindingPolicy']:[]),...(referenceIndex?['referenceIndex','indexSources']:[]),...(canonicalReference?['canonicalReference','canonicalReferenceSources']:[]),...(syncMeta||timeoutRepair||r941Stability||r942ResultIdentity||r943Repair||r945Repair?['addedSources','unchangedSources']:[]),...(timeoutRepair?['replayReceiptSha256']:[])].sort());
-  assert.equal(auth.version, r945Repair ? 'worker-code-repair-v14' : r943Repair ? 'worker-code-repair-v13' : r942ResultIdentity ? 'worker-code-repair-v12' : r941Stability ? 'worker-code-repair-v11' : timeoutRepair ? 'worker-code-repair-v10' : syncMeta ? 'worker-code-repair-v9' : canonicalReference ? 'worker-code-repair-v8' : referenceIndex ? 'worker-code-repair-v7' : freshCapture ? 'worker-code-repair-v6' : resultIdentity ? 'worker-code-repair-v5' : snapshot ? 'worker-code-repair-v4' : writer ? 'worker-code-repair-v3' : pair ? 'worker-code-repair-v2' : 'worker-code-repair-v1');
-  if(freshCapture) assert.equal(auth.bindingPolicy, r945Repair ? R945_BINDING_POLICY : r943Repair ? R943_BINDING_POLICY : r942ResultIdentity ? R942_BINDING_POLICY : r941Stability ? R941_BINDING_POLICY : timeoutRepair ? 'fresh-r938-timeout-incident-before-lease-v1' : syncMeta ? 'fresh-sync-meta-size-incident-before-lease-v1' : canonicalReference ? 'fresh-exact-identity-failure-and-unchanged-reference-before-lease-v1' : referenceIndex ? 'fresh-reference-index-limit-and-exact-corpus-before-lease-v1' : 'fresh-raw-and-repeated-exact-failure-before-lease-v1');
-  assert.equal(auth.reason, r945Repair ? 'official-result-same-observation-clock-drift' : r943Repair ? 'official-result-receipt-cap-identity-regression' : r942ResultIdentity ? 'official-result-post-cutoff-gate-identity-regression' : (timeoutRepair || r941Stability) ? auth.incident.kind : syncMeta ? 'sync-meta-strategy-summary-size' : canonicalReference ? 'official-result-canonical-identity-with-preserved-reference' : referenceIndex ? 'reference-decision-index-limit' : resultIdentity ? 'official-result-canonical-identity-regression' : snapshot ? 'model-artifact-generation-snapshot-race' : writer ? 'postgres-source-file-assembly-timeout' : pair ? 'postgres-committed-generation-pairing' : 'reference-array-string-limit');
-  if(pair) validateRepairPublication(auth.publication,snapshot || writer || resultIdentity || referenceIndex || syncMeta || timeoutRepair || r941Stability || r945Repair);
+  const pair = auth.version === 'worker-code-repair-v2' || writer || snapshot || resultIdentity || referenceIndex || syncMeta || timeoutRepair || r941Stability || r945Repair || r946Repair;
+  assert.deepEqual(Object.keys(auth).sort(), ['version','reason','createdAt','expiresAt','baseRuntimeSha256','files','dataContract',...(pair?['publication']:[]),...(resultIdentity||referenceIndex||syncMeta||timeoutRepair||r941Stability||r945Repair||r946Repair?['incident']:[]),...(freshCapture?['bindingPolicy']:[]),...(referenceIndex?['referenceIndex','indexSources']:[]),...(canonicalReference?['canonicalReference','canonicalReferenceSources']:[]),...(syncMeta||timeoutRepair||r941Stability||r942ResultIdentity||r943Repair||r945Repair||r946Repair?['addedSources','unchangedSources']:[]),...(timeoutRepair?['replayReceiptSha256']:[])].sort());
+  assert.equal(auth.version, r946Repair ? 'worker-code-repair-v15' : r945Repair ? 'worker-code-repair-v14' : r943Repair ? 'worker-code-repair-v13' : r942ResultIdentity ? 'worker-code-repair-v12' : r941Stability ? 'worker-code-repair-v11' : timeoutRepair ? 'worker-code-repair-v10' : syncMeta ? 'worker-code-repair-v9' : canonicalReference ? 'worker-code-repair-v8' : referenceIndex ? 'worker-code-repair-v7' : freshCapture ? 'worker-code-repair-v6' : resultIdentity ? 'worker-code-repair-v5' : snapshot ? 'worker-code-repair-v4' : writer ? 'worker-code-repair-v3' : pair ? 'worker-code-repair-v2' : 'worker-code-repair-v1');
+  if(freshCapture) assert.equal(auth.bindingPolicy, r946Repair ? R946_BINDING_POLICY : r945Repair ? R945_BINDING_POLICY : r943Repair ? R943_BINDING_POLICY : r942ResultIdentity ? R942_BINDING_POLICY : r941Stability ? R941_BINDING_POLICY : timeoutRepair ? 'fresh-r938-timeout-incident-before-lease-v1' : syncMeta ? 'fresh-sync-meta-size-incident-before-lease-v1' : canonicalReference ? 'fresh-exact-identity-failure-and-unchanged-reference-before-lease-v1' : referenceIndex ? 'fresh-reference-index-limit-and-exact-corpus-before-lease-v1' : 'fresh-raw-and-repeated-exact-failure-before-lease-v1');
+  assert.equal(auth.reason, r946Repair ? 'official-result-forward-alias-refresh' : r945Repair ? 'official-result-same-observation-clock-drift' : r943Repair ? 'official-result-receipt-cap-identity-regression' : r942ResultIdentity ? 'official-result-post-cutoff-gate-identity-regression' : (timeoutRepair || r941Stability) ? auth.incident.kind : syncMeta ? 'sync-meta-strategy-summary-size' : canonicalReference ? 'official-result-canonical-identity-with-preserved-reference' : referenceIndex ? 'reference-decision-index-limit' : resultIdentity ? 'official-result-canonical-identity-regression' : snapshot ? 'model-artifact-generation-snapshot-race' : writer ? 'postgres-source-file-assembly-timeout' : pair ? 'postgres-committed-generation-pairing' : 'reference-array-string-limit');
+  if(pair) validateRepairPublication(auth.publication,snapshot || writer || resultIdentity || referenceIndex || syncMeta || timeoutRepair || r941Stability || r945Repair || r946Repair);
+  if(r946Repair) {
+    assert.equal(auth.baseRuntimeSha256,R946_BASE_RUNTIME_SHA256);
+    validateR946AliasIncident(auth.incident);
+    for(const [key,names] of [['addedSources',R946_REPAIR_ADDED],['unchangedSources',R946_REPAIR_UNCHANGED]]) {
+      assert.deepEqual(auth[key].map(row=>row.path),names);
+      for(const row of auth[key]) {assert.deepEqual(Object.keys(row).sort(),['path','sha256']);sha(row.sha256);}
+    }
+  }
   if(r945Repair) {
     assert.equal(auth.baseRuntimeSha256,R945_BASE_RUNTIME_SHA256);
     validateR945ClockDriftIncident(auth.incident);
@@ -322,7 +350,7 @@ function validateWorkerCodeRepairAuthorization(auth, now) {
   const start = Date.parse(auth.createdAt), end = Date.parse(auth.expiresAt);
   assert(Number.isFinite(now) && Number.isFinite(start) && Number.isFinite(end)
     && start <= now + 5000 && now < end && end > start && end - start <= 2 * 3600000, 'repair authorization clock');
-  assert.deepEqual(auth.files.map(row => row.path), r945Repair ? R945_REPAIR_TARGETS : r943Repair ? R943_REPAIR_TARGETS : r942ResultIdentity ? R942_RESULT_IDENTITY_TARGETS : r941Stability ? R941_STABILITY_TARGETS : timeoutRepair ? [...timeoutPaths(auth.incident.kind).patch,...TIMEOUT_POLICY_TARGETS] : syncMeta ? SYNC_META_TARGETS : canonicalReference ? CANONICAL_REFERENCE_TARGETS : referenceIndex ? REFERENCE_INDEX_TARGETS : resultIdentity ? RESULT_IDENTITY_TARGETS : snapshot ? SNAPSHOT_TARGETS : writer ? WRITER_TARGETS : pair ? PAIR_TARGETS : TARGETS);
+  assert.deepEqual(auth.files.map(row => row.path), r946Repair ? R946_REPAIR_TARGETS : r945Repair ? R945_REPAIR_TARGETS : r943Repair ? R943_REPAIR_TARGETS : r942ResultIdentity ? R942_RESULT_IDENTITY_TARGETS : r941Stability ? R941_STABILITY_TARGETS : timeoutRepair ? [...timeoutPaths(auth.incident.kind).patch,...TIMEOUT_POLICY_TARGETS] : syncMeta ? SYNC_META_TARGETS : canonicalReference ? CANONICAL_REFERENCE_TARGETS : referenceIndex ? REFERENCE_INDEX_TARGETS : resultIdentity ? RESULT_IDENTITY_TARGETS : snapshot ? SNAPSHOT_TARGETS : writer ? WRITER_TARGETS : pair ? PAIR_TARGETS : TARGETS);
   for (const row of auth.files) {
     assert.deepEqual(Object.keys(row).sort(), ['afterSha256','beforeSha256','path']);
     sha(row.beforeSha256); sha(row.afterSha256);
@@ -399,6 +427,7 @@ function repeatedRepairIncident(auth,worker,journal,meta) {
   if(auth.version==='worker-code-repair-v10') return timeoutIncidentProof(auth,worker,journal,meta);
   if(auth.version==='worker-code-repair-v9') return verifyRepeatedIncident(auth.incident,{worker,journal,meta});
   if(auth.version==='worker-code-repair-v7')return repeatedReferenceIndexIncident(auth.incident,worker,journal);
+  if(auth.version==='worker-code-repair-v15') return repeatedR946AliasIncident(auth.incident,worker,journal);
   if(auth.version==='worker-code-repair-v14') return repeatedR945ClockDriftIncident(auth.incident,worker,journal);
   assert(['worker-code-repair-v6','worker-code-repair-v8','worker-code-repair-v12','worker-code-repair-v13'].includes(auth.version));
   return repeatedResultIdentityIncident(auth.incident,worker,journal);
@@ -653,6 +682,93 @@ function repeatedR945ClockDriftIncident(signed,worker,journal) {
   return actual;
 }
 
+// Self-contained for the serialized, read-only observation and release probes.
+function validateR946AliasIncident(incident) {
+  const assert=require('node:assert/strict'), crypto=require('node:crypto');
+  const {Buffer}=require('node:buffer');
+  assert.deepEqual(Object.keys(incident).sort(),['cycleFinishedAt','cycleStartedAt','failure','journalMessageSha256','journalPid','journalTimestampUs','workerMainPid','workerStartedAt']);
+  for(const key of ['workerMainPid','journalPid']) assert.match(incident[key],/^[1-9][0-9]*$/);
+  assert.notEqual(incident.workerMainPid,incident.journalPid);
+  for(const key of ['workerStartedAt','cycleStartedAt','cycleFinishedAt']) assert.equal(new Date(incident[key]).toISOString(),incident[key]);
+  assert(Date.parse(incident.workerStartedAt)<=Date.parse(incident.cycleStartedAt));
+  assert.match(incident.journalTimestampUs,/^[1-9][0-9]{15}$/);
+  const timestamp=Number(incident.journalTimestampUs)/1000;
+  assert(timestamp>=Date.parse(incident.cycleStartedAt)&&timestamp<=Date.parse(incident.cycleFinishedAt));
+
+  const failure=incident.failure, observedAt=failure.incomingIdentity.observedAt;
+  assert.equal(new Date(observedAt).toISOString(),observedAt);
+  // The provider receipt can predate this worker cycle. It must postdate the
+  // old observation and cannot be newer than the failure that reports it.
+  assert(Date.parse('2026-12-01T08:56:58.142Z')<Date.parse(observedAt)&&Date.parse(observedAt)<=timestamp);
+  const expected={
+    ok:false,
+    code:'POSTGRES_RESULT_ONLY_REVIEW_CONFLICT_UNSAFE',
+    error:'Existing stable review id is not a safe result-only canonical rebase',
+    reviewId:'review:ee117e7d2dec1207d19094a4488a8ba3c5978f73847c96a58a97d464cfda85bc',
+    existingMatchId:'fivehundred_2043124',
+    incomingMatchId:'sporttery_2043124',
+    existingObservationId:'result:9f2cf986122e5705c3a8e320055f58e4f50b6339ebe99507cf3db15d663603ca',
+    incomingObservationId:'result:6752fe76d62293b5144f1dec36184f37963b6d8465325ceeb476c0830c8c3434',
+    existingIdentity:{
+      sourceMatchId:'2043124',eventVersion:'2026-11-29T15:15:00.000Z',resultIdentity:'1:5|sporttery:official-api',
+      observedAt:'2026-12-01T08:56:58.142Z',settledAt:'2026-12-01T08:56:58.142Z',
+    },
+    incomingIdentity:{
+      sourceMatchId:'2043124',eventVersion:'2026-11-29T15:15:00.000Z',resultIdentity:'1:5|sporttery:official-api',
+      observedAt,settledAt:observedAt,
+    },
+  };
+  const message=JSON.stringify(expected,null,2);
+  assert.equal(JSON.stringify(failure,null,2),message,'R946 alias incident identity differs');
+  assert.equal(message.split('\n').length,24);assert(Buffer.byteLength(message)<=4096);
+  assert.equal(incident.journalMessageSha256,crypto.createHash('sha256').update(message).digest('hex'));
+  return incident;
+}
+
+function assertR946AliasJournal(incident,journal) {
+  const assert=require('node:assert/strict'), {Buffer}=require('node:buffer');
+  assert(Array.isArray(journal)&&journal.length===24);
+  const lines=JSON.stringify(incident.failure,null,2).split('\n');
+  assert.equal(lines.length,24);
+  for(const [i,row] of journal.entries()) {
+    assert.equal(row.unit,'football-sync-worker.service');assert.equal(row.pid,incident.journalPid);
+    assert.equal(row.timestampUs,incident.journalTimestampUs);
+    assert.equal(row.timestampMs,Number(incident.journalTimestampUs)/1000);
+    assert.equal(row.message,lines[i]);assert(Buffer.byteLength(row.message)<=1024);
+  }
+}
+
+function repeatedR946AliasIncident(signed,worker,journal) {
+  const assert=require('node:assert/strict'), crypto=require('node:crypto'), {Buffer}=require('node:buffer');
+  validateR946AliasIncident(signed);
+  const cycle=worker.status.lastCycle;
+  assert.equal(worker.serviceAfter.MainPID,signed.workerMainPid);
+  assert.equal(new Date(worker.serviceAfter.ExecMainStartTimestamp).toISOString(),signed.workerStartedAt);
+  assert(Array.isArray(journal)&&journal.length===24);
+  // Reconstruct from the latest complete frame, never splice a timestamp into
+  // the signed failure. Re-validate all fields before comparing the two cycles.
+  const message=journal.map(row=>{
+    assert.equal(typeof row.message,'string');assert(Buffer.byteLength(row.message)<=1024);
+    return row.message;
+  }).join('\n');
+  assert(Buffer.byteLength(message)<=4096);
+  const actual={...signed,cycleStartedAt:cycle.startedAt,cycleFinishedAt:cycle.finishedAt,
+    journalPid:journal[0].pid,journalTimestampUs:journal[0].timestampUs,
+    journalMessageSha256:crypto.createHash('sha256').update(message).digest('hex'),failure:JSON.parse(message)};
+  validateR946AliasIncident(actual);
+  assertR946AliasJournal(actual,journal);
+  if(cycle.startedAt===signed.cycleStartedAt && cycle.finishedAt===signed.cycleFinishedAt) {
+    assert.deepEqual(actual,signed,'signed R946 failure changed within the same cycle');
+  } else {
+    assert(Date.parse(cycle.startedAt)>=Date.parse(signed.cycleFinishedAt),'repeated incident cycle overlaps signed cycle');
+    assert(Date.parse(cycle.finishedAt)>Date.parse(signed.cycleFinishedAt),'repeated incident cycle regressed');
+    assert(BigInt(actual.journalTimestampUs)>BigInt(signed.journalTimestampUs),'repeated incident journal regressed');
+    assert(Date.parse(actual.failure.incomingIdentity.observedAt)>Date.parse(signed.failure.incomingIdentity.observedAt),
+      'repeated R946 incoming observation did not advance');
+  }
+  return actual;
+}
+
 function evaluateWorkerCodeRepair(auth, worker, observed) {
   const assert = require('node:assert/strict');
   const report = evaluateWorkerPreflight(worker);
@@ -665,7 +781,7 @@ function evaluateWorkerCodeRepair(auth, worker, observed) {
   try {
     const now = Date.parse(worker.checkedAt);
     validateWorkerCodeRepairAuthorization(auth, now);
-    if (['worker-code-repair-v8','worker-code-repair-v9','worker-code-repair-v10','worker-code-repair-v11','worker-code-repair-v12','worker-code-repair-v13','worker-code-repair-v14'].includes(auth.version) && report.blockers.length === 2) {
+    if (['worker-code-repair-v8','worker-code-repair-v9','worker-code-repair-v10','worker-code-repair-v11','worker-code-repair-v12','worker-code-repair-v13','worker-code-repair-v14','worker-code-repair-v15'].includes(auth.version) && report.blockers.length === 2) {
       assert.deepEqual(report.blockers, ['worker-latest-official-cycle-failed','worker-official-recovery-unproven']);
       assert.equal(worker.status.ok, false);
       assert.equal(worker.status.phase, 'failed');
@@ -678,6 +794,7 @@ function evaluateWorkerCodeRepair(auth, worker, observed) {
     const cycle = worker.status.lastCycle;
     const start = Date.parse(cycle?.startedAt), end = Date.parse(cycle?.finishedAt);
     assert.equal(cycle?.ok, false); assert.equal(cycle?.phase, 'official-result-failed');
+    const r946Repair = auth.version === 'worker-code-repair-v15';
     const r945Repair = auth.version === 'worker-code-repair-v14';
     const r943Repair = auth.version === 'worker-code-repair-v13';
     const r942ResultIdentity = auth.version === 'worker-code-repair-v12';
@@ -695,9 +812,9 @@ function evaluateWorkerCodeRepair(auth, worker, observed) {
     const syncMeta = auth.version === 'worker-code-repair-v9';
     const canonicalReference = auth.version === 'worker-code-repair-v8';
     const referenceIndex = auth.version === 'worker-code-repair-v7';
-    const freshCapture = auth.version === 'worker-code-repair-v6' || referenceIndex || canonicalReference || syncMeta || timeoutRepair || r941Stability || r942ResultIdentity || r943Repair || r945Repair;
+    const freshCapture = auth.version === 'worker-code-repair-v6' || referenceIndex || canonicalReference || syncMeta || timeoutRepair || r941Stability || r942ResultIdentity || r943Repair || r945Repair || r946Repair;
     const resultIdentity = auth.version === 'worker-code-repair-v5' || auth.version === 'worker-code-repair-v6' || canonicalReference || r942ResultIdentity || r943Repair;
-    if(!timeoutRepair && !r941Deadline) assert.equal(cycle?.error, syncMeta ? 'npm run validate:data exited with 1' : referenceIndex ? 'npm run reconcile:fast-results-generation exited with 1' : snapshot ? 'npm run datastore:generation exited with 1' : writer || resultIdentity || r941Inline || r945Repair ? 'npm run postgres:sync exited with 1' : 'node scripts/syncData.cjs exited with 1');
+    if(!timeoutRepair && !r941Deadline) assert.equal(cycle?.error, syncMeta ? 'npm run validate:data exited with 1' : referenceIndex ? 'npm run reconcile:fast-results-generation exited with 1' : snapshot ? 'npm run datastore:generation exited with 1' : writer || resultIdentity || r941Inline || r945Repair || r946Repair ? 'npm run postgres:sync exited with 1' : 'node scripts/syncData.cjs exited with 1');
     assert(Number.isFinite(start) && Number.isFinite(end) && start <= end && end <= now
       && now - end <= 3600000 && start >= Date.parse(worker.serviceAfter.ExecMainStartTimestamp), 'failed cycle clock');
     assert.equal(observed.runtimeSha256, auth.baseRuntimeSha256);
@@ -720,6 +837,10 @@ function evaluateWorkerCodeRepair(auth, worker, observed) {
         if(after.committedAt===before.committedAt) assert.deepEqual(after,before);
       }
       repeatedRepairIncident(auth,worker,observed.journal,observed.meta);
+      if(r946Repair) {
+        assert.deepEqual(observed.unchangedSources,auth.unchangedSources);
+        assert.deepEqual(observed.addedSourcesAbsent,R946_REPAIR_ADDED);
+      }
       if(r945Repair) {
         assert.deepEqual(observed.unchangedSources,auth.unchangedSources);
         assert.deepEqual(observed.addedSourcesAbsent,R945_REPAIR_ADDED);
@@ -814,6 +935,7 @@ function collectWorkerCodeRepair(auth, worker) {
   const migrationNames = Array.from(fs.readdirSync(root+'/server/postgres/migrations')).sort();
   const cycle = worker.status.lastCycle;
   const canonicalReference=auth.version==='worker-code-repair-v8';
+  const r946Repair=auth.version==='worker-code-repair-v15';
   const r945Repair=auth.version==='worker-code-repair-v14';
   const r943Repair=auth.version==='worker-code-repair-v13';
   const r942ResultIdentity=auth.version==='worker-code-repair-v12';
@@ -823,10 +945,15 @@ function collectWorkerCodeRepair(auth, worker) {
   const timeoutRepair=auth.version==='worker-code-repair-v10';
   const syncMeta=auth.version==='worker-code-repair-v9';
   const referenceIndex=auth.version==='worker-code-repair-v7';
-  const freshCapture=auth.version==='worker-code-repair-v6'||referenceIndex||canonicalReference||syncMeta||timeoutRepair||r941Stability||r942ResultIdentity||r943Repair||r945Repair;
+  const freshCapture=auth.version==='worker-code-repair-v6'||referenceIndex||canonicalReference||syncMeta||timeoutRepair||r941Stability||r942ResultIdentity||r943Repair||r945Repair||r946Repair;
   const resultIdentity=auth.version==='worker-code-repair-v5'||auth.version==='worker-code-repair-v6'||canonicalReference||r942ResultIdentity||r943Repair;
-  const completeIncident=resultIdentity||referenceIndex||syncMeta||timeoutRepair||r941Stability||r945Repair;
+  const completeIncident=resultIdentity||referenceIndex||syncMeta||timeoutRepair||r941Stability||r945Repair||r946Repair;
   let meta,unchangedSources,addedSourcesAbsent;
+  if(r946Repair) {
+    unchangedSources=auth.unchangedSources.map(row=>({path:row.path,sha256:hash(plain(row.path))}));
+    assert.deepEqual(unchangedSources,auth.unchangedSources);
+    addedSourcesAbsent=R946_REPAIR_ADDED.map(name=>{assert.equal(present(path.join(root,name)),false);return name;});
+  }
   if(r945Repair) {
     unchangedSources=auth.unchangedSources.map(row=>({path:row.path,sha256:hash(plain(row.path))}));
     assert.deepEqual(unchangedSources,auth.unchangedSources);
@@ -905,7 +1032,7 @@ function collectWorkerCodeRepair(auth, worker) {
     // Read the exact located microsecond for v7; keep the 64-row truncation
     // rejection and complete-frame check instead of admitting a clipped window.
     const epoch=us=>'@'+(us/1000000n).toString()+'.'+(us%1000000n).toString().padStart(6,'0');
-    const journalArgs=referenceIndex||canonicalReference||syncMeta||r941Inline||r942ResultIdentity||r943Repair||r945Repair
+    const journalArgs=referenceIndex||canonicalReference||syncMeta||r941Inline||r942ResultIdentity||r943Repair||r945Repair||r946Repair
       ? ['--unit=football-sync-worker.service','--since='+epoch(BigInt(journalTimestampUs)),'--until='+epoch(BigInt(journalTimestampUs)+1n),'--lines=64','--output=json','--no-pager']
       : completeIncident
       ? ['--unit=football-sync-worker.service','--since=@'+journalSecond,'--until=@'+(journalSecond+1),'--lines=64','--output=json','--no-pager']
@@ -924,9 +1051,9 @@ function collectWorkerCodeRepair(auth, worker) {
     }
   }
   let publication;
-  if(['worker-code-repair-v2','worker-code-repair-v3','worker-code-repair-v4','worker-code-repair-v5','worker-code-repair-v6','worker-code-repair-v7','worker-code-repair-v8','worker-code-repair-v9','worker-code-repair-v10','worker-code-repair-v11','worker-code-repair-v12','worker-code-repair-v13','worker-code-repair-v14'].includes(auth.version)) {
+  if(['worker-code-repair-v2','worker-code-repair-v3','worker-code-repair-v4','worker-code-repair-v5','worker-code-repair-v6','worker-code-repair-v7','worker-code-repair-v8','worker-code-repair-v9','worker-code-repair-v10','worker-code-repair-v11','worker-code-repair-v12','worker-code-repair-v13','worker-code-repair-v14','worker-code-repair-v15'].includes(auth.version)) {
     const keys=['data_publication_mode','data_generation_id','manifest_hash','data_generation_source_cycle_id','committed_at'];
-    const sql="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; "+(syncMeta||timeoutRepair||r941Stability||r942ResultIdentity||r943Repair||r945Repair?"SET LOCAL statement_timeout='8s'; SET LOCAL lock_timeout='2s'; ":'')+"SELECT json_build_object('databaseOid',(SELECT oid::text FROM pg_database WHERE datname=current_database()),'readOnly',current_setting('transaction_read_only'),'meta',(SELECT json_object_agg(key,value) FROM football.projection_meta WHERE key IN ('data_publication_mode','data_generation_id','manifest_hash','data_generation_source_cycle_id','committed_at'))); ROLLBACK;";
+    const sql="BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; "+(syncMeta||timeoutRepair||r941Stability||r942ResultIdentity||r943Repair||r945Repair||r946Repair?"SET LOCAL statement_timeout='8s'; SET LOCAL lock_timeout='2s'; ":'')+"SELECT json_build_object('databaseOid',(SELECT oid::text FROM pg_database WHERE datname=current_database()),'readOnly',current_setting('transaction_read_only'),'meta',(SELECT json_object_agg(key,value) FROM football.projection_meta WHERE key IN ('data_publication_mode','data_generation_id','manifest_hash','data_generation_source_cycle_id','committed_at'))); ROLLBACK;";
     const output=cp.execFileSync('/usr/sbin/runuser',['-u','postgres','--','/usr/bin/psql','-X','-qAt','-v','ON_ERROR_STOP=1','-d','football','-c',sql],
       {encoding:'utf8',timeout:10000,maxBuffer:16384,env:{PATH:'/usr/bin:/bin',PGHOST:'/var/run/postgresql',PGUSER:'postgres',PGCONNECT_TIMEOUT:'5'}});
     const pg=JSON.parse(output.trim()); assert.equal(pg.readOnly,'on');
@@ -934,7 +1061,7 @@ function collectWorkerCodeRepair(auth, worker) {
     const pointer=name=>{const file='/var/lib/football-predict/data-generations/'+name+'.json';
       assert.equal(fs.realpathSync(path.dirname(file)),path.dirname(file));const fd=fs.openSync(file,fs.constants.O_RDONLY|fs.constants.O_NOFOLLOW);
       try {const s=fs.fstatSync(fd);assert(s.isFile()&&s.nlink===1&&s.size<8192);const bytes=fs.readFileSync(fd),after=fs.fstatSync(fd);assert(s.ino===after.ino&&s.size===bytes.length&&s.mtimeMs===after.mtimeMs);const row=JSON.parse(bytes);assert.equal(row.schemaVersion,1);return {mode:'active-generation',...Object.fromEntries(['generationId','manifestHash','sourceCycleId','committedAt'].map(k=>[k,row[k]]))};}finally{fs.closeSync(fd);}};
-    publication=validateRepairPublication({databaseOid:pg.databaseOid,committed,rawCurrent:pointer('current'),rawPrevious:pointer('previous')},['worker-code-repair-v3','worker-code-repair-v4','worker-code-repair-v5','worker-code-repair-v6','worker-code-repair-v7','worker-code-repair-v8','worker-code-repair-v9','worker-code-repair-v10','worker-code-repair-v11','worker-code-repair-v12','worker-code-repair-v13','worker-code-repair-v14'].includes(auth.version));
+    publication=validateRepairPublication({databaseOid:pg.databaseOid,committed,rawCurrent:pointer('current'),rawPrevious:pointer('previous')},['worker-code-repair-v3','worker-code-repair-v4','worker-code-repair-v5','worker-code-repair-v6','worker-code-repair-v7','worker-code-repair-v8','worker-code-repair-v9','worker-code-repair-v10','worker-code-repair-v11','worker-code-repair-v12','worker-code-repair-v13','worker-code-repair-v14','worker-code-repair-v15'].includes(auth.version));
     if(r941Inline) assertInlineSourceContinuity(auth.incident.source,meta,publication);
   }
   assert.deepEqual(identity(), before, 'runtime identity changed during incident read');
@@ -950,6 +1077,11 @@ function collectWorkerCodeRepair(auth, worker) {
   if(canonicalReference) {
     assert.deepEqual(auth.canonicalReferenceSources.map(row=>({path:row.path,sha256:hash(plain(row.path))})),canonicalReferenceSources);
     assert.deepEqual(collectCanonicalReferenceProof(root,auth.incident),canonicalReferenceProof);
+  }
+  if(r946Repair) {
+    assert.deepEqual(auth.unchangedSources.map(row=>({path:row.path,sha256:hash(plain(row.path))})),unchangedSources);
+    assert.deepEqual(auth.files.map(row=>({path:row.path,sha256:hash(plain(row.path))})),files);
+    for(const name of R946_REPAIR_ADDED) assert.equal(present(path.join(root,name)),false);
   }
   if(r945Repair) {
     assert.deepEqual(auth.unchangedSources.map(row=>({path:row.path,sha256:hash(plain(row.path))})),unchangedSources);
@@ -985,7 +1117,7 @@ function collectWorkerCodeRepair(auth, worker) {
     assert.deepEqual(auth.files.map(row=>({path:row.path,sha256:hash(plain(row.path))})),files);
     for(const name of SYNC_META_ADDED) assert.equal(present(path.join(root,name)),false);
   }
-  return {...before,files,dataContract,migrationNames,journal,...(publication?{publication}:{}),...(referenceIndex?{indexSources,referenceIndex:referenceProof}:{}),...(canonicalReference?{canonicalReferenceSources,canonicalReference:canonicalReferenceProof}:{}),...(syncMeta||timeoutRepair||r941Stability?{meta,unchangedSources,addedSourcesAbsent}:{}),...(r942ResultIdentity||r943Repair||r945Repair?{unchangedSources,addedSourcesAbsent}:{})};
+  return {...before,files,dataContract,migrationNames,journal,...(publication?{publication}:{}),...(referenceIndex?{indexSources,referenceIndex:referenceProof}:{}),...(canonicalReference?{canonicalReferenceSources,canonicalReference:canonicalReferenceProof}:{}),...(syncMeta||timeoutRepair||r941Stability?{meta,unchangedSources,addedSourcesAbsent}:{}),...(r942ResultIdentity||r943Repair||r945Repair||r946Repair?{unchangedSources,addedSourcesAbsent}:{})};
 }
 
 function candidateAuthorization(root, auth) {
@@ -994,7 +1126,7 @@ function candidateAuthorization(root, auth) {
   for (const row of auth.files) {
     if (sha(fs.readFileSync(path.join(root,row.path))) !== row.afterSha256) throw Error('candidate repair file differs');
   }
-  if(['worker-code-repair-v9','worker-code-repair-v10','worker-code-repair-v11','worker-code-repair-v12','worker-code-repair-v13','worker-code-repair-v14'].includes(auth.version)) for(const row of [...auth.addedSources,...auth.unchangedSources]) {
+  if(['worker-code-repair-v9','worker-code-repair-v10','worker-code-repair-v11','worker-code-repair-v12','worker-code-repair-v13','worker-code-repair-v14','worker-code-repair-v15'].includes(auth.version)) for(const row of [...auth.addedSources,...auth.unchangedSources]) {
     if(sha(fs.readFileSync(path.join(root,row.path)))!==row.sha256) throw Error('candidate sync-meta source differs');
   }
   if(auth.version==='worker-code-repair-v7')for(const row of auth.indexSources) {
@@ -1017,7 +1149,8 @@ function buildWorkerCodeRepairProbe(auth) {
     + 'const R942_BASE_RUNTIME_SHA256='+JSON.stringify(R942_BASE_RUNTIME_SHA256)+',R942_BINDING_POLICY='+JSON.stringify(R942_BINDING_POLICY)+',R942_RESULT_IDENTITY_TARGETS='+JSON.stringify(R942_RESULT_IDENTITY_TARGETS)+',R942_RESULT_IDENTITY_ADDED='+JSON.stringify(R942_RESULT_IDENTITY_ADDED)+',R942_RESULT_IDENTITY_UNCHANGED='+JSON.stringify(R942_RESULT_IDENTITY_UNCHANGED)+';\n'
     + 'const R943_BASE_RUNTIME_SHA256='+JSON.stringify(R943_BASE_RUNTIME_SHA256)+',R943_BINDING_POLICY='+JSON.stringify(R943_BINDING_POLICY)+',R943_REPAIR_TARGETS='+JSON.stringify(R943_REPAIR_TARGETS)+',R943_REPAIR_ADDED='+JSON.stringify(R943_REPAIR_ADDED)+',R943_REPAIR_UNCHANGED='+JSON.stringify(R943_REPAIR_UNCHANGED)+';\n'
     + 'const R945_BASE_RUNTIME_SHA256='+JSON.stringify(R945_BASE_RUNTIME_SHA256)+',R945_BINDING_POLICY='+JSON.stringify(R945_BINDING_POLICY)+',R945_REPAIR_TARGETS='+JSON.stringify(R945_REPAIR_TARGETS)+',R945_REPAIR_ADDED='+JSON.stringify(R945_REPAIR_ADDED)+',R945_REPAIR_UNCHANGED='+JSON.stringify(R945_REPAIR_UNCHANGED)+';\n'
-    + [streamInlineObjectEntries,inlineFailure,validateInlineAnchor,inlineIncidentAnchor,repeatedInlineIncident,validateInlineSource,assertInlineSourceContinuity,canonicalMapValuesLowerBound,readInlineSource,validateR941StabilityIncident,timeoutPaths,validateTimeoutAnchor,verifyTimeoutFrame,packTimeoutJournal,unpackTimeoutJournal,currentTimeoutAnchor,timeoutIncidentProof,collectTimeoutJournal,readCurrentTimeoutJournal,readTimeoutAttempt,evaluateWorkerPreflight,collectWorkerPreflight,readStableMeta,verifySyncMetaFailure,incidentAnchor,verifyRepeatedIncident,validateSyncMetaAnchor,validateRepairPublication,validateResultIdentityIncident,assertResultIdentityJournal,repeatedResultIdentityIncident,validateR945ClockDriftIncident,assertR945ClockDriftJournal,repeatedR945ClockDriftIncident,validateReferenceIndexIncident,assertReferenceIndexJournal,repeatedReferenceIndexIncident,repeatedRepairIncident,validateReferenceIndexProof,assertReferenceIndexCorpus,measureReferenceIndexProof,collectReferenceIndexProof,validateCanonicalReferenceProof,collectCanonicalReferenceProof,validateWorkerCodeRepairAuthorization,evaluateWorkerCodeRepair,collectWorkerCodeRepair,selectWorkerCodeRepairPreparation].map(fn=>fn.toString()).join('\n')
+    + 'const R946_BASE_RUNTIME_SHA256='+JSON.stringify(R946_BASE_RUNTIME_SHA256)+',R946_BINDING_POLICY='+JSON.stringify(R946_BINDING_POLICY)+',R946_REPAIR_TARGETS='+JSON.stringify(R946_REPAIR_TARGETS)+',R946_REPAIR_ADDED='+JSON.stringify(R946_REPAIR_ADDED)+',R946_REPAIR_UNCHANGED='+JSON.stringify(R946_REPAIR_UNCHANGED)+';\n'
+    + [streamInlineObjectEntries,inlineFailure,validateInlineAnchor,inlineIncidentAnchor,repeatedInlineIncident,validateInlineSource,assertInlineSourceContinuity,canonicalMapValuesLowerBound,readInlineSource,validateR941StabilityIncident,timeoutPaths,validateTimeoutAnchor,verifyTimeoutFrame,packTimeoutJournal,unpackTimeoutJournal,currentTimeoutAnchor,timeoutIncidentProof,collectTimeoutJournal,readCurrentTimeoutJournal,readTimeoutAttempt,evaluateWorkerPreflight,collectWorkerPreflight,readStableMeta,verifySyncMetaFailure,incidentAnchor,verifyRepeatedIncident,validateSyncMetaAnchor,validateRepairPublication,validateResultIdentityIncident,assertResultIdentityJournal,repeatedResultIdentityIncident,validateR945ClockDriftIncident,assertR945ClockDriftJournal,repeatedR945ClockDriftIncident,validateR946AliasIncident,assertR946AliasJournal,repeatedR946AliasIncident,validateReferenceIndexIncident,assertReferenceIndexJournal,repeatedReferenceIndexIncident,repeatedRepairIncident,validateReferenceIndexProof,assertReferenceIndexCorpus,measureReferenceIndexProof,collectReferenceIndexProof,validateCanonicalReferenceProof,collectCanonicalReferenceProof,validateWorkerCodeRepairAuthorization,evaluateWorkerCodeRepair,collectWorkerCodeRepair,selectWorkerCodeRepairPreparation].map(fn=>fn.toString()).join('\n')
     + '\ntry {const auth='+JSON.stringify(auth)+';const worker=collectWorkerPreflight();'
     + 'const {report}=selectWorkerCodeRepairPreparation(auth,worker,collectWorkerCodeRepair);console.log(JSON.stringify(report));if(!report.ok)process.exitCode=1;}'
     + "catch {console.log(JSON.stringify({version:'worker-code-repair-preparation-v1',ok:false,workerHealthy:false,repairPreparationAllowed:false,blockers:['worker-code-repair-probe-unavailable'],readyToCutover:false,productionWrites:0}));process.exitCode=1;}";
@@ -1031,6 +1164,7 @@ Object.assign(module.exports,{R941_BASE_RUNTIME_SHA256,R941_BINDING_POLICY,R941_
 Object.assign(module.exports,{R942_BASE_RUNTIME_SHA256,R942_BINDING_POLICY,R942_RESULT_IDENTITY_TARGETS,R942_RESULT_IDENTITY_ADDED,R942_RESULT_IDENTITY_UNCHANGED});
 Object.assign(module.exports,{R943_BASE_RUNTIME_SHA256,R943_BINDING_POLICY,R943_REPAIR_TARGETS,R943_REPAIR_ADDED,R943_REPAIR_UNCHANGED});
 Object.assign(module.exports,{R945_BASE_RUNTIME_SHA256,R945_BINDING_POLICY,R945_REPAIR_TARGETS,R945_REPAIR_ADDED,R945_REPAIR_UNCHANGED,validateR945ClockDriftIncident,assertR945ClockDriftJournal,repeatedR945ClockDriftIncident});
+Object.assign(module.exports,{R946_BASE_RUNTIME_SHA256,R946_BINDING_POLICY,R946_REPAIR_TARGETS,R946_REPAIR_ADDED,R946_REPAIR_UNCHANGED,validateR946AliasIncident,assertR946AliasJournal,repeatedR946AliasIncident});
 if(require.main===module) {
   try {
     if(process.argv.length!==3)throw Error('exact signed source root required');
