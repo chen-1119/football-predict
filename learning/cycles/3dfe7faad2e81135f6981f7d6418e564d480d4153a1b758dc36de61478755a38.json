@@ -1,0 +1,116 @@
+{
+  "version": "research-learning-cycle-v1",
+  "number": 13,
+  "previousCycleHash": "571f8348c921024fadc9672635a7d7fe2a4d5f825be548c6cc803162a7d11326",
+  "priorStateHash": "ad7fa846a210941acc3827891e2f2e93c877626b20309ded3c6ad27f4b14f44d",
+  "completedAt": "2026-12-26T13:23:22.934Z",
+  "inputHash": "d1aaa530126c2aa38cab0f9070a59d60e896c5efddb1ffb27863a35c0e548eff",
+  "events": [
+    {
+      "type": "source-status-changed",
+      "eventKey": "openligadb:pl:2026:86689",
+      "status": "awaiting-result",
+      "receivedAt": "2026-12-26T13:23:22.627Z"
+    },
+    {
+      "type": "forecast-frozen",
+      "forecast": {
+        "version": "research-learning-forecast-v1",
+        "key": "4c854e1429a7b2b9976c5f64a849105951da812ad67cffea16b04eeab1a838cf",
+        "eventKey": "openligadb:pl:2026:86712",
+        "sourceEventId": "86712",
+        "eventVersion": "0213f77dbd049d156eff4df9015caf8c264a8f86c49580af86d0896f16d50896",
+        "homeEntityId": "8790",
+        "awayEntityId": "2556",
+        "homeName": "Brighton & Hove Albion",
+        "awayName": "Manchester United FC",
+        "kickoffAt": "2027-01-02T12:30:00Z",
+        "frozenAt": "2026-12-26T13:23:22.921Z",
+        "fixtureFirstReceivedAt": "2026-12-15T19:52:30.317Z",
+        "sourceReceiptHash": "7c8dbc3afa99b1a57307f7081a64081f3b1af234b8fd57d33ca2f83c19a6c428",
+        "sourceInputHash": "d1aaa530126c2aa38cab0f9070a59d60e896c5efddb1ffb27863a35c0e548eff",
+        "policyHash": "13404a6a3f073d054c1608980f18d6429d3ec475430f00d7a5df7c7db1ee0c2b",
+        "contestId": "dca67b165f6da015c6c002bfd248e927949830220ab6a0b2c5ed24b38a5dd0e3",
+        "champion": {
+          "modelHash": "d489ae6b8b23d20f423efb21749ff05ee375c63a2346178de1e96060a766ed0b",
+          "availableAt": "2026-12-15T19:52:30.503Z",
+          "trainingLabelSetHash": "fae9a175d2f390fa7b73503990bc471c28d0da156b9f26995264900f2805121f",
+          "probabilities": {
+            "1": 0.8726379897485873,
+            "2": 0.03746740557358173,
+            "X": 0.08989460467783122
+          },
+          "homeLambda": 3.168960162560701,
+          "awayLambda": 0.5622282084537564,
+          "coldStart": false
+        },
+        "challenger": {
+          "modelHash": "e493a526df466e102030fa57ac7a8f42a6cf99381d4657eef889e8ea3a98ca61",
+          "availableAt": "2026-12-21T16:54:18.414Z",
+          "trainingLabelSetHash": "521efd0ae13c822a2a7e1e6bd0e20ad3196ce7aad411bffa6f801bd4cf8ac5f2",
+          "probabilities": {
+            "1": 0.8733545250942762,
+            "2": 0.037484676978986865,
+            "X": 0.08916079792673699
+          },
+          "homeLambda": 3.1906161657849412,
+          "awayLambda": 0.5695790913215492,
+          "coldStart": false
+        },
+        "researchOnly": true,
+        "productionEligible": false,
+        "marketComparisonAvailable": false,
+        "calibrationMeasured": false,
+        "contentHash": "f6a2eddbf09591782fef8e86693f665fa023230966af452a6838be34dca27f3b"
+      }
+    }
+  ],
+  "summary": {
+    "version": "research-learning-cycle-v1",
+    "status": "unchanged",
+    "reason": "challenger-awaiting-fixed-window",
+    "trained": false,
+    "startedAt": "2026-12-26T13:23:22.892Z",
+    "completedAt": "2026-12-26T13:23:22.934Z",
+    "inputHash": "d1aaa530126c2aa38cab0f9070a59d60e896c5efddb1ffb27863a35c0e548eff",
+    "semanticHash": "5fe07ea1e6293ffd5246d1d0bdf1f43898797f904479d4044eda42a6ec9ba237",
+    "labelSetHash": "ca579c8ec687bde9c989881c152b881a5cd49555a7302ef808719117f3ec7985",
+    "validLabels": 160,
+    "newLabels": 0,
+    "queuedLabels": 1,
+    "quarantinedEvents": 26,
+    "championHash": "d489ae6b8b23d20f423efb21749ff05ee375c63a2346178de1e96060a766ed0b",
+    "previousChampionHash": null,
+    "challengerHash": "e493a526df466e102030fa57ac7a8f42a6cf99381d4657eef889e8ea3a98ca61",
+    "challenger": {
+      "id": "dca67b165f6da015c6c002bfd248e927949830220ab6a0b2c5ed24b38a5dd0e3",
+      "sequence": 1,
+      "modelHash": "e493a526df466e102030fa57ac7a8f42a6cf99381d4657eef889e8ea3a98ca61",
+      "championHash": "d489ae6b8b23d20f423efb21749ff05ee375c63a2346178de1e96060a766ed0b",
+      "windowStartsAt": "2026-12-21T16:54:18.414Z",
+      "windowEndsAt": "2027-01-18T16:54:18.414Z",
+      "receiptCutoffAt": "2027-01-20T16:54:18.414Z"
+    },
+    "championEvidence": "cold-bootstrap-unvalidated",
+    "modelVersions": 2,
+    "forecasts": 43,
+    "settlements": 11,
+    "newForecasts": 1,
+    "newPairedForecasts": 1,
+    "freezeExclusions": {
+      "outside-seven-day-horizon": 172
+    },
+    "newSettlements": 0,
+    "comparison": null,
+    "researchOnly": true,
+    "productionEligible": false,
+    "registryWrites": 0,
+    "marketComparisonAvailable": false,
+    "calibrationMeasured": false,
+    "sourceVerification": "community-source-unverified",
+    "originalRawRetainedInState": false
+  },
+  "researchOnly": true,
+  "productionEligible": false,
+  "contentHash": "3dfe7faad2e81135f6981f7d6418e564d480d4153a1b758dc36de61478755a38"
+}
