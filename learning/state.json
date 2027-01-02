@@ -22,8 +22,8 @@
     "logLossProbabilityFloor": 1e-12
   },
   "policyHash": "13404a6a3f073d054c1608980f18d6429d3ec475430f00d7a5df7c7db1ee0c2b",
-  "generation": 109,
-  "cycleNumber": 21,
+  "generation": 110,
+  "cycleNumber": 22,
   "sourceNamespace": "openligadb:pl:2026",
   "league": "en.1",
   "leagueId": 5996,
@@ -31,14 +31,14 @@
   "sourceVerification": "community-source-unverified",
   "originalRawRetainedInState": false,
   "createdAt": "2026-12-15T19:52:30.435Z",
-  "lastAttemptAt": "2027-01-01T20:54:12.905Z",
-  "lastSuccessAt": "2027-01-01T20:54:12.932Z",
+  "lastAttemptAt": "2027-01-02T01:19:31.504Z",
+  "lastSuccessAt": "2027-01-02T01:19:31.535Z",
   "lastTrainedAt": "2026-12-21T16:54:18.414Z",
-  "lastInputHash": "c444b880d1312c9f63a4aee81f73524370092a5a11b8aeb0d5420cf49b189153",
-  "lastSemanticHash": "1a4a9ac56de32b9e5e592174cfdda92868faf39b69a9921cf5c0ac9d523f2ff7",
-  "lastSourceReceivedAt": "2026-12-31T01:20:41.841Z",
-  "lastCycleHash": "fdb773a3ab1f3302c97ae898b85a5cdef17738da0d579cd59345ec364634e21c",
-  "previousStateHash": "35c3e99d204bcd5ef23fe953bca024ef570c226df880d06d38883724b886b53b",
+  "lastInputHash": "17e85aae66efc8f4c1ccbe8f708e8b95e87f1946cb0c58e7e87fbbd329cb5a2c",
+  "lastSemanticHash": "ba40d902fd48619a98b45a071c472c1fb4095a4adc28152882b7ac226d04237b",
+  "lastSourceReceivedAt": "2027-01-02T01:19:31.392Z",
+  "lastCycleHash": "0b46dde0932f9cddbd25bedda7d7e722c1d87baab6950d77d19b343d5f3bf708",
+  "previousStateHash": "75c2bac4a5c86f54b12e4b3ac2d0a8203317c78a59267d30a898159e6b5bd006",
   "championHash": "d489ae6b8b23d20f423efb21749ff05ee375c63a2346178de1e96060a766ed0b",
   "previousChampionHash": null,
   "challenger": {
@@ -4668,9 +4668,18 @@
       "kickoffAt": "2027-01-01T20:00:00Z",
       "firstReceivedAt": "2026-12-15T19:52:30.317Z",
       "firstReceiptHash": "e6a8b28bdc13d818e12f02401f4049bbdf13fe960373ee303e201cdcdebd8460",
-      "status": "scheduled",
+      "status": "finished",
       "quarantined": false,
-      "label": null,
+      "label": {
+        "hash": "271126c8be6782aa70a31cd20c2a26a827e145e53be972751080c61e510f7e83",
+        "scoreHome": 3,
+        "scoreAway": 1,
+        "scoreScope": "regulation-90min",
+        "receivedAt": "2027-01-02T01:19:31.392Z",
+        "receiptHash": "8085fbca3a7ac1db04207ea8353464fc9fcb962469f58cd34a5622a4ff2e4403",
+        "rawSha256": "b9bc57f99c5d982e266cb4bdcfb6563d21f789cad6583ec53717d8a5e3b78b42",
+        "rawRowHash": "e05193cc9e65578ee6419ea2d2fec06b77ef12a48f9d00eed78863e6dea953ac"
+      },
       "conflicts": []
     },
     "openligadb:pl:2026:86715": {
@@ -11107,6 +11116,29 @@
         "logLoss": 1.3661732067084762
       },
       "contentHash": "836569e689b49ba4974188be9c97afe365919bf447bbd626eb03d0169fb80aab"
+    },
+    {
+      "version": "research-learning-settlement-v1",
+      "forecastHash": "3e72380ca808a971333cbd5f7f582d977989afd5b9ee3db0902398eaa54768c0",
+      "eventKey": "openligadb:pl:2026:86714",
+      "eventVersion": "0f81bde74339c7b403849d7826812937bfe8c2c4b2557feb0e83d239b7d6f8cd",
+      "recordedAt": "2027-01-02T01:19:31.504Z",
+      "resultReceivedAt": "2027-01-02T01:19:31.392Z",
+      "labelHash": "271126c8be6782aa70a31cd20c2a26a827e145e53be972751080c61e510f7e83",
+      "receiptHash": "8085fbca3a7ac1db04207ea8353464fc9fcb962469f58cd34a5622a4ff2e4403",
+      "rawSha256": "b9bc57f99c5d982e266cb4bdcfb6563d21f789cad6583ec53717d8a5e3b78b42",
+      "scoreHome": 3,
+      "scoreAway": 1,
+      "outcome": "1",
+      "champion": {
+        "brier": 0.3253518645363782,
+        "logLoss": 0.612542530791733
+      },
+      "challenger": {
+        "brier": 0.265999659014047,
+        "logLoss": 0.5329134225978311
+      },
+      "contentHash": "0bac579d2d52211a4b6ea792572ecb5c90c60e6524b616d3f733822adc48e27f"
     }
   ],
   "invalidations": [],
@@ -11293,23 +11325,23 @@
   "lastTrainingLabelSetHash": "521efd0ae13c822a2a7e1e6bd0e20ad3196ce7aad411bffa6f801bd4cf8ac5f2",
   "status": "unchanged",
   "reason": "challenger-awaiting-fixed-window",
-  "newLabels": 0,
-  "queuedLabels": 21,
-  "labelSetHash": "78fd872a7f9aae61fa7fe1b2bd3e85ff58b27c39f79b781c92fd09c1772d9faa",
+  "newLabels": 1,
+  "queuedLabels": 22,
+  "labelSetHash": "c41646394c84faab69e1020e057482a306a0839405d7f7ef342638daa9f97942",
   "championEvidence": "cold-bootstrap-unvalidated",
   "lastRun": {
     "version": "research-learning-cycle-v1",
     "status": "unchanged",
     "reason": "challenger-awaiting-fixed-window",
     "trained": false,
-    "startedAt": "2027-01-01T20:54:12.905Z",
-    "completedAt": "2027-01-01T20:54:12.932Z",
-    "inputHash": "c444b880d1312c9f63a4aee81f73524370092a5a11b8aeb0d5420cf49b189153",
-    "semanticHash": "1a4a9ac56de32b9e5e592174cfdda92868faf39b69a9921cf5c0ac9d523f2ff7",
-    "labelSetHash": "78fd872a7f9aae61fa7fe1b2bd3e85ff58b27c39f79b781c92fd09c1772d9faa",
-    "validLabels": 179,
-    "newLabels": 0,
-    "queuedLabels": 21,
+    "startedAt": "2027-01-02T01:19:31.504Z",
+    "completedAt": "2027-01-02T01:19:31.535Z",
+    "inputHash": "17e85aae66efc8f4c1ccbe8f708e8b95e87f1946cb0c58e7e87fbbd329cb5a2c",
+    "semanticHash": "ba40d902fd48619a98b45a071c472c1fb4095a4adc28152882b7ac226d04237b",
+    "labelSetHash": "c41646394c84faab69e1020e057482a306a0839405d7f7ef342638daa9f97942",
+    "validLabels": 180,
+    "newLabels": 1,
+    "queuedLabels": 22,
     "quarantinedEvents": 27,
     "championHash": "d489ae6b8b23d20f423efb21749ff05ee375c63a2346178de1e96060a766ed0b",
     "previousChampionHash": null,
@@ -11326,13 +11358,13 @@
     "championEvidence": "cold-bootstrap-unvalidated",
     "modelVersions": 2,
     "forecasts": 50,
-    "settlements": 41,
+    "settlements": 42,
     "newForecasts": 0,
     "newPairedForecasts": 0,
     "freezeExclusions": {
       "champion-training-label-invalidated": 1
     },
-    "newSettlements": 0,
+    "newSettlements": 1,
     "comparison": null,
     "researchOnly": true,
     "productionEligible": false,
@@ -11342,5 +11374,5 @@
     "sourceVerification": "community-source-unverified",
     "originalRawRetainedInState": false
   },
-  "contentHash": "75c2bac4a5c86f54b12e4b3ac2d0a8203317c78a59267d30a898159e6b5bd006"
+  "contentHash": "daca7bf437b7a6a8541a87a85fbdd1b1e88f426a891837695b146e13b7aebe83"
 }
